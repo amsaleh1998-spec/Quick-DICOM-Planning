@@ -69,7 +69,9 @@ Everything runs locally in the browser – no data is uploaded anywhere.
   (the WASM decoders load only when needed). File names don't matter: files
   without a `.dcm` extension (e.g. `IM000001`) and "raw" files without the 128-byte preamble/DICM header are detected
   from their content; non-DICOM files in the folder (DICOMDIR, `._*`, `.DS_Store`, text, images …) are ignored. Slices are sorted by
-  position and the volume is re-oriented to patient axes (LPS).
+  position and the volume is re-oriented to patient axes (LPS). Files are read several at a time and only their
+  headers are kept; the pixels of the series that opens are then read from the files again (uncompressed: just the
+  frame's bytes), so memory holds little more than the volume itself – other series in the folder are never kept.
 - "Demo volume" generates a synthetic phantom to try the app: a mandible (missing lower-left first molar, mandibular canals)
   and a maxilla with a palate whose teeth touch the lower teeth in occlusion, on a slightly tilted occlusal plane.
   It is computed in background workers (each a slab of slices) with a progress bar; the page stays responsive.
@@ -676,6 +678,11 @@ per second while changing window / level. `ISOLATED=1` serves the page cross-ori
   installed app), one copy of the volume in shared memory is read by up to 4 workers; elsewhere one worker has a copy.
   Volumes over 256 MB are sampled on the main thread as before, rather than doubling their memory. The PDF report waits
   for every view's current image before capturing it.
+- **Loading DICOM**: `node scripts/measure-loading.mjs` loads a folder with two uncompressed 512 × 512 × 300 series
+  (only the larger opens) and reports the time and the browser's peak memory. Step 1 reads 8 files at a time and keeps
+  of each only where its frames are (no bytes); step 2 reads the chosen series' pixels again – uncompressed frames as just
+  their bytes, converted in one typed-array call; compressed files parsed once each (the last few are kept for
+  multi-frame files) and decoded in the worker pool. The series' first file is read once more for the DICOM tags.
 - **Demo**: made in up to 4 background workers, each a slab of slices (`src/phantom.ts`, `src/phantomWorker.ts`);
   each winds the noise generator forward to its first voxel, so the volume is voxel for voxel the same as made in one go.
 

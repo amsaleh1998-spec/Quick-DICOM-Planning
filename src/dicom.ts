@@ -20,15 +20,40 @@ export function setMaxVoxels(n: number) {
   MAX_VOXELS = n;
 }
 
+/**
+ * Files read again while a volume is built: a compressed multi-frame file is parsed once for all its
+ * frames (the last few files are kept), an uncompressed frame is read from the file as just its bytes.
+ */
+class FileCache {
+  private kept = new Map<File, Promise<{ ds: DataSet; pixelEl: dicomParser.Element }>>();
+
+  parsed(file: File) {
+    let p = this.kept.get(file);
+    if (!p) {
+      p = file.arrayBuffer().then((buf) => {
+        const parsed = parseAny(new Uint8Array(buf));
+        const pixelEl = parsed?.ds.elements.x7fe00010;
+        if (!parsed || !pixelEl) throw new Error(`"${file.name}" could not be read again (changed or moved?)`);
+        return { ds: parsed.ds, pixelEl };
+      });
+      this.kept.set(file, p);
+      while (this.kept.size > 4) this.kept.delete(this.kept.keys().next().value!);
+    }
+    return p;
+  }
+}
+
 interface Slice {
   seriesUid: string;
   position: Vec3 | null;
   instance: number;
   rows: number;
   cols: number;
-  pixels: Float32Array | null;
-  // decode lazily from the file buffer to keep memory down (compressed frames go to the worker pool)
-  decode: (pool: DecodePool | null) => Float32Array | Promise<Float32Array>;
+  /**
+   * The frame's values, read from its file when needed – nothing of the file is kept meanwhile, so
+   * reading a folder holds no more than a few files at a time (compressed frames: the worker pool).
+   */
+  decode: (pool: DecodePool | null, files: FileCache) => Promise<Float32Array>;
   /** compression of the frame, if any */
   codec: CodecKind | null;
   rowDir: Vec3;
@@ -37,10 +62,8 @@ interface Slice {
   sliceThickness: number;
   spacingBetween: number;
   info: VolumeInfo;
-  /** parsed data set (for the metadata viewer) */
-  ds: DataSet;
   /** the file it came from */
-  file?: File;
+  file: File;
 }
 
 /** A patient found in the files – when a folder mixes several, the user chooses one. */
@@ -78,7 +101,7 @@ async function slicePreview(series: Slice[]): Promise<{ width: number; height: n
   try {
     const ordered = series.every((s) => s.position) ? [...series].sort((a, b) => a.position![2] - b.position![2]) : [...series].sort((a, b) => a.instance - b.instance);
     const s = ordered[Math.floor(ordered.length / 2)];
-    const px = await s.decode(null);
+    const px = await s.decode(null, new FileCache());
     // window from the 2nd to the 99.5th percentile
     const sample: number[] = [];
     for (let i = 0; i < px.length; i += Math.max(1, Math.floor(px.length / 4000))) sample.push(px[i]);
@@ -206,7 +229,34 @@ function parseAny(bytes: Uint8Array): { ds: DataSet; ts: string } | null {
   return null;
 }
 
-function parseFile(name: string, buffer: ArrayBuffer): Slice[] {
+/** Values of an uncompressed frame: a typed-array conversion (one call), byte by byte only for big endian. */
+function rawToValues(buf: ArrayBuffer, n: number, bits: number, signed: boolean, bigEndian: boolean): Float32Array {
+  const res = new Float32Array(n);
+  const size = bits / 8;
+  const m = Math.min(n, Math.floor(buf.byteLength / size));
+  if (!bigEndian && LITTLE_ENDIAN_HOST) {
+    if (bits === 8) res.set(signed ? new Int8Array(buf, 0, m) : new Uint8Array(buf, 0, m));
+    else if (bits === 16) res.set(signed ? new Int16Array(buf, 0, m) : new Uint16Array(buf, 0, m));
+    else if (bits === 32) res.set(signed ? new Int32Array(buf, 0, m) : new Uint32Array(buf, 0, m));
+    else throw new Error(`Unsupported BitsAllocated=${bits}`);
+    return res;
+  }
+  const dv = new DataView(buf);
+  const le = !bigEndian;
+  if (bits === 8) for (let i = 0; i < m; i++) res[i] = signed ? dv.getInt8(i) : dv.getUint8(i);
+  else if (bits === 16) for (let i = 0; i < m; i++) res[i] = signed ? dv.getInt16(i * 2, le) : dv.getUint16(i * 2, le);
+  else if (bits === 32) for (let i = 0; i < m; i++) res[i] = signed ? dv.getInt32(i * 4, le) : dv.getUint32(i * 4, le);
+  else throw new Error(`Unsupported BitsAllocated=${bits}`);
+  return res;
+}
+const LITTLE_ENDIAN_HOST = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
+/**
+ * The image frames of a file, without their pixels: where they are (read when the volume is built)
+ * – the file's bytes are not kept.
+ */
+function parseFile(file: File, buffer: ArrayBuffer): Slice[] {
+  const name = file.name;
   const bytes = new Uint8Array(buffer);
   const parsed = parseAny(bytes);
   if (!parsed) return [];
@@ -276,8 +326,11 @@ function parseFile(name: string, buffer: ArrayBuffer): Slice[] {
     const pfPos = floats(firstItem(pf, 'x00209113'), 'x00200032');
     if (pfPos) position = [pfPos[0], pfPos[1], pfPos[2]];
     else if (topPos && frames === 1) position = [topPos[0], topPos[1], topPos[2]];
+    // where the frame's bytes are in the file (uncompressed)
     const offset = pixelEl.dataOffset + f * frameBytes;
+    const length = Math.max(0, Math.min(frameBytes, bytes.byteLength - pixelEl.dataOffset - f * frameBytes));
     const rescale = (res: Float32Array) => {
+      if (slope === 1 && inter === 0 && !invert) return res;
       for (let i = 0; i < res.length; i++) {
         const v = res[i] * slope + inter;
         res[i] = invert ? -v : v;
@@ -285,35 +338,20 @@ function parseFile(name: string, buffer: ArrayBuffer): Slice[] {
       return res;
     };
     const meta: FrameMeta = { rows, cols, bitsAllocated: bits, bitsStored, signed };
-    const decodeCompressed = async (pool: DecodePool | null) => {
-      // copy: the worker takes ownership of the bytes
-      const frame = encapsulatedFrame(ds, pixelEl, f, frames, codec!).slice();
+    const decodeCompressed = async (pool: DecodePool | null, files: FileCache) => {
+      const { ds: fds, pixelEl: el } = await files.parsed(file);
+      // a copy: the worker takes ownership of the bytes
+      const frame = encapsulatedFrame(fds, el, f, frames, codec!).slice();
       const stored = pool ? await pool.decode(codec!, frame, meta) : await decodeFrame(codec!, frame, meta);
       return rescale(stored);
     };
-    const decode = () => {
-      const n = rows * cols;
-      const res = new Float32Array(n);
-      const dv = new DataView(bytes.buffer, bytes.byteOffset + offset, Math.min(frameBytes, bytes.byteLength - offset));
-      const le = !bigEndian;
-      if (bits === 8) {
-        for (let i = 0; i < n; i++) res[i] = signed ? dv.getInt8(i) : dv.getUint8(i);
-      } else if (bits === 16) {
-        for (let i = 0; i < n; i++) res[i] = signed ? dv.getInt16(i * 2, le) : dv.getUint16(i * 2, le);
-      } else if (bits === 32) {
-        for (let i = 0; i < n; i++) res[i] = signed ? dv.getInt32(i * 4, le) : dv.getUint32(i * 4, le);
-      } else {
-        throw new Error(`Unsupported BitsAllocated=${bits}`);
-      }
-      return rescale(res);
-    };
+    const decode = async () => rescale(rawToValues(await file.slice(offset, offset + length).arrayBuffer(), rows * cols, bits, signed, bigEndian));
     out.push({
       seriesUid,
       position,
       instance: frames > 1 ? f : instance,
       rows,
       cols,
-      pixels: null,
       decode: codec ? decodeCompressed : decode,
       codec,
       rowDir,
@@ -322,7 +360,7 @@ function parseFile(name: string, buffer: ArrayBuffer): Slice[] {
       sliceThickness: thickness,
       spacingBetween: between,
       info,
-      ds,
+      file,
     });
   }
   return out;
@@ -351,31 +389,47 @@ function dominantAxis(v: Vec3): [number, number] {
   return [i, Math.sign(v[i]) || 1];
 }
 
+/** How many files are read at the same time. */
+const READ_AT_ONCE = 8;
+
+/** Run `fn` for every index, `n` at a time (in any order). */
+async function eachAtOnce(count: number, n: number, fn: (i: number) => Promise<void>) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(n, count) }, async () => {
+      while (next < count) await fn(next++);
+    }),
+  );
+}
+
 export async function loadDicomFiles(files: File[], progress: LoadProgress, opts: LoadOptions = {}): Promise<Volume> {
-  const slices: Slice[] = [];
+  // 1. the headers: several files read at once, each dropped as soon as it is parsed (only where the
+  // frames are is kept) – the pixels are read in step 2, for the series that is opened
+  const perFile: Slice[][] = new Array(files.length);
   let compressedError: Error | null = null;
   let ignored = 0;
-  for (let i = 0; i < files.length; i++) {
+  let read = 0;
+  await eachAtOnce(files.length, READ_AT_ONCE, async (i) => {
     const f = files[i];
     // Any file name is accepted (many scanners write DICOM files without an extension).
     if (f.size < 64 || isIgnorableFile(f.webkitRelativePath || f.name)) {
       ignored++;
-      continue;
+    } else {
+      try {
+        const got = parseFile(f, await f.arrayBuffer());
+        if (!got.length) ignored++;
+        perFile[i] = got;
+      } catch (e) {
+        compressedError = e as Error;
+      }
     }
-    try {
-      const buf = await f.arrayBuffer();
-      const got = parseFile(f.name, buf);
-      if (!got.length) ignored++;
-      for (const s of got) s.file = f;
-      slices.push(...got);
-    } catch (e) {
-      compressedError = e as Error;
-    }
-    if (i % 20 === 0) {
-      progress('Reading files', i / files.length);
+    if (++read % 20 === 0) {
+      progress('Reading files', read / files.length);
       await tick();
     }
-  }
+  });
+  // (in the files' order, whatever order they were read in: the same series is chosen every time)
+  const slices = perFile.flat().filter(Boolean);
   if (!slices.length) {
     throw compressedError ?? new Error(`No DICOM images found in the selected files (${files.length} checked).`);
   }
@@ -512,38 +566,39 @@ export async function loadDicomFiles(files: File[], progress: LoadProgress, opts
       }
     }
   };
+  // 2. the pixels of the chosen series, read from the files again: uncompressed frames as just their
+  // bytes (converted in one typed-array call), compressed ones decoded in parallel workers
   const compressed = series.find((s) => s.codec)?.codec ?? null;
+  const fileCache = new FileCache();
   if (!compressed) {
-    for (let k = 0; k < nk; k++) {
-      place(k, (await series[k * step].decode(null)) as Float32Array);
-      if (k % 8 === 0) {
-        progress('Building volume', k / nk);
+    let done = 0;
+    await eachAtOnce(nk, READ_AT_ONCE, async (k) => {
+      place(k, await series[k * step].decode(null, fileCache));
+      if (++done % 8 === 0) {
+        progress('Building volume', done / nk);
         await tick();
       }
-    }
+    });
   } else {
     // compressed: decode in parallel workers, a few frames in flight per worker
     const pool = new DecodePool();
     const label = `Decompressing ${CODEC_NAMES[compressed]}`;
     try {
-      let next = 0;
       let done = 0;
-      const worker = async () => {
-        while (next < nk) {
-          const k = next++;
-          place(k, await series[k * step].decode(pool));
-          if (++done % 4 === 0) progress(label, done / nk);
-        }
-      };
-      await Promise.all(Array.from({ length: pool.size * 2 }, worker));
+      await eachAtOnce(nk, pool.size * 2, async (k) => {
+        place(k, await series[k * step].decode(pool, fileCache));
+        if (++done % 4 === 0) progress(label, done / nk);
+      });
     } finally {
       pool.dispose();
     }
   }
   if (clipped) console.warn('Some voxel values were clipped to the 16-bit range.');
+  // the series' first file once more, for its DICOM tags (the tags viewer)
   let meta: VolumeInfo['meta'];
   try {
-    meta = extractMeta(series[0].ds);
+    const first = parseAny(new Uint8Array(await series[0].file.arrayBuffer()));
+    if (first) meta = extractMeta(first.ds);
   } catch (e) {
     console.warn('Could not read DICOM metadata', e);
   }
