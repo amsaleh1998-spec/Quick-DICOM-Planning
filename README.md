@@ -473,7 +473,9 @@ Hidden implants are left out. There is no drill protocol or article numbers (the
 A tooth library set up on the patient's arch, shaped the way a dental CAD does it, so implants can be planned under
 the future teeth.
 
-- **Teeth**: click positions in the tooth chart (FDI 18–28 / 48–38) – the teeth are set up along the panoramic curve
+- **Teeth**: click positions in the tooth chart – both arches seen from occlusal, as in the Implants panel (upper above,
+  lower below; every tooth's click area as wide as its place on the arch and about 40 px across it,
+  `src/ui/archChart.ts`) – the teeth are set up along the panoramic curve
   (each keeps its place along the library arch), at an occlusal plane found in the CBCT (between the ridges when the
   jaws are edentulous, where the teeth meet when they are not). *Upper arch* / *Lower arch* add 17–27 / 47–37. A second
   click selects a tooth, a third removes it (or Del). With one curve for both jaws the upper arch sits slightly outside

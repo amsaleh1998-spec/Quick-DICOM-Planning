@@ -97,7 +97,7 @@ test('teeth are set up on the arch and edited like in a dental CAD', async ({ pa
   await curveAndLowerArch(page);
   expect(await page.evaluate(() => window.app.wax.editing)).toBe(true);
   await expect(page.locator('[data-panel="waxup"] .rail-badge')).toHaveText('14');
-  await expect(page.locator('#wax-chart button.on')).toHaveCount(14);
+  await expect(page.locator('#wax-chart .tooth.on')).toHaveCount(14);
 
   await maximize3d(page, true);
   await topView(page);
@@ -676,7 +676,7 @@ test('antagonist cutting and abrasion', async ({ page }) => {
   expect(await top(46)).toBeLessThan(top46 - 0.8);
   expect(await top(41)).toBeCloseTo(top41, 5);
   // teeth added later get the same abrasion
-  await page.click('#wax-chart button[data-fdi="48"]');
+  await page.click('#wax-chart [data-tooth="48"]');
   await expect.poll(() => page.evaluate(() => window.app.wax.model.tooth(48)?.geo ?? -1)).toBeGreaterThan(0);
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');

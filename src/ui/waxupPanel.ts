@@ -9,23 +9,33 @@ import { addTeeth, antagonistsOf, buildCutter, refitJaw, removeTooth, type Chain
 import { RELIEF, abrade, adaptTooth, cutTooth, groupOf, reliefScale, type ToothGroup } from '../waxup/occlusion';
 import { chainsOf, resetPositions, settleChain, toothPin } from '../waxup/chain';
 import { $, app, fromHex, hideLoading, setStatus, showLoading, toHex } from './shell';
+import { archTeeth } from './archChart';
 import { undoRedo } from './undoUi';
 
 const wax = app.wax;
 const chart = $('wax-chart');
 
-// chart: upper 18..11 | 21..28 above, lower 48..41 | 31..38 below (as seen from the front)
-for (const jaw of ['upper', 'lower'] as Jaw[]) {
-  const row = document.createElement('div');
-  row.className = `wax-row ${jaw}`;
-  jawOrder(jaw).forEach((fdi, i) => {
-    const b = document.createElement('button');
-    b.dataset.fdi = String(fdi);
-    b.textContent = String(fdi);
-    if (i === 8) b.classList.add('mid');
-    row.append(b);
-  });
-  chart.append(row);
+// chart: both arches seen from occlusal, as in the Implants panel (src/ui/archChart.ts) – the
+// upper one above with its front up, the lower one below with its front down; every tooth a
+// target as large as its share of the arch
+let chartKey = '';
+function renderChart() {
+  const m = wax.model;
+  const key = `${m.teeth.map((t) => t.fdi).join()}|${wax.selected}`;
+  if (key === chartKey) return;
+  chartKey = key;
+  const W = 260, H = 162;
+  const tooth = (fdi: number) => {
+    const on = !!m.tooth(fdi), sel = fdi === wax.selected;
+    return { cls: sel ? 'on sel' : on ? 'on' : 'free', title: on ? (sel ? `${fdi}: click again to remove` : `${fdi}: click to select`) : `Add tooth ${fdi}`, pressed: on };
+  };
+  chart.innerHTML =
+    // (a margin for the numbers outside the arches)
+    `<svg viewBox="-14 -10 ${W + 28} ${2 * H + 26}" aria-label="Teeth of the waxup">` +
+    archTeeth('upper', { x: 0, y: 0, w: W, h: H, rx: 108, ry: 114 }, tooth) +
+    `<line class="arch-split" x1="20" x2="${W - 20}" y1="${H + 3}" y2="${H + 3}"/>` +
+    archTeeth('lower', { x: 0, y: H + 6, w: W, h: H, rx: 108, ry: 114 }, tooth) +
+    `</svg>`;
 }
 
 async function add(fdis: number[]) {
@@ -39,10 +49,9 @@ async function add(fdis: number[]) {
   }
 }
 
-chart.addEventListener('click', (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-fdi]');
-  if (!b) return;
-  const fdi = Number(b.dataset.fdi);
+const pickTooth = (g: Element | null) => {
+  if (!g) return;
+  const fdi = Number((g as HTMLElement).dataset.tooth);
   if (wax.model.tooth(fdi)) {
     // a click on a present tooth selects it; a second click removes it
     if (wax.selected !== fdi) {
@@ -50,6 +59,13 @@ chart.addEventListener('click', (e) => {
       app.changed();
     } else removeTooth(app, fdi);
   } else void add([fdi]);
+};
+chart.addEventListener('click', (e) => pickTooth((e.target as Element).closest('.tooth')));
+chart.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    pickTooth((e.target as Element).closest('.tooth'));
+  }
 });
 const missing = (jaw: Jaw) => jawOrder(jaw).filter((f) => f % 10 !== 8 && !wax.model.tooth(f));
 $('wax-all-upper').onclick = () => void add(missing('upper'));
@@ -283,12 +299,7 @@ function help(): [string, string][] {
 
 export function refreshWaxupPanel() {
   const m = wax.model;
-  for (const b of chart.querySelectorAll<HTMLButtonElement>('button[data-fdi]')) {
-    const fdi = Number(b.dataset.fdi);
-    b.classList.toggle('on', !!m.tooth(fdi));
-    b.classList.toggle('sel', fdi === wax.selected);
-    b.title = m.tooth(fdi) ? (fdi === wax.selected ? `${fdi}: click again to remove` : `${fdi}: click to select`) : `Add tooth ${fdi}`;
-  }
+  renderChart();
   const noCurve = !app.curves.length;
   for (const id of ['wax-all-upper', 'wax-all-lower']) $(id).toggleAttribute('disabled', noCurve || !app.vol);
   chart.classList.toggle('disabled', noCurve || !app.vol);

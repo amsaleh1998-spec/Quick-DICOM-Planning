@@ -2236,52 +2236,50 @@ a.btn-link {
 }
 
 /* ---- waxup panel ---- */
+/* the tooth chart: both arches from occlusal (src/ui/archChart.ts; the circles as in the Implants panel) */
 .wax-chart {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px;
+  padding: 4px 6px;
   border-radius: 8px;
   background: var(--panel-2, rgba(255, 255, 255, 0.03));
+}
+.wax-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .wax-chart.disabled {
   opacity: 0.45;
   pointer-events: none;
 }
-.wax-row {
-  display: grid;
-  /* right side | gap at the midline | left side */
-  grid-template-columns: repeat(8, minmax(0, 1fr)) 4px repeat(8, minmax(0, 1fr));
-  gap: 2px;
+.wax-chart .arch-split {
+  stroke: var(--border);
+  stroke-dasharray: 3 4;
 }
-.wax-row button {
-  min-width: 0;
-  padding: 3px 0;
-  font-size: var(--fs-2xs);
-  font-variant-numeric: tabular-nums;
-  border-radius: 4px;
-  color: var(--muted, #a1a1a8);
+.wax-chart .tooth {
+  cursor: pointer;
 }
-.wax-row button.mid {
-  grid-column-start: 10;
+.wax-chart .tooth:hover circle {
+  fill: var(--selected);
 }
-.wax-row.upper button {
-  border-bottom-left-radius: 9px;
-  border-bottom-right-radius: 9px;
+.wax-chart .tooth:hover text {
+  fill: var(--text);
 }
-.wax-row.lower button {
-  border-top-left-radius: 9px;
-  border-top-right-radius: 9px;
+/* set up on the arch: light, like the teeth; the selected one in titanium */
+.wax-chart .tooth.on circle {
+  fill: #d9d4c7;
+  stroke: #d9d4c7;
 }
-.wax-row button.on {
-  background: #ece2c8;
-  color: #3a3320;
-  border-color: #ece2c8;
+.wax-chart .tooth.on text {
+  fill: var(--text);
 }
-.wax-row button.sel {
-  background: #ffbe5a;
-  border-color: #ffbe5a;
-  color: #2a1d05;
+.wax-chart .tooth.sel circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.wax-chart .tooth.sel text {
+  fill: var(--text);
+  font-weight: 700;
 }
 .wax-opts {
   display: flex;
@@ -2776,6 +2774,11 @@ a.btn-link {
   stroke-width: 1;
   transition: fill 0.12s;
 }
+.tooth .hit {
+  /* (whatever state or hover colours the tooth) */
+  fill: transparent !important;
+  stroke: none !important;
+}
 .tooth text {
   fill: var(--muted);
   font: 600 var(--fs-2xs) var(--ui-font);
@@ -2986,7 +2989,6 @@ button:disabled:hover {
 .view-reset-btn,
 .view-toggle,
 .view-tools button,
-.wax-row button,
 .wax-tabs button,
 .sa-tabs button,
 .vis-btn,
@@ -2996,7 +2998,6 @@ button:disabled:hover {
   box-shadow: none;
 }
 #rail button:active,
-.wax-row button:active,
 .popover.menu > button:active {
   transform: none;
 }
