@@ -652,6 +652,15 @@ Log: `~/Library/Application Support/QuickDICOMPlanning/log.txt`; remove with `un
 Files without an extension cannot be associated in Windows; open their folder with *Open folder* or drag & drop.
 The installed app also works offline.
 
+**Service worker** (`public/sw.js`): the build's own files (`assets/name-HASH.js` …, whose names change with their
+content) are served from the browser's cache, so the app starts without waiting for the network; the page itself
+(HTML, `build.json`, the web manifest) is asked for first, so a new version shows at once (the kept copy when offline);
+other files (icons, the tooth library, the AI runtime) come from the cache and are refreshed in the background. Every
+build writes `build.json` (its version and files) and stamps the version into `sw.js`, so each deploy installs a new
+service worker, which deletes the files of earlier builds from its cache. The AI model keeps its own cache and is not
+stored a second time. The worker also adds the cross-origin isolation headers (shared memory for the AI and the
+panoramic workers).
+
 ## Development
 
 ```bash
