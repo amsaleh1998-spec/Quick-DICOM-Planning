@@ -249,8 +249,29 @@ export class App {
     this.renderPending = true;
     requestAnimationFrame(() => {
       this.renderPending = false;
-      for (const v of this.views) v.render();
+      this.keyPass++;
+      this.inRenderPass = true;
+      try {
+        for (const v of this.views) v.render();
+      } finally {
+        this.inRenderPass = false;
+      }
     });
+  }
+
+  // The change keys below (implants, segments, scans, waxup) are compared by every view each frame.
+  // Nothing changes the plan while the views draw, so within one render pass each is made once and
+  // shared; outside a pass (tests, the report) it is made afresh.
+  private keyPass = 0;
+  private inRenderPass = false;
+  private keyMemo = new Map<string, { pass: number; key: string }>();
+  private memoKey(name: string, make: () => string): string {
+    if (!this.inRenderPass) return make();
+    const m = this.keyMemo.get(name);
+    if (m && m.pass === this.keyPass) return m.key;
+    const key = make();
+    this.keyMemo.set(name, { pass: this.keyPass, key });
+    return key;
   }
 
   /** State changed: re-render and refresh the side panel. */
@@ -1140,10 +1161,19 @@ export class App {
 
   /** Changes to the scans that affect drawing. */
   scansKey(): string {
-    return scansKey(this.scans) + this.showScanContours;
+    return this.memoKey('scans', () => scansKey(this.scans) + this.showScanContours);
+  }
+
+  /** Changes to the waxup that affect drawing. */
+  waxKey(): string {
+    return this.memoKey('wax', () => this.wax.key());
   }
 
   implantsKey(): string {
+    return this.memoKey('implants', () => this.makeImplantsKey());
+  }
+
+  private makeImplantsKey(): string {
     const hasAb = this.implants.some((i) => i.abutment);
     // a library mesh arriving changes how the implant is drawn
     const shapes = this.implants.map((i) => (i.lib ? libraryShape(i.lib.id) : 0));
@@ -1535,6 +1565,10 @@ export class App {
 
   /** Changes that affect segmentation / nerve drawing. */
   segKey(): string {
+    return this.memoKey('seg', () => this.makeSegKey());
+  }
+
+  private makeSegKey(): string {
     const s = this.seg;
     return JSON.stringify([
       s.version,

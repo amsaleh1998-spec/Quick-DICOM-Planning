@@ -1364,7 +1364,7 @@ export class View3D extends View {
       const cam = this.camera();
       const base = JSON.stringify([
         vol.id, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
-        app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.wax.key(),
+        app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.waxKey(),
       ]);
       if (base !== this.lastKey) {
         const now = performance.now();

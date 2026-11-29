@@ -720,6 +720,9 @@ per second while changing window / level. `ISOLATED=1` serves the page cross-ori
   fetched on first use (`src/ui/lazy.ts`): *Loading …* shows when it takes a moment, and when a part cannot be fetched
   (offline) the status bar says so – it is tried again on the next use. The page itself loads about 500 kB of scripts
   (174 kB compressed) instead of about 620 kB (214 kB). The toolbar logo is a 56 px image (84 px on 3× screens).
+- **Change keys**: `node scripts/measure-keys.mjs` – the views compare keys of the implants, segments, scans and
+  waxup each frame to see whether to redraw. They are made once per render pass and shared by all views (the implants'
+  key was made 6 times a frame, the segments' 7): 0.12 → 0.05 ms per frame with 4 implants, a nerve and 14 teeth.
 - **Demo**: made in up to 4 background workers, each a slab of slices (`src/phantom.ts`, `src/phantomWorker.ts`);
   each winds the noise generator forward to its first voxel, so the volume is voxel for voxel the same as made in one go.
 
