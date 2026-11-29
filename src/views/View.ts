@@ -820,37 +820,58 @@ export abstract class View {
     return { end1, start2, end2 };
   }
 
-  /** Title in the view's colour, then its status in grey – on the title's line or under it, never under other controls. */
+  /** what the header showed last: the title and where its texts end (tests) */
+  shownHeader = { title: '', right: 0, end: 0 };
+  /** The title when the full one does not fit the view's header (a narrow tile). */
+  protected shortTitle(): string {
+    return this.title;
+  }
+
+  /**
+   * Title in the view's colour, then its status in grey – on the title's line or under it, never under
+   * other controls. Each sits on a dark plate, so it reads over bright bone as well; a title too long
+   * for the tile is shortened, then cut with an ellipsis – never drawn under the buttons.
+   */
   protected drawTitle(o: CanvasRenderingContext2D) {
     o.save();
-    // legible over bright anatomy as well
-    o.shadowColor = 'rgba(0,0,0,0.9)';
-    o.shadowBlur = 3;
     o.textAlign = 'left';
     o.font = `600 12px ${UI_FONT}`;
-    o.fillStyle = this.color;
-    o.fillText(this.title, 8, 16);
-    this.drawSubtitle(o);
+    const sp = this.headerSpace();
+    const room = sp.end1 - 8 - 6;
+    let title = this.title;
+    if (o.measureText(title).width > room) title = this.shortTitle();
+    title = ellipsize(o, title, room);
+    const tw = o.measureText(title).width;
+    if (title) {
+      plate(o, 8, 16, tw);
+      o.fillStyle = this.color;
+      o.fillText(title, 8, 16);
+    }
+    const right = this.drawSubtitle(o, 8 + tw + 10, sp);
+    this.shownHeader = { title, right: Math.max(8 + tw, right), end: sp.end1 };
     o.restore();
   }
 
-  private drawSubtitle(o: CanvasRenderingContext2D) {
+  /** (returns where the text ends on the title's line, 0 when it is not there) */
+  private drawSubtitle(o: CanvasRenderingContext2D, x1: number, sp: { end1: number; start2: number; end2: number }): number {
     const sub = this.subtitle();
-    if (!sub) return;
+    if (!sub) return 0;
     const options = typeof sub === 'string' ? [sub] : sub;
-    const x1 = 8 + o.measureText(this.title).width + 8;
-    const sp = this.headerSpace();
     o.font = `12px ${UI_FONT}`;
-    o.fillStyle = LABEL_COLOR;
     for (const [x, y, end] of [
       [x1, 16, sp.end1],
       [sp.start2, 33, sp.end2],
     ])
-      for (const t of options)
-        if (o.measureText(t).width <= end - 6 - x) {
+      for (const t of options) {
+        const w = o.measureText(t).width;
+        if (w <= end - 6 - x) {
+          plate(o, x, y, w);
+          o.fillStyle = LABEL_COLOR;
           o.fillText(t, x, y);
-          return;
+          return y === 16 ? x + w : 0;
         }
+      }
+    return 0;
   }
 
   /** Drop cached samples (e.g. after the volume changed). */
@@ -1668,8 +1689,44 @@ export const UI_FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif
 /** Secondary text drawn over images (8.2:1 on black). */
 export const LABEL_COLOR = '#ababb2';
 
-export function drawLabel(o: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#d9d9de', align: CanvasTextAlign = 'left') {
+/** A dark plate behind header text at (x, baseline y), `w` wide: legible over any image. */
+function plate(o: CanvasRenderingContext2D, x: number, y: number, w: number) {
+  o.fillStyle = 'rgba(14, 14, 16, 0.72)';
+  o.beginPath();
+  o.roundRect(x - 4, y - 12, w + 8, 16, 4);
+  o.fill();
+}
+
+/** The text, cut with an ellipsis to fit `max` pixels (empty when not even that fits). */
+function ellipsize(o: CanvasRenderingContext2D, text: string, max: number): string {
+  if (o.measureText(text).width <= max) return text;
+  for (let n = text.length - 1; n > 0; n--) {
+    const t = text.slice(0, n).trimEnd() + '…';
+    if (o.measureText(t).width <= max) return t;
+  }
+  return '';
+}
+
+/**
+ * A label on a dark backing. With `maxW` a long one wraps into lines of at most that width, the last
+ * line on `y` and the others above it (a hint along the bottom of a view stays inside it).
+ */
+export function drawLabel(o: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#d9d9de', align: CanvasTextAlign = 'left', maxW = 0) {
   o.font = `12px ${UI_FONT}`;
+  if (maxW > 0 && o.measureText(text).width > maxW) {
+    const lines: string[] = [];
+    let line = '';
+    for (const word of text.split(' ')) {
+      const t = line ? `${line} ${word}` : word;
+      if (line && o.measureText(t).width > maxW) {
+        lines.push(line);
+        line = word;
+      } else line = t;
+    }
+    lines.push(line);
+    lines.forEach((l, i) => drawLabel(o, l, x, y - (lines.length - 1 - i) * 16, color, align));
+    return;
+  }
   o.textAlign = align;
   o.fillStyle = 'rgba(0,0,0,0.55)';
   const w = o.measureText(text).width;

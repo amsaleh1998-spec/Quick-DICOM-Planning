@@ -452,9 +452,11 @@ export class PlanAxialView extends PlaneView {
         8,
         this.h - 10,
         '#ffd34f',
+        'left',
+        this.w - 24,
       );
     } else if (!curve) {
-      drawLabel(o, app.touchUi ? 'Tap “Draw curve”, then tap along the arch' : 'Use “Draw panoramic curve” and click along the arch.', 8, this.h - 10, '#ffd34f');
+      drawLabel(o, app.touchUi ? 'Tap “Draw curve”, then tap along the arch' : 'Use “Draw panoramic curve” and click along the arch.', 8, this.h - 10, '#ffd34f', 'left', this.w - 24);
     }
   }
 }
@@ -486,6 +488,9 @@ function syncCurveToggle(b: HTMLButtonElement | undefined, app: App, on: boolean
 // ---------------------------------------------------------------------------
 
 export class CrossView extends PlaneView {
+  protected shortTitle() {
+    return `Cross ${this.index + 1}`;
+  }
   protected subtitle() {
     return this.app.curve ? `${this.app.crossS(this.index).toFixed(1)} mm` : null;
   }
@@ -622,6 +627,9 @@ export class CrossView extends PlaneView {
 // ---------------------------------------------------------------------------
 
 export class TangView extends PlaneView {
+  protected shortTitle() {
+    return 'Tang.';
+  }
   protected subtitle() {
     if (!this.plane()) return null;
     const sel = this.app.selectedImplant();
@@ -735,6 +743,9 @@ export class TangView extends PlaneView {
 const panoSampler = new PanoSampler();
 
 export class PanoView extends View {
+  protected shortTitle() {
+    return 'Pano';
+  }
   protected subtitle() {
     const app = this.app;
     const curve = app.curve;
