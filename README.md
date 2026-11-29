@@ -183,7 +183,8 @@ lower teeth and mandibular canals in one go, with the DentalSegmentator model by
 
 **Implant planning**
 - **Tiles**: the axial view and the panoramic on top; three cross-sections, the tangential view and the 3D view
-  below (the 3D view about a third of that row). Drag the gaps between them to resize: axial / panoramic, the two
+  below – the tangential view, the one implants are planned in most, wider than each cross-section, the 3D view a
+  quarter of that row. Drag the gaps between them to resize: axial / panoramic, the two
   rows, the tangential view and the 3D view (the cross-sections share the rest). The sizes are remembered; a
   double-click on a gap puts it back. ⤢ or M still maximises one view.
 - Axial view: draw the panoramic curve by holding the left button and dragging along the arch (a point is placed

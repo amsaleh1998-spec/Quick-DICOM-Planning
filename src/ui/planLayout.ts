@@ -20,8 +20,13 @@ interface Sizes {
   v3d: number;
 }
 
-/** The 3D view gets about a third of the bottom row (it had a fifth). */
-export const DEFAULT_SIZES: Sizes = { top: 0.46, axial: 0.28, tang: 0.16, v3d: 0.3 };
+/**
+ * The bottom row: the tangential view – the one implants are planned in most – is the widest of the
+ * slices (about 1.4 × a cross-section), the 3D view about a quarter of the row (it had a fifth).
+ */
+export const DEFAULT_SIZES: Sizes = { top: 0.46, axial: 0.28, tang: 0.24, v3d: 0.26 };
+/** the earlier default tangential width: a layout saved with it gets the new one */
+const OLD_TANG = 0.16;
 const LIMITS: Record<keyof Sizes, [number, number]> = { top: [0.25, 0.72], axial: [0.15, 0.6], tang: [0.1, 0.4], v3d: [0.12, 0.6] };
 /** each cross-section keeps at least this share of the bottom row */
 const MIN_CROSS = 0.08;
@@ -32,6 +37,8 @@ function load(): Sizes {
     if (s) {
       const out = { ...DEFAULT_SIZES };
       for (const k of Object.keys(LIMITS) as (keyof Sizes)[]) if (typeof s[k] === 'number' && Number.isFinite(s[k])) out[k] = s[k]!;
+      // (the tangential view never resized by hand: the new, wider default)
+      if (Math.abs(out.tang - OLD_TANG) < 1e-6) out.tang = DEFAULT_SIZES.tang;
       return fit(out);
     }
   } catch {

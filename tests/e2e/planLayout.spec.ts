@@ -1,5 +1,6 @@
 // ② Plan's tiles are resized with dividers between them: dragged, remembered, and put back with a
-// double-click. The 3D view starts at about a third of the bottom row.
+// double-click. The tangential view starts wider than each cross-section, the 3D view at a quarter of
+// the bottom row.
 import { type Page } from '@playwright/test';
 import { clickView, expect, openDemo, test } from './fixtures';
 
@@ -23,11 +24,15 @@ test('Plan tiles: dividers resize them, the sizes are remembered, double-click r
   await expect(page.locator('#layout-plan')).not.toHaveClass(/drawing-curve/);
   await expect(page.locator('[data-divider="v3d"]')).toBeVisible();
 
-  // the default: the 3D view about a third of the bottom row, wider than a cross-section
+  // the default: the tangential view clearly wider than each cross-section; the 3D view a quarter of
+  // the bottom row, wider than a cross-section too
   const layoutW = await page.evaluate(() => document.getElementById('layout-plan')!.clientWidth);
+  const cross = await page.evaluate(() => window.app.crossViews.map((v: { el: HTMLElement }) => v.el.offsetWidth));
+  const tang0 = await width(page, 'tang');
+  for (const c of cross) expect(tang0).toBeGreaterThan(c * 1.25);
   const v3d0 = await width(page, 'view3d');
-  expect(v3d0 / layoutW).toBeGreaterThan(0.27);
-  expect(v3d0).toBeGreaterThan(await page.evaluate(() => window.app.crossViews[0].el.offsetWidth));
+  expect(v3d0 / layoutW).toBeGreaterThan(0.22);
+  expect(v3d0).toBeGreaterThan(cross[0]);
 
   // drag: the 3D view wider, the axial view wider, the top row taller
   const ax0 = await width(page, 'planAxial');
@@ -58,4 +63,14 @@ test('Plan tiles: dividers resize them, the sizes are remembered, double-click r
   // none while a view is maximised
   await page.evaluate(() => window.app.toggleMaximize(window.app.pano, false));
   await expect(page.locator('[data-divider="v3d"]')).toBeHidden();
+});
+
+test('a layout saved with the earlier, narrower tangential default gets the wider one', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('qdp.planLayout', JSON.stringify({ top: 0.46, axial: 0.28, tang: 0.16, v3d: 0.35 })));
+  await openDemo(page);
+  for (const [x, y] of [[0.25, 0.6], [0.4, 0.35], [0.6, 0.35], [0.75, 0.6]]) await clickView(page, 'planAxial', x, y);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#layout-plan')).not.toHaveClass(/drawing-curve/);
+  const r = await page.evaluate(() => ({ tang: window.app.tang.el.offsetWidth as number, cross: window.app.crossViews[0].el.offsetWidth as number }));
+  expect(r.tang).toBeGreaterThan(r.cross);
 });
