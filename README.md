@@ -801,6 +801,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/implant.ts` | Implant/abutment model (platform/apex, MUA geometry) |
 | `src/views/implantEdit.ts` | Shared implant editing: move, C/A rotation handles and the prosthetic axis top, diameter/length dragging |
 | `src/meshio.ts`, `src/scans.ts` | STL / PLY / OBJ readers, scan model (placement, appearance, world-space cache) |
+| `src/colors.ts` | Colours shared by the views and the CSS (the panoramic curve) |
 | `src/affine.ts` | Rigid / affine transforms (always loaded: projects, scans, the waxup) |
 | `src/register.ts`, `src/alignUi.ts`, `src/meshViewer.ts`, `src/meshgl.ts` | Scan alignment: point pairs (Horn), k-d tree ICP, automatic surface matching; placement dialog and two-pane alignment workspace; WebGL mesh rendering |
 | `src/views/scanContours.ts` | Scan outlines in planar views and the panoramic |

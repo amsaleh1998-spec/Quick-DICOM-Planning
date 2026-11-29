@@ -13,8 +13,8 @@ import { silhouette, sideOf } from './implantSections';
 import { drawPanoCuts, drawPanoSolids } from './panoImplants';
 import { libraryShape, meshOf } from '../implantLibrary';
 import type { WaxViewAdapter } from './waxupEdit';
+import { CURVE_COLOR } from '../colors';
 
-const CURVE_COLOR = '#4fb3ff';
 const CROSS_COLOR = '#c38cff';
 const TANG_COLOR = '#ff7ab6';
 

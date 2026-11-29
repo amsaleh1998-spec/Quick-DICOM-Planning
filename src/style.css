@@ -14,7 +14,7 @@
   --on-accent: #141416; /* 15.6:1 on --accent */
   --selected: #55555b; /* chosen segment / tool on, --text on it 6.6:1 */
   --danger: #ff6b61; /* 6.3:1 */
-  --curve: var(--curve); /* the panoramic curve's own colour */
+  /* --curve: the panoramic curve's own colour, set from src/colors.ts (shared with the views) */
   --ui-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   /* critically damped spring, response 0.3 s (src/ui/motion.ts) */
   --spring: cubic-bezier(0.2, 0, 0, 1);
@@ -1668,7 +1668,7 @@ a.btn-link {
 }
 .curve-list li.sel {
   border-color: var(--curve);
-  background: rgba(79, 179, 255, 0.12);
+  background: color-mix(in srgb, var(--curve) 12%, transparent);
 }
 .curve-list li.sel .dot {
   background: var(--curve);
