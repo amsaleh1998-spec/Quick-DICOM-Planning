@@ -26,7 +26,8 @@ Everything runs locally in the browser – no data is uploaded anywhere.
   the steps **① Reorient / ② Plan** · undo / redo · *Ruler* / *Clear* · window / level · **⚙ Settings** (mouse or
   trackpad and the trackpad guide, right-drag zoom or brightness, *Open scans directly in ② Plan* (scans and the demo
   open in ② Plan, ready to draw the curve; off: in ① Reorient), SpaceMouse, install
-  app, double-click helper) · **?** (every shortcut, also with the **?** key). In a narrow window what does not fit
+  app, double-click helper) · **?** (every shortcut, also with the **?** key – two balanced columns of sections, one in
+  a narrow window). In a narrow window what does not fit
   moves into a **⋯ More** menu next to Settings – window / level first, then *Clear*, then *Ruler* – and comes back
   when the window is wider; the bar never wraps.
 - **Left rail**: one side panel at a time – Reorient (step ①), Curve, Implants, Nerves (step ②), Segments and Scans

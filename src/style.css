@@ -749,15 +749,9 @@ details.sub > summary:hover {
   gap: 12px;
 }
 
-/* help sheet */
+/* help sheet (its columns: below) – wide, so that most explanations take one line */
 .modal.help-sheet {
-  max-width: 900px;
-}
-.help-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px 22px;
-  margin-top: 10px;
+  max-width: min(1180px, 96vw);
 }
 .help-cols h4 {
   margin: 0 0 6px;
@@ -768,14 +762,13 @@ details.sub > summary:hover {
 }
 .help-cols dl {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(7em, 10.5em) 1fr;
   gap: 4px 10px;
   margin: 0;
   font-size: var(--fs-sm);
 }
 .help-cols dt {
   color: var(--accent);
-  white-space: nowrap;
 }
 .help-cols dd {
   margin: 0;
@@ -3557,11 +3550,12 @@ details.sub[open] > summary::before {
   }
 }
 
-/* help sheet: sections flow down balanced columns; keys set as key caps' quiet cousins */
+/* help sheet: sections flow down two balanced columns (one in a narrow window) – each wide enough
+   that most explanations take a line or two; keys set as key caps' quiet cousins */
 .help-cols {
   display: block;
-  columns: 3 250px;
-  column-gap: 28px;
+  columns: 2 420px;
+  column-gap: 36px;
   margin-top: 14px;
 }
 .help-cols section {
