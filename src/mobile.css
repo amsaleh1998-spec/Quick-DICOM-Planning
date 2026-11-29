@@ -38,7 +38,7 @@ body {
   flex: 1;
   min-width: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -157,7 +157,7 @@ body {
 .m-tools-info {
   margin-left: auto;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
   white-space: nowrap;
 }
 
@@ -210,7 +210,7 @@ body {
 }
 .m-note {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   margin-top: 4px;
   line-height: 1.4;
 }
@@ -239,7 +239,7 @@ body {
   border-radius: 9px;
   background: transparent;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 #m-tabs button.active {
@@ -257,7 +257,7 @@ body {
   max-width: 460px;
   padding: 10px 14px;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.4;
   text-align: center;
   z-index: 5;
@@ -327,7 +327,7 @@ body {
 }
 .m-sheet h2 {
   margin: 14px 0 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   letter-spacing: 0.8px;
   text-transform: uppercase;
   color: var(--muted);
@@ -441,12 +441,12 @@ body {
 .m-sub {
   grid-area: sub;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .m-warn {
   grid-area: warn;
   color: #ff8a5c;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .m-chev {
   grid-area: ctl;
@@ -527,14 +527,14 @@ body {
 }
 .m-layout .view-seg button {
   padding: 5px 12px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 .m-layout .view-toggle {
   top: 26px;
   left: 8px;
   padding: 5px 12px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 
 /* scroll bar: finger-sized */

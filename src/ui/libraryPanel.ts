@@ -5,6 +5,7 @@
 import { $, app } from './shell';
 import { implantIndex, installLibrary, installedLibrary, loadImplantIndex, readLibraryFile, removeInstalledLibrary } from '../implantLibrary';
 import { refreshImplantsPanel } from './implantsPanel';
+import { ask } from './dialog';
 
 const box = $<HTMLDetailsElement>('lib-box');
 const status = $('lib-status');
@@ -50,8 +51,23 @@ export async function importLibraryFile(file: File): Promise<boolean> {
   try {
     const lib = await readLibraryFile(file);
     const cur = installedLibrary();
-    if (cur && lib.summary.library < cur.library && !confirm(`This file holds version ${lib.summary.library} of the implant library – older than version ${cur.library}, which is in use. Replace it with the older version?`)) return false;
-    if (cur && lib.summary.library === cur.library && !confirm(`Version ${cur.library} of the implant library is already in use. Import it again?`)) return false;
+    if (
+      cur &&
+      lib.summary.library < cur.library &&
+      !(await ask({
+        title: 'Use an older implant library?',
+        text: `This file holds version ${lib.summary.library} of the implant library – older than version ${cur.library}, which is in use. Replace it with the older version?`,
+        ok: `Use version ${lib.summary.library}`,
+        danger: true,
+      }))
+    )
+      return false;
+    if (
+      cur &&
+      lib.summary.library === cur.library &&
+      !(await ask({ title: 'Import the implant library again?', text: `Version ${cur.library} of the implant library is already in use. Import it again?`, ok: 'Import again' }))
+    )
+      return false;
     box.open = true;
     busy = 0;
     render();
@@ -88,7 +104,15 @@ input.onchange = () => {
   if (f) void importLibraryFile(f);
 };
 btnRemove.onclick = async () => {
-  if (!confirm('Remove the implant library from this browser? Plans keep their implants’ models; they are drawn as generic implants until a library is imported again.')) return;
+  if (
+    !(await ask({
+      title: 'Remove the implant library?',
+      text: 'It is taken out of this browser. Plans keep their implants’ models; they are drawn as generic implants until a library is imported again.',
+      ok: 'Remove',
+      danger: true,
+    }))
+  )
+    return;
   await removeInstalledLibrary();
   error = '';
   app.onStatus('Implant library removed from this browser.');

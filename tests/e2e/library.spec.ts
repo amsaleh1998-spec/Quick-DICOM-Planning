@@ -59,13 +59,11 @@ test('nothing on the website: import a library file, use it offline, update it, 
   // the plan's implant keeps its model
   expect(await page.evaluate(() => window.app.implants[0].lib?.id)).toBe(id);
 
-  // an older version is only taken when asked: declined here
-  await page.evaluate(() => {
-    const w = window as unknown as { confirm: (m: string) => boolean; asked?: string };
-    w.confirm = (m: string) => ((w.asked = m), false);
-  });
+  // an older version is only taken when asked (the app's own dialog): declined here
   await page.setInputFiles('#lib-input', implantLibraryFile(1));
-  await expect.poll(() => page.evaluate(() => (window as unknown as { asked?: string }).asked ?? '')).toContain('older');
+  await expect(page.locator('.app-ask')).toContainText('older');
+  await page.click('.app-ask .ask-cancel');
+  await expect(page.locator('.app-ask')).toHaveCount(0);
   await expect(status(page)).toContainText('Version 2');
   expect(await stores(page)).toEqual(['qdp-implant-library-v2']);
 
@@ -74,8 +72,9 @@ test('nothing on the website: import a library file, use it offline, update it, 
   await expect(status(page)).toContainText('not an implant library file');
 
   // remove it (the question is answered yes)
-  await page.evaluate(() => ((window as unknown as { confirm: () => boolean }).confirm = () => true));
   await page.click('#btn-lib-remove');
+  await expect(page.locator('.app-ask')).toContainText('Remove the implant library?');
+  await page.click('.app-ask .ask-ok');
   await expect(status(page)).toContainText('No implant library');
   await expect.poll(() => stores(page)).toEqual([]);
   // the plan keeps the implant's model (drawn as a generic implant until a library is imported)

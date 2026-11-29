@@ -60,7 +60,10 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 - **Status bar**: a one-line hint for the open panel, messages, and the value under the cursor.
 - **Look and motion**: graphite greys so the greyscale scan reads true; colour belongs to what is planned on it (curve,
   view planes, implants, nerves, segments). One material stands out – titanium, the implants' own: the prominent action of a
-  panel, checked boxes and slider thumbs. The logo (an implant in a hexagon, in navy and teal) sits on a white tile in
+  panel, checked boxes and slider thumbs. Every panel follows the same pattern (the Waxup panel too: chosen tools in
+  grey, tabs in normal case, the active one underlined in titanium). Small text comes in four sizes only, held in
+  variables (`--fs-2xs` 10 px for badges and tooth numbers, `--fs-xs` 11, `--fs-sm` 12, `--fs-md` 13). Questions are
+  the app's own dialogs (`src/ui/dialog.ts`), never the browser's; Settings has a gear. The logo (an implant in a hexagon, in navy and teal) sits on a white tile in
   the toolbar, the start screen and the app icon (`brand/quickdicom-logo.png`; `python3 scripts/make-icons.py` makes the
   icon sizes from it). Controls are
   drawn, not the browser's defaults (selects, check boxes, sliders filled up to the thumb, thin scroll bars); the views
