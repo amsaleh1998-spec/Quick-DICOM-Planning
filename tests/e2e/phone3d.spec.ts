@@ -13,7 +13,7 @@ test('phone: the 3D tile header does not overlap', async ({ page }) => {
   const r = await page.evaluate(() => {
     const v = window.app.view3d;
     const vb = v.el.getBoundingClientRect();
-    const btns = [...v.el.querySelectorAll<HTMLElement>('.view-reset-btn, .max-btn')].map((b) => b.getBoundingClientRect());
+    const btns = [...(v.el as HTMLElement).querySelectorAll('.view-reset-btn, .max-btn')].map((b) => b.getBoundingClientRect());
     const [x0, x1, y] = v.modeLabelBox!;
     return { line: y, label: { l: vb.left + x0, r: vb.left + x1, t: vb.top + y - 12, b: vb.top + y + 3 }, titleRight: vb.left + v.shownHeader.right, btns };
   });

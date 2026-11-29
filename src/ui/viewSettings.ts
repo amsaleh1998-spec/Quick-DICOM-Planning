@@ -85,8 +85,9 @@ export function refreshViewSettings() {
   const vrLabel = app.vr.mode === 'mip' ? `${vrName} ▾` : `${vrName} ${Math.round(app.vr.lo)}+ ▾`;
   const vrLbl = $('btn-vr-menu').querySelector('.lbl')!;
   if (vrLbl.textContent !== vrLabel) vrLbl.textContent = vrLabel;
-  const panoLabel = `${app.panoThickness()} mm · sections ${app.crossSpacing} mm ▾`;
-  if ($('btn-pano-menu').textContent !== panoLabel) $('btn-pano-menu').textContent = panoLabel;
+  // (a short form for a narrow panoramic, e.g. while a curve is drawn – style.css picks one)
+  const panoLabel = `<span class="lbl-long">${app.panoThickness()} mm · sections ${app.crossSpacing} mm ▾</span><span class="lbl-short">${app.panoThickness()} / ${app.crossSpacing} mm ▾</span>`;
+  if ($('btn-pano-menu').innerHTML !== panoLabel) $('btn-pano-menu').innerHTML = panoLabel;
   panoModeButtons.forEach((b) => b.classList.toggle('active', b.dataset.pm === app.panoMode));
   const isSlab = app.panoMode === 'slab';
   slab.min = isSlab ? '2' : '0';

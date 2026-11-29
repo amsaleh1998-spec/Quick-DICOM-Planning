@@ -673,10 +673,22 @@ details.sub > summary:hover {
   height: 13px;
   flex: none;
 }
-/* narrow views: the 3D menus keep their symbols, their names go into the tooltip */
+/* narrow views: the 3D menus keep their symbols, their names go into the tooltip; the panoramic's
+   menu says only its two values */
 @container (max-width: 300px) {
   .view-tools.v3d .lbl {
     display: none;
+  }
+}
+.view-tools.pano .lbl-short {
+  display: none;
+}
+@container (max-width: 420px) {
+  .view-tools.pano .lbl-long {
+    display: none;
+  }
+  .view-tools.pano .lbl-short {
+    display: inline;
   }
 }
 .view-tools.in-view > .seg {
