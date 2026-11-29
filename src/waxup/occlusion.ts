@@ -10,7 +10,7 @@
 // below 1 the cusps / incisal edges wear flat, above 1 they become more pointed.
 
 import { Vec3, add, dot, normalize, scale, sub } from '../math';
-import { Affine, applyV, invert, rotV } from '../register';
+import { Affine, applyV, invert, rotV } from '../affine';
 import type { Jaw } from './library';
 import type { JawPlacement } from './waxup';
 import { adjacency } from './sculpt';

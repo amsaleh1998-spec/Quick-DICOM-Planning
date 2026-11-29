@@ -7,9 +7,8 @@ import { MAX_SAMPLES, thresholdField } from './exportStl';
 import type { Vec3 } from './math';
 import { vertexNormals } from './meshio';
 import { Marker, MeshViewer, ViewerMesh } from './meshViewer';
-import {
-  Affine, FitStats, Target, apply, fitRigid, fitStats, globalMatch, icp, scanOcclusalAxis, subsample, subsampleSame, thinPoints,
-} from './register';
+import { Affine, apply } from './affine';
+import { FitStats, Target, fitRigid, fitStats, globalMatch, icp, scanOcclusalAxis, subsample, subsampleSame, thinPoints } from './register';
 import { SCAN_KINDS, Scan, ScanKind, guessJaw, originalTransform, placementLabel, scanNormals } from './scans';
 import { fillCavities, isoSurface, smoothMesh } from './stl';
 

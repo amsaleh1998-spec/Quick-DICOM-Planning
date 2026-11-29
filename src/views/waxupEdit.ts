@@ -13,7 +13,7 @@
 
 import type { App } from '../app';
 import { Vec3, add, cross, dot, length, normalize, scale, sub } from '../math';
-import { Affine, applyV, axisAngle, compose, invert, rotV, rotateOnto } from '../register';
+import { Affine, applyV, axisAngle, compose, invert, rotV, rotateOnto } from '../affine';
 import { PartDrag, applyPart, brush, startPart } from '../waxup/sculpt';
 import {
   WaxTooth,
@@ -1111,5 +1111,3 @@ function inside(poly: Pt[], p: Pt): boolean {
   return c;
 }
 
-/** Unit axis into the screen for a view with screen axes u (right) and v (down). */
-export const intoScreen = (u: Vec3, v: Vec3): Vec3 => normalize([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);

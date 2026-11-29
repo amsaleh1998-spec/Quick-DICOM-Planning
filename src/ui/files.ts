@@ -22,6 +22,7 @@ import { PROJECT_MIME, canWrite, deliverFile, exportHooks, writeFile } from './s
 import { showExportStl } from '../exportStl';
 import { importScans } from './scansPanel';
 import { launchingService } from '../ai/desktopAi';
+import { importLibraryFile } from './libraryPanel';
 
 /** Load DICOM files, a ZIP of them or a project. Resolves to an error message, or null on success. */
 export async function loadFiles(files: File[]): Promise<string | null> {
@@ -29,7 +30,6 @@ export async function loadFiles(files: File[]): Promise<string | null> {
   // an implant library file: imported, the open scan and plan stay
   if (files.length === 1 && /\.qdplib$/i.test(files[0].name)) {
     pendingRecent = null;
-    const { importLibraryFile } = await import('./libraryPanel');
     return (await importLibraryFile(files[0])) ? null : 'The implant library was not imported.';
   }
   if (!(await askToSave())) return ((pendingRecent = null), null);

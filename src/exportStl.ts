@@ -10,7 +10,7 @@ import { nervePath } from './nerve';
 import type { CropSpec } from './render';
 import { cropTester } from './segment';
 import { scanWorld } from './scans';
-import { invert } from './register';
+import { invert } from './affine';
 import { ScalarGrid, Tris, concatTris, coneMesh, fillCavities, isoSurface, meshToTris, smoothMesh, stlBytes, transformTris, tubeMesh } from './stl';
 import type { Volume } from './volume';
 import { LIBRARY_LICENSE_URL } from './waxup/library';

@@ -1,5 +1,5 @@
 import { MeshGL, rayMesh, viewProjection } from '../meshgl';
-import { WaxupEditor } from './waxupEdit';
+import type { WaxViewAdapter } from './waxupEdit';
 import { geometryKey, scanWorld } from '../scans';
 import { WaxTooth, toothKey, toothWorld } from '../waxup/waxup';
 import { falloff } from '../waxup/sculpt';
@@ -1011,7 +1011,7 @@ export class View3D extends View {
   private editingImplant = false;
 
   // ---- waxup teeth --------------------------------------------------------------------------
-  protected override waxEditor: WaxupEditor | null = new WaxupEditor(this.app, {
+  protected override waxAdapter: WaxViewAdapter | null = {
     pick: (p) => this.toothAt(p),
     // the plane through the anchor, parallel to the screen
     planePoint: (p, anchor) => {
@@ -1028,7 +1028,7 @@ export class View3D extends View {
       return (2 * z * Math.tan(FOV / 2)) / Math.max(1, this.h);
     },
     sculpt: true,
-  });
+  };
 
   /** Nearest waxup tooth along the ray through a screen point (or passing within a few pixels of it). */
   private toothAt(p: Pt): { fdi: number; w: Vec3 } | null {

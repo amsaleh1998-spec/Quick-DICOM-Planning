@@ -6,7 +6,7 @@ import type { AiLayer, Cut, Segment } from './segment';
 import { Volume, VolumeInfo } from './volume';
 import { readZip, writeZip } from './zip';
 import { Placement, Scan, ScanKind, reserveScanIds } from './scans';
-import type { Affine } from './register';
+import type { Affine } from './affine';
 import type { ViewState } from './views/View';
 import { WaxTooth, Waxup, newGeo } from './waxup/waxup';
 import { ensureLibrary, loadedLibrary, type ToothLibrary } from './waxup/library';

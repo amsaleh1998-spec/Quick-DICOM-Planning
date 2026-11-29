@@ -704,6 +704,12 @@ per second while changing window / level. `ISOLATED=1` serves the page cross-ori
   a full-quality frame gets the pixels for about 200 ms (at least 150 000, at most `View3D.pixelBudget`), a draft
   frame a quarter of them. The half-float texture and the brick maxima are made in a background worker
   (`src/volumeTexture.ts`, `src/volumeTexWorker.ts`); the view says *Preparing the 3D view…* meanwhile.
+- **Loaded when first used**: the waxup's editing and panel (when the Waxup panel is first opened, or a project with
+  waxup teeth is opened – the teeth themselves, their saving and export always load), scan alignment and registration,
+  the mesh editor, the dual scan, the trackpad guide and the PDF report (with its PDF library) are separate files,
+  fetched on first use (`src/ui/lazy.ts`): *Loading …* shows when it takes a moment, and when a part cannot be fetched
+  (offline) the status bar says so – it is tried again on the next use. The page itself loads about 500 kB of scripts
+  (174 kB compressed) instead of about 620 kB (214 kB). The toolbar logo is a 56 px image (84 px on 3× screens).
 - **Demo**: made in up to 4 background workers, each a slab of slices (`src/phantom.ts`, `src/phantomWorker.ts`);
   each winds the noise generator forward to its first voxel, so the volume is voxel for voxel the same as made in one go.
 
@@ -756,6 +762,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/main.ts` | Desktop entry: top bar, window / level, and the redraw that refreshes every panel when the state changes |
 | `src/ui/shell.ts` | The `App` instance, status bar, loading overlay and small HTML helpers shared by all panels |
 | `src/ui/layout.ts` | The two layouts, mode tabs, panel rail and start screen visibility |
+| `src/ui/lazy.ts`, `src/ui/waxLoad.ts`, `src/views/waxEditorClass.ts`, `src/viewerRegistry.ts` | Parts loaded when first used: loading note, offline message; the waxup editing and panel; the open mesh viewers (for the SpaceMouse) |
 | `src/ui/files.ts`, `src/ui/save.ts` | Opening scans and projects (Open menu, Recent, drag & drop, files double-clicked in Explorer / Finder), saving and file delivery |
 | `src/ui/install.ts` | Install app and the Windows / Mac double-click helper |
 | `src/ui/reorientPanel.ts`, `curvePanel.ts`, `implantsPanel.ts`, `segmentsPanel.ts`, `nervesPanel.ts`, `scansPanel.ts` | One module per side panel: its controls and its refresh |
@@ -780,6 +787,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/implant.ts` | Implant/abutment model (platform/apex, MUA geometry) |
 | `src/views/implantEdit.ts` | Shared implant editing: move, C/A rotation handles and the prosthetic axis top, diameter/length dragging |
 | `src/meshio.ts`, `src/scans.ts` | STL / PLY / OBJ readers, scan model (placement, appearance, world-space cache) |
+| `src/affine.ts` | Rigid / affine transforms (always loaded: projects, scans, the waxup) |
 | `src/register.ts`, `src/alignUi.ts`, `src/meshViewer.ts`, `src/meshgl.ts` | Scan alignment: point pairs (Horn), k-d tree ICP, automatic surface matching; placement dialog and two-pane alignment workspace; WebGL mesh rendering |
 | `src/views/scanContours.ts` | Scan outlines in planar views and the panoramic |
 | `src/stl.ts`, `src/exportStl.ts` | STL export: marching-tetrahedra iso-surfaces, cavity filling, cone/tube solids, binary STL writer, export dialog |

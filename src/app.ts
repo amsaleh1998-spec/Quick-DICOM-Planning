@@ -34,7 +34,7 @@ import { planHistory } from './planHistory';
 import { flipFrom } from './ui/motion';
 import { nameForTooth } from './teeth';
 import { WaxState } from './waxup/waxApp';
-import { invert as invertAffine } from './register';
+import { invert as invertAffine } from './affine';
 import { MprView } from './views/MprView';
 import { View3D } from './views/View3D';
 import { CrossView, PanoView, PlanAxialView, TangView } from './views/PlanViews';

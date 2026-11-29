@@ -11,7 +11,7 @@ import type { MeshData } from './meshio';
 import { Nerve, reserveNerveIds } from './nerve';
 import { Scan, meshId, reserveScanIds } from './scans';
 import type { AiLayer, Cut, Segment } from './segment';
-import type { Affine } from './register';
+import type { Affine } from './affine';
 import type { WaxTooth, Waxup } from './waxup/waxup';
 
 type SavedImplant = Omit<Implant, 'hidden' | 'abutmentHidden'>;

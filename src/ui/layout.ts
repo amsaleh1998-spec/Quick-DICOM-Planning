@@ -5,6 +5,7 @@ import { flipFrom } from './motion';
 import { Rail } from './rail';
 import { mountViewTools } from './viewTools';
 import { $, app } from './shell';
+import { loadWaxup } from './waxLoad';
 
 // ---- layouts ----------------------------------------------------------------
 const mprLayout = $('layout-mpr');
@@ -97,6 +98,7 @@ rail.onChange = () => {
   if (app.wax.editing === on) return;
   app.wax.editing = on;
   if (on) {
+    loadWaxup().catch(() => {}); // (its editing and panel load when first opened)
     // tools of other panels would take the clicks (segment clicks, cuts, nerve tracing, ruler, implant placing)
     if (app.segTool) app.setSegTool(null);
     if (app.ruler) app.setRuler(false);

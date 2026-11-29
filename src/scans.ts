@@ -2,7 +2,7 @@
 
 import type { MeshData } from './meshio';
 import { vertexNormals } from './meshio';
-import { Affine, invert } from './register';
+import { Affine, invert } from './affine';
 
 export type ScanKind = 'upper' | 'lower' | 'antagonist' | 'waxup' | 'denture' | 'other';
 

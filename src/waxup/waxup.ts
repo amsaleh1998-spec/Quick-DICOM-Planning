@@ -8,7 +8,7 @@
 import { ArchCurve } from '../curve';
 import { Frame, Vec2, Vec3, dot, normalize } from '../math';
 import { vertexNormals } from '../meshio';
-import { Affine, applyV, compose, invert } from '../register';
+import { Affine, applyV, compose, invert } from '../affine';
 import { Jaw, ToothLibrary, ToothTemplate, contralateral, jawOrder } from './library';
 import { RELIEF, ToothGroup, abrade, groupOf, reliefScale } from './occlusion';
 

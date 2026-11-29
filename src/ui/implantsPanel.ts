@@ -8,6 +8,7 @@ import { MAX_IMPLANT_LENGTH, MUA_HEIGHTS, apicalDiameterOf, isTapered, setApical
 import { NERVE_SAFETY_MM } from '../nerve';
 import { LibSystem, findModel, implantIndex, loadImplantIndex, modelId, nearestSize, preloadSystems, setOnMeshesLoaded } from '../implantLibrary';
 import { $, EYE, EYE_OFF, app, clampNum, escapeHtml } from './shell';
+import { chooseLibraryFile } from './libraryPanel';
 
 const placeButton = (jaw: Jaw) => () => {
   if (!app.vol) return;
@@ -180,7 +181,7 @@ function modelPicker(prefix: 'imp' | 'def', dims: () => { d: number; L: number }
       // no library yet: the option leads to importing one
       brandSel.value = '';
       shown = '\u0000';
-      return void import('./libraryPanel').then((m) => m.chooseLibraryFile());
+      return void chooseLibraryFile();
     }
     if (!brandSel.value) return apply(null);
     const brand = implantIndex()?.brands.find((x) => x.name === brandSel.value);

@@ -4,7 +4,7 @@ import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLA
 import { Vec2, Vec3, add, addScaled, clamp, cross, distToSegment2, dot, fromFrame, neg, normalize, scale, sub, toFrame } from '../math';
 import { CropSpec, SlabSpec, sampleLine } from '../render';
 import { PanoJob, PanoSampler } from '../panoSampler';
-import { Plane, PlaneView, Pt, ScrollInfo, View, ViewState, drawLabel } from './View';
+import { Plane, PlaneView, Pt, ScrollInfo, View, ViewState, drawLabel, intoScreen } from './View';
 import { ImplantEditor, projectedRadialAxial } from './implantEdit';
 import { composeSegmentation, drawNervesProjected } from './overlays';
 import { drawPanoScans } from './scanContours';
@@ -12,7 +12,7 @@ import { drawPanoWax, waxAt } from './waxContours';
 import { silhouette, sideOf } from './implantSections';
 import { drawPanoCuts, drawPanoSolids } from './panoImplants';
 import { libraryShape, meshOf } from '../implantLibrary';
-import { WaxupEditor, intoScreen } from './waxupEdit';
+import type { WaxViewAdapter } from './waxupEdit';
 
 const CURVE_COLOR = '#4fb3ff';
 const CROSS_COLOR = '#c38cff';
@@ -758,7 +758,7 @@ export class PanoView extends View {
     container: this.el,
   });
 
-  protected override waxEditor: WaxupEditor | null = new WaxupEditor(this.app, {
+  protected override waxAdapter: WaxViewAdapter | null = {
     pick: (p) => {
       const fdi = waxAt(this, p);
       const w = fdi !== null ? this.worldAt(p) : null;
@@ -781,7 +781,7 @@ export class PanoView extends View {
     near: (w) => !!this.app.curve && Math.abs(this.project(w).off - this.app.panoOffset) < 3,
     mmPerPx: () => this.vs.scale,
     sculpt: false,
-  });
+  };
 
   private modeSeg: HTMLDivElement;
 

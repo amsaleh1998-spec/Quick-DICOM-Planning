@@ -10,7 +10,7 @@ import { findModel } from '../implantLibrary';
 import type { View } from '../views/View';
 import { deliverFile } from './save';
 import { setMode } from './layout';
-import { $, app, hideLoading, setStatus, showLoading } from './shell';
+import { app, hideLoading, setStatus, showLoading } from './shell';
 
 const PAGE = { w: 297, h: 210, m: 7 };
 const BAND = { y: 34, h: 9 };
@@ -477,12 +477,9 @@ export function reportName(): string {
 }
 
 let busy = false;
-$('btn-export-report').onclick = async () => {
+/** Make the PDF report and save it (Export → Planning report; this module loads on that click). */
+export async function exportReport() {
   if (busy) return;
-  if (!app.vol) {
-    setStatus('Open a CBCT first.', true);
-    return;
-  }
   busy = true;
   try {
     const bytes = await makeReport((f, text) => showLoading(text, f));
@@ -495,4 +492,4 @@ $('btn-export-report').onclick = async () => {
   } finally {
     busy = false;
   }
-};
+}

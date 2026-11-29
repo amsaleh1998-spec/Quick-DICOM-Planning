@@ -2,9 +2,10 @@
 // and the desktop-only entries (install, helper, mobile version).
 
 import { saveInputPreference } from '../app';
-import { initTrackpadGuide, showTrackpadGuide } from '../tutorial';
 import { SpaceMouse, SpaceMouseTarget } from '../spacemouse';
-import { MeshViewer } from '../meshViewer';
+import { OpenViewer, meshViewers } from '../viewerRegistry';
+import { IS_MAC } from '../views/View';
+import { feature, retryable } from './lazy';
 import { isPhone } from '../uiMode';
 import { $, app, setStatus } from './shell';
 
@@ -16,10 +17,31 @@ function setInput(v: 'mouse' | 'trackpad') {
   app.changed();
 }
 inputButtons.forEach((b) => (b.onclick = () => setInput(b.dataset.input as 'mouse' | 'trackpad')));
-$('btn-trackpad-guide').onclick = () => showTrackpadGuide();
+$('btn-trackpad-guide').onclick = () => openTrackpadGuide();
 // phone user on the full version: offer the way back
 $('btn-mobile').classList.toggle('hidden', !isPhone());
-initTrackpadGuide(setInput, () => app.input);
+
+// The trackpad guide loads when first shown: asked for, or on a Mac's first visit (it then shows
+// itself once – the key is the one src/tutorial.ts keeps).
+let guideReady = false;
+const tutorial = retryable(() => import('../tutorial'));
+const trackpadGuide = () =>
+  feature('the trackpad guide', tutorial).then((m) => {
+    if (!guideReady) m.initTrackpadGuide(setInput, () => app.input);
+    guideReady = true;
+    return m;
+  });
+/** Show the trackpad guide (Settings, the help, a key). */
+export function openTrackpadGuide() {
+  trackpadGuide().then((m) => m.showTrackpadGuide(), () => {});
+}
+let guideSeen = true;
+try {
+  guideSeen = localStorage.getItem('qdp.trackpadGuideSeen') === '1';
+} catch {
+  /* storage unavailable */
+}
+if (IS_MAC && !guideSeen) trackpadGuide().catch(() => {});
 
 const rdButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('#rd-seg button'));
 rdButtons.forEach(
@@ -34,14 +56,14 @@ rdButtons.forEach(
 // The cap drives whatever is under the mouse pointer: a pane of the scan alignment window, a 2D
 // view (pan along the slice, push/pull = zoom) or the 3D view (also the default).
 let smPointerEl: Element | null = null;
-let smLastViewer: MeshViewer | null = null;
+let smLastViewer: OpenViewer | null = null;
 window.addEventListener('pointermove', (e) => (smPointerEl = e.target as Element), { capture: true, passive: true });
 function spaceMouseTarget(): SpaceMouseTarget {
   const el = smPointerEl;
-  if (MeshViewer.active.size) {
+  if (meshViewers.active.size) {
     // alignment window open: the pane under the pointer (or the last one used)
-    for (const mv of MeshViewer.active) if (el && mv.el.contains(el)) return (smLastViewer = mv);
-    return smLastViewer && MeshViewer.active.has(smLastViewer) ? smLastViewer : [...MeshViewer.active][0];
+    for (const mv of meshViewers.active) if (el && mv.el.contains(el)) return (smLastViewer = mv);
+    return smLastViewer && meshViewers.active.has(smLastViewer) ? smLastViewer : [...meshViewers.active][0];
   }
   if (el) for (const v of app.views) if (v.visible && v.el.contains(el)) return v;
   return app.view3d;
@@ -51,7 +73,7 @@ const spaceMouse = new SpaceMouse({
   spaceButton: (i) => spaceMouseTarget().spaceButton(i),
 });
 // the 3Dconnexion driver also scrolls/zooms with the cap: ignore wheel events meanwhile
-spaceMouse.onActivity = () => (app.wheelBlockedUntil = MeshViewer.wheelBlockedUntil = performance.now() + 300);
+spaceMouse.onActivity = () => (app.wheelBlockedUntil = meshViewers.wheelBlockedUntil = performance.now() + 300);
 (window as unknown as { spaceMouse: SpaceMouse }).spaceMouse = spaceMouse; // debugging / tests
 const smButton = $<HTMLButtonElement>('btn-spacemouse');
 const smSpeed = $<HTMLInputElement>('sm-speed');

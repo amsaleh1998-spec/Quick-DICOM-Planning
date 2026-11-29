@@ -1,28 +1,26 @@
 // Desktop interface. Each part lives in src/ui/ (one module per panel or area); this file only
 // wires the top bar together and redraws everything when the app state changes.
 
-import { showTrackpadGuide } from './tutorial';
 import { bindPopover } from './ui/popover';
 import { showHelp } from './ui/help';
-import { $, app } from './ui/shell';
+import { $, app, setStatus } from './ui/shell';
+import { retryable, withFeature } from './ui/lazy';
 import { refreshLayout } from './ui/layout';
 import { renderRecent, saveProject } from './ui/files';
 import './ui/install';
 import { refreshPatient } from './ui/patient';
-import { refreshSettings } from './ui/settings';
+import { openTrackpadGuide, refreshSettings } from './ui/settings';
 import { refreshReorientPanel } from './ui/reorientPanel';
 import { refreshCurvePanel } from './ui/curvePanel';
 import { refreshImplantsPanel } from './ui/implantsPanel';
-import { refreshWaxupPanel } from './ui/waxupPanel';
+import { refreshWaxup } from './ui/waxLoad';
 import { refreshSegmentsPanel } from './ui/segmentsPanel';
 import { refreshNervesPanel } from './ui/nervesPanel';
 import { refreshScanUi } from './ui/scansPanel';
-import './ui/dualScanUi';
 import { refreshViewSettings } from './ui/viewSettings';
 import { refreshUndo } from './ui/undoUi';
 import { refreshObjects } from './ui/objectsPanel';
 import './ui/keyboard';
-import './ui/report';
 import './ui/libraryPanel';
 
 // ---- top bar -------------------------------------------------------------------
@@ -31,7 +29,16 @@ bindPopover($('btn-export-menu'), $('pop-export'));
 bindPopover($('patient-chip'), $('pop-patient'));
 bindPopover($('btn-settings'), $('pop-settings'), { align: 'right' });
 $('btn-export-save').onclick = () => saveProject();
-$('btn-help').onclick = () => showHelp({ trackpadGuide: () => showTrackpadGuide() });
+// the PDF report (with its PDF library) loads on the first click
+const report = retryable(() => import('./ui/report'));
+$('btn-export-report').onclick = () => {
+  if (!app.vol) {
+    setStatus('Open a CBCT first.', true);
+    return;
+  }
+  withFeature('the PDF report', report, (m) => m.exportReport());
+};
+$('btn-help').onclick = () => showHelp({ trackpadGuide: openTrackpadGuide });
 
 // window / level
 const ww = $<HTMLInputElement>('ww');
@@ -77,7 +84,7 @@ function refreshUi() {
   refreshViewSettings();
   refreshReorientPanel();
   refreshCurvePanel();
-  refreshWaxupPanel();
+  refreshWaxup();
   refreshImplantsPanel();
   refreshSegmentsPanel();
   refreshNervesPanel();

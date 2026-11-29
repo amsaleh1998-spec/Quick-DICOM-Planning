@@ -1,6 +1,6 @@
 // Keyboard shortcuts of the desktop interface (listed in the ? help sheet).
 
-import { showTrackpadGuide } from '../tutorial';
+import { openTrackpadGuide } from './settings';
 import { showHelp } from './help';
 import { app } from './shell';
 import { setMode } from './layout';
@@ -80,6 +80,6 @@ window.addEventListener('keydown', (e) => {
   } else if ((e.key === '1' || e.key === '2') && !e.ctrlKey && !e.metaKey && !e.altKey) {
     setMode(e.key === '1' ? 'mpr' : 'plan');
   } else if (e.key === '?') {
-    showHelp({ trackpadGuide: () => showTrackpadGuide() });
+    showHelp({ trackpadGuide: openTrackpadGuide });
   }
 });

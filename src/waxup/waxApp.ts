@@ -5,7 +5,7 @@
 import type { App } from '../app';
 import type { ArchCurve } from '../curve';
 import { Vec3, clamp, dot, fromFrame, sub } from '../math';
-import { IDENTITY } from '../register';
+import { IDENTITY } from '../affine';
 import { Jaw, ToothLibrary, ensureLibrary, jawOf, jawOrder } from './library';
 import { JawPlacement, WaxTooth, Waxup, curveMidline, toothWorld } from './waxup';
 import { HeightField, ToothGroup, jawFrame } from './occlusion';

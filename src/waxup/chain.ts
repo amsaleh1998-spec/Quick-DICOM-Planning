@@ -14,7 +14,7 @@
 //   tube:   the teeth slide along the tube; the arch itself stays
 
 import { Vec3, add, cross, dot, length, normalize, scale, sub } from '../math';
-import { Affine, applyV, compose, fromRot, invert, rotV, rotateOnto } from '../register';
+import { Affine, applyV, compose, fromRot, invert, rotV, rotateOnto } from '../affine';
 import { ArchCurve } from '../curve';
 import { Jaw, ToothLibrary, ToothTemplate, jawOrder } from './library';
 import { WaxTooth, Waxup, archPose, det3, rotateScaleAbout, translation } from './waxup';

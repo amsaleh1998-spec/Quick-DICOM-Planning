@@ -6,15 +6,19 @@ import { CUT_CSS, composeNerveSection, composeSegmentation } from './overlays';
 import { drawPlaneScans } from './scanContours';
 import { drawPlaneWax, waxAt } from './waxContours';
 import { drawPlaneImplants, isLibraryDrawn } from './implantSections';
-import { WaxupEditor, intoScreen } from './waxupEdit';
+import type { WaxViewAdapter, WaxupEditor } from './waxupEdit';
+import { waxEditorClass } from './waxEditorClass';
 import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, radiusAt } from '../implant';
 import { ImplantEditor } from './implantEdit';
-import { Vec3, add, cross, distToSegment2, dot, length, scale, sub } from '../math';
+import { Vec3, add, cross, distToSegment2, dot, length, normalize, scale, sub } from '../math';
 import { CropSpec, SlabSpec, samplePlane, windowToBytes } from '../render';
 
 export type Pt = [number, number];
 
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
+
+/** Unit axis into the screen for a view with screen axes u (right) and v (down). */
+export const intoScreen = (u: Vec3, v: Vec3): Vec3 => normalize([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
 
 /** Zoom/pan state; can be shared between views (e.g. the cross-sections). */
 export interface ViewState {
@@ -127,7 +131,17 @@ export abstract class View {
   /** Shift+left drag pans (disabled where Shift has another meaning). */
   protected shiftPans = true;
   /** waxup teeth editing in this view (views that show teeth set it) */
-  protected waxEditor: WaxupEditor | null = null;
+  /** what the waxup editor needs to know about this view (none: no waxup editing here) */
+  protected waxAdapter: WaxViewAdapter | null = null;
+  private waxEd: WaxupEditor | null = null;
+  /** the waxup editor of this view – made once its code has loaded (with the Waxup panel) */
+  protected get waxEditor(): WaxupEditor | null {
+    if (!this.waxEd && this.waxAdapter) {
+      const E = waxEditorClass();
+      if (E) this.waxEd = new E(this.app, this.waxAdapter);
+    }
+    return this.waxEd;
+  }
   /** teeth can be grabbed even while another panel is open (3D view: the waxup's workspace) */
   protected waxAnyPanel(_p: Pt): boolean {
     return false;
@@ -1354,7 +1368,7 @@ export abstract class PlaneView extends View {
     container: this.el,
   });
 
-  protected override waxEditor: WaxupEditor | null = new WaxupEditor(this.app, {
+  protected override waxAdapter: WaxViewAdapter | null = {
     pick: (p) => {
       const fdi = waxAt(this, p);
       const w = fdi !== null ? this.screenToWorld(p) : null;
@@ -1382,7 +1396,7 @@ export abstract class PlaneView extends View {
     },
     mmPerPx: () => this.vs.scale,
     sculpt: false,
-  });
+  };
 
   protected measureScreen(w: Vec3): Pt | null {
     const s = this.worldToScreen(w);

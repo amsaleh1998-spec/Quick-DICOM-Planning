@@ -2,11 +2,15 @@
 
 import { readMeshFile } from '../meshio';
 import { SCAN_KINDS, Scan, ScanKind, createScan, placementLabel } from '../scans';
-import { showAlignment, showPlacement } from '../alignUi';
 import { showExportStl } from '../exportStl';
 import { $, app, fromHex, hideLoading, rgbCss, setList, setStatus, showLoading, toHex, escapeHtml } from './shell';
 import { exportHooks } from './save';
-import { editMesh } from './meshEditor';
+import { feature, retryable, withFeature } from './lazy';
+
+// loaded when first used (not with the page)
+const alignment = retryable(() => import('../alignUi'));
+const meshEditor = retryable(() => import('./meshEditor'));
+const dualScan = retryable(() => import('./dualScanUi'));
 
 const scanList = $('scan-list');
 const scanInput = $<HTMLInputElement>('scan-input');
@@ -45,7 +49,7 @@ export async function importScans(files: File[]) {
       hideLoading();
       app.changed();
       setStatus(`${f.name}: ${(mesh.idx.length / 3).toLocaleString()} triangles${mesh.col ? ', with colours' : ''}`);
-      showPlacement(app, scan, alignHooks);
+      withFeature('scan alignment', alignment, (m) => m.showPlacement(app, scan, alignHooks));
     } catch (e) {
       console.error(e);
       setStatus(`${f.name}: ${(e as Error).message}`, true);
@@ -90,20 +94,30 @@ scanVcol.onchange = () => {
 };
 $('btn-scan-align').onclick = () => {
   const s = activeScan();
-  if (s) showAlignment(app, s, alignHooks);
+  if (s) withFeature('scan alignment', alignment, (m) => m.showAlignment(app, s, alignHooks));
 };
 $('btn-scan-place').onclick = () => {
   const s = activeScan();
-  if (s) showPlacement(app, s, alignHooks);
+  if (s) withFeature('scan alignment', alignment, (m) => m.showPlacement(app, s, alignHooks));
 };
 $('btn-scan-mesh').onclick = async () => {
   const s = activeScan();
   if (!s) return;
-  const edited = await editMesh(s.mesh, { title: `Edit mesh – ${s.name}`, color: s.color, okLabel: 'Apply' });
+  const m = await feature('the mesh editor', meshEditor).catch(() => null);
+  if (!m) return;
+  const edited = await m.editMesh(s.mesh, { title: `Edit mesh – ${s.name}`, color: s.color, okLabel: 'Apply' });
   if (!edited || edited === s.mesh) return;
   s.mesh = edited;
   app.changed();
   setStatus(`“${s.name}” edited: ${(edited.idx.length / 3).toLocaleString()} triangles – Ctrl+Z undoes it.`);
+};
+// the dual scan protocol (a denture CBCT placed by its markers)
+$('btn-dual-scan').onclick = () => {
+  if (!app.vol) {
+    setStatus('Open the patient’s CBCT (with the denture in the mouth) first – the denture is placed in it.', true);
+    return;
+  }
+  withFeature('the dual scan', dualScan, (m) => m.openDualScan());
 };
 $('btn-scan-export').onclick = () => {
   const s = activeScan();
