@@ -607,6 +607,13 @@
         <label class="check small"><input id="sm-inv-tr" type="checkbox" /> Invert pan / zoom</label>
         <div class="muted small">Tilt/twist = rotate, push sideways = pan, pull up / push down = zoom. Left button = fit, right button = next view.</div>
       </div>
+      <div id="settings-offline" class="hidden">
+        <div class="pop-hd">Offline use</div>
+        <div id="offline-status" class="small offline-status" role="status"></div>
+        <label class="check small"><input id="offline-model" type="checkbox" /> <span id="offline-model-label">Also the AI segmentation model</span></label>
+        <div id="offline-progress" class="lib-progress hidden" role="progressbar" aria-label="Download for offline use" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+        <div class="row"><button id="btn-offline">Download everything for offline use</button></div>
+      </div>
       <div id="settings-desktop">
       <div class="pop-hd">Desktop</div>
       <div class="row">

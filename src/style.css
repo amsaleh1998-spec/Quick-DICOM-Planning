@@ -2117,6 +2117,30 @@ a.btn-link {
   min-width: 0;
 }
 
+/* Settings: the copy kept for offline use is out of date */
+#btn-settings {
+  position: relative;
+}
+#btn-settings.notice::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.offline-status {
+  margin: 0 0 6px;
+  max-width: 320px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.offline-status.warn {
+  color: var(--text);
+}
+
 /* unsaved plan: a dot in the corner (the button keeps its width, so the bar does not reflow) */
 #btn-save-project {
   position: relative;

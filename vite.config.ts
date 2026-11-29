@@ -75,7 +75,10 @@ function buildManifest(): Plugin {
       // the AI model (public/models): offered on its own, with its size
       const mdir = fileURLToPath(new URL('./public/models/dentalsegmentator/', import.meta.url));
       const model = existsSync(mdir) ? readdirSync(mdir).filter((n) => !n.endsWith('.md')).map((n) => ({ path: `models/dentalsegmentator/${n}`, bytes: statSync(join(mdir, n)).size })) : [];
-      this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify({ version, files, model }) });
+      // the app's version (package.json) and the build's date, shown with the offline copy
+      const app = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8')).version as string;
+      const built = new Date().toISOString().slice(0, 10);
+      this.emitFile({ type: 'asset', fileName: 'build.json', source: JSON.stringify({ version, app, built, files, model }) });
     },
     closeBundle() {
       const sw = join(outDir, 'sw.js');

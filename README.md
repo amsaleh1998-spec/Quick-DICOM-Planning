@@ -661,6 +661,16 @@ service worker, which deletes the files of earlier builds from its cache. The AI
 stored a second time. The worker also adds the cross-origin isolation headers (shared memory for the AI and the
 panoramic workers).
 
+**Offline use** (⚙ Settings → *Download everything for offline use*): parts of the app load when first used (the
+waxup's editing, scan alignment, the mesh editor, the dual scan, the PDF report, the image codecs, the AI runtime
+under `ort/` – about 31 MB in all, most of it the AI runtime). The button, with the total size on it, fetches every
+file of the build into the service worker's cache, with a progress bar, and asks the browser to keep the site's
+storage. Afterwards Settings says *Available offline* with the version and its date. The list of files is
+`build.json`, written at build time. When a new version has been deployed, Settings says the offline copy is out of
+date and offers *Update the offline copy*; a dot on the Settings button and a note in the status bar point to it. The
+AI segmentation model (about 61 MB) is a separate tick box with its size, not part of the default download; it goes
+into the model's own cache, the one *Automatic segmentation* uses (`src/ai/modelCache.ts`).
+
 ## Development
 
 ```bash
@@ -762,6 +772,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/main.ts` | Desktop entry: top bar, window / level, and the redraw that refreshes every panel when the state changes |
 | `src/ui/shell.ts` | The `App` instance, status bar, loading overlay and small HTML helpers shared by all panels |
 | `src/ui/layout.ts` | The two layouts, mode tabs, panel rail and start screen visibility |
+| `src/offline.ts`, `src/ui/offlineUi.ts`, `src/ai/modelCache.ts` | Offline use: the build's file list, downloading it into the cache, the AI model's own cache; the Settings section |
 | `src/ui/lazy.ts`, `src/ui/waxLoad.ts`, `src/views/waxEditorClass.ts`, `src/viewerRegistry.ts` | Parts loaded when first used: loading note, offline message; the waxup editing and panel; the open mesh viewers (for the SpaceMouse) |
 | `src/ui/files.ts`, `src/ui/save.ts` | Opening scans and projects (Open menu, Recent, drag & drop, files double-clicked in Explorer / Finder), saving and file delivery |
 | `src/ui/install.ts` | Install app and the Windows / Mac double-click helper |

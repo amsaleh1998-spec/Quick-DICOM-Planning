@@ -10,6 +10,7 @@ import { renderRecent, saveProject } from './ui/files';
 import './ui/install';
 import { refreshPatient } from './ui/patient';
 import { openTrackpadGuide, refreshSettings } from './ui/settings';
+import { refreshOffline } from './ui/offlineUi';
 import { refreshReorientPanel } from './ui/reorientPanel';
 import { refreshCurvePanel } from './ui/curvePanel';
 import { refreshImplantsPanel } from './ui/implantsPanel';
@@ -27,7 +28,7 @@ import './ui/libraryPanel';
 bindPopover($('btn-open-menu'), $('pop-open'), { onOpen: () => void renderRecent() });
 bindPopover($('btn-export-menu'), $('pop-export'));
 bindPopover($('patient-chip'), $('pop-patient'));
-bindPopover($('btn-settings'), $('pop-settings'), { align: 'right' });
+bindPopover($('btn-settings'), $('pop-settings'), { align: 'right', onOpen: () => void refreshOffline() });
 $('btn-export-save').onclick = () => saveProject();
 // the PDF report (with its PDF library) loads on the first click
 const report = retryable(() => import('./ui/report'));

@@ -5,6 +5,7 @@ import type * as OrtNs from 'onnxruntime-web';
 import { DS_MODEL } from './dsPlan';
 import { DsEngine, EngineInput, nonzeroBox } from './dsEngine';
 import { GpuInfo, findGpu, gpuBuffersTooSmall } from './gpu';
+import { modelCacheName, modelFile, modelFiles, modelManifest } from './modelCache';
 
 type Ort = typeof OrtNs;
 
@@ -25,54 +26,7 @@ export type WorkerMsg =
   | { type: 'done'; cls: Uint8Array; margin: Uint8Array; counts: number[]; device: string; seconds: number; tiles: number; skipped: number }
   | { type: 'error'; message: string };
 
-interface Manifest {
-  version: string;
-  graph: { file: string; bytes: number; sha256: string };
-  graph2d?: { file: string; bytes: number; sha256: string };
-  weights: { externalPath: string; fp16Bytes: number; chunks: { file: string; bytes: number; sha256: string }[] };
-}
-
 const post = (m: WorkerMsg, transfer: Transferable[] = []) => (self as unknown as DedicatedWorkerGlobalScope).postMessage(m, transfer);
-
-async function sha256(buf: ArrayBuffer): Promise<string> {
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-  return Array.from(h, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-/** Model file from the browser cache, or downloaded (and checked) once. */
-async function modelFile(base: string, cacheName: string, f: { file: string; bytes: number; sha256: string }, onBytes: (n: number) => void): Promise<ArrayBuffer> {
-  const url = base + f.file;
-  const cache = typeof caches !== 'undefined' ? await caches.open(cacheName).catch(() => null) : null;
-  const hit = cache ? await cache.match(url) : undefined;
-  if (hit) {
-    const buf = await hit.arrayBuffer();
-    if (buf.byteLength === f.bytes) {
-      onBytes(f.bytes);
-      return buf;
-    }
-  }
-  const res = await fetch(url, { cache: 'no-cache' });
-  if (!res.ok || !res.body) throw new Error(`Could not download the model (${f.file}: HTTP ${res.status}).`);
-  const reader = res.body.getReader();
-  const parts: Uint8Array[] = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parts.push(value);
-    n += value.length;
-    onBytes(value.length);
-  }
-  const buf = new Uint8Array(n);
-  let o = 0;
-  for (const p of parts) {
-    buf.set(p, o);
-    o += p.length;
-  }
-  if ((await sha256(buf.buffer)) !== f.sha256) throw new Error(`The downloaded model file ${f.file} is damaged – please try again.`);
-  if (cache) await cache.put(url, new Response(buf.slice().buffer, { headers: { 'Content-Type': 'application/octet-stream' } })).catch(() => undefined);
-  return buf.buffer;
-}
 
 /** fp16 weights -> fp32 */
 function widen(parts: ArrayBuffer[]): Uint8Array {
@@ -101,21 +55,9 @@ self.onmessage = async (e: MessageEvent<StartMsg>) => {
     const t0 = performance.now();
     // ---- model --------------------------------------------------------------------
     // the manifest is checked online (new model version?), the last copy is used offline
-    const manUrl = modelBase + 'manifest.json';
-    const manCache = typeof caches !== 'undefined' ? await caches.open('qdp-ai-manifest').catch(() => null) : null;
-    let man: Manifest;
-    try {
-      const r = await fetch(manUrl, { cache: 'no-cache' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      man = await r.clone().json();
-      await manCache?.put(manUrl, r).catch(() => undefined);
-    } catch (err) {
-      const hit = await manCache?.match(manUrl);
-      if (!hit) throw new Error(`Could not download the model (${(err as Error).message}) – the first run needs an internet connection.`);
-      man = await hit.json();
-    }
-    const cacheName = `qdp-ai-dentalsegmentator-${man.version}`;
-    const files = [man.graph, ...(man.graph2d ? [man.graph2d] : []), ...man.weights.chunks];
+    const man = await modelManifest(modelBase);
+    const cacheName = modelCacheName(man.version);
+    const files = modelFiles(man);
     const total = files.reduce((a, f) => a + f.bytes, 0);
     let done = 0;
     const onBytes = (n: number) => {
