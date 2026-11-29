@@ -26,10 +26,13 @@ test('nothing on the website: import a library file, use it offline, update it, 
   expect(r.ok() && /json/.test(r.headers()['content-type'] ?? '')).toBe(false);
 
   await planWithImplant(page);
-  // no library yet: generic only, and the way to import one
-  await expect(page.locator('#lib-box')).toHaveAttribute('open', '');
-  await expect(status(page)).toContainText('No implant library');
+  // no library yet: generic only, and the way to import one – the section collapsed (its summary says
+  // None), so the implant's controls stay in view; opened, it explains
+  await expect(page.locator('#lib-box')).not.toHaveAttribute('open', '');
   await expect(page.locator('#lib-badge')).toBeVisible();
+  await page.click('#lib-box > summary');
+  await expect(status(page)).toBeVisible();
+  await expect(status(page)).toContainText('No implant library');
   await expect(page.locator('#imp-brand option')).toHaveText(['Generic', 'Import an implant library…']);
 
   // import version 1

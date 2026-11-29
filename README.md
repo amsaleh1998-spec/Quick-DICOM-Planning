@@ -426,7 +426,8 @@ and the size: the implant keeps its platform where it is and takes the model's s
   *Import an implant library…* entry of the *Implant* selector, or drop the `.qdplib` file on the viewer): it is
   kept in this browser – the catalogue and every implant load instantly, also offline. *Remove* takes it out of
   the browser again. Plans keep their implants' models either way: without the library they are drawn as generic
-  implants of the same size until it is imported again.
+  implants of the same size until it is imported again. With no library imported the *Implant library* section
+  starts collapsed (its summary says *None*), so it does not push the implant's controls down.
 - **Library versions**: each library file carries a version number. Importing a newer version replaces the older one
   (the new version is stored next to the old one, which is dropped once the import is complete); importing an older
   version, or the same one again, asks first.

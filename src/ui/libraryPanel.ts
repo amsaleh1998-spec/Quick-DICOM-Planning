@@ -98,10 +98,8 @@ btnRemove.onclick = async () => {
 };
 
 box.addEventListener('toggle', () => box.open && render());
+// The section starts collapsed: with no library imported its summary says so (None), and the
+// Implant selector offers "Import a library…" – the controls above stay in view.
 void loadImplantIndex()
   .catch(() => null)
-  .then(() => {
-    // nothing imported yet: show where to do it
-    if (!installedLibrary()) box.open = true;
-    render();
-  });
+  .then(() => render());
