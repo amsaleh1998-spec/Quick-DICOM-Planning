@@ -72,6 +72,7 @@ Everything runs locally in the browser – no data is uploaded anywhere.
   position and the volume is re-oriented to patient axes (LPS).
 - "Demo volume" generates a synthetic phantom to try the app: a mandible (missing lower-left first molar, mandibular canals)
   and a maxilla with a palate whose teeth touch the lower teeth in occlusion, on a slightly tilted occlusal plane.
+  It is computed in background workers (each a slab of slices) with a progress bar; the page stays responsive.
 
 **Patient & DICOM metadata**
 - The patient's last and first name (from the DICOM Patient's Name, `LAST^FIRST`) are shown in the patient chip (top
@@ -675,6 +676,8 @@ per second while changing window / level. `ISOLATED=1` serves the page cross-ori
   installed app), one copy of the volume in shared memory is read by up to 4 workers; elsewhere one worker has a copy.
   Volumes over 256 MB are sampled on the main thread as before, rather than doubling their memory. The PDF report waits
   for every view's current image before capturing it.
+- **Demo**: made in up to 4 background workers, each a slab of slices (`src/phantom.ts`, `src/phantomWorker.ts`);
+  each winds the noise generator forward to its first voxel, so the volume is voxel for voxel the same as made in one go.
 
 ### Tests
 
@@ -718,6 +721,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/tagViewer.ts` | Searchable DICOM tag viewer |
 | `src/volume.ts` | Volume class, trilinear sampling, resampling (apply rotate/crop), demo phantom |
 | `src/render.ts` | CPU reslicing of planes/lines with optional slab (average/MIP) and crop |
+| `src/phantom.ts`, `src/phantomWorker.ts` | The demo volume, made in background workers with progress |
 | `src/panoSampler.ts`, `src/panoWorker.ts` | The panoramic image sampled in background workers (shared memory where the page is cross-origin isolated) |
 | `src/curve.ts` | Panoramic curve (centripetal Catmull-Rom, arc-length parametrised) |
 | `src/app.ts` | Application state: orientation frame, crop, curve, implants, tangential plane |

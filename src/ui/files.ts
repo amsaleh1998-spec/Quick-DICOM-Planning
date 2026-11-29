@@ -9,7 +9,7 @@ import { findScanFolder, parentOf, rememberScanFolder, type FolderHit, type Scan
 import { formatDicomDate, formatPatientName } from '../dicomMeta';
 import { filesFromDataTransfer, loadDicomFiles } from '../dicom';
 import { choosePatient } from './patientChooser';
-import { createPhantom } from '../volume';
+import { loadPhantom } from '../phantom';
 import { closePopovers } from './popover';
 import { addRecent, ago, clearRecent, handlesFromDrop, listRecent, readRecent, RecentEntry, recentFromHandles, RecentSource, removeRecent } from './recent';
 import { DirLike, folderFiles, withLimit } from '../folderFiles';
@@ -654,10 +654,9 @@ folderInput.onchange = () => {
 };
 $('btn-demo').onclick = async () => {
   if (!(await askToSave())) return;
-  showLoading('Generating demo volume…', 0.3);
-  await new Promise((r) => setTimeout(r, 30));
+  showLoading('Generating demo volume…', 0);
   try {
-    app.setVolume(createPhantom());
+    app.setVolume(await loadPhantom((f) => showLoading('Generating demo volume…', f)));
     if (app.mode === 'plan') setMode('plan'); // ready to draw the curve
     setStatus('Demo phantom loaded (mandible + maxilla in occlusion) – the occlusal plane is tilted a few degrees; try Ctrl+Alt+drag in the sagittal view.');
   } finally {

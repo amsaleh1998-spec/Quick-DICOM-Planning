@@ -9,7 +9,7 @@ import { NERVE_SAFETY_MM } from './nerve';
 import { applyProjectState, readProject } from './project';
 import { setLabelGridBudget } from './segment';
 import { setUiPreference } from './uiMode';
-import { createPhantom } from './volume';
+import { loadPhantom } from './phantom';
 import { View3D } from './views/View3D';
 
 // Phones have far less memory and GPU power than desktops.
@@ -212,10 +212,9 @@ async function loadFiles(files: File[]) {
 }
 
 async function loadDemo() {
-  showLoading('Generating demo scan…', 0.3);
-  await new Promise((r) => setTimeout(r, 40));
+  showLoading('Generating demo scan…', 0);
   try {
-    app.setVolume(createPhantom());
+    app.setVolume(await loadPhantom((f) => showLoading('Generating demo scan…', f)));
     afterLoad();
   } finally {
     hideLoading();
