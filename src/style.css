@@ -934,12 +934,54 @@ select {
     'ax co'
     'sa v3d';
 }
+/* the tiles' sizes come from src/ui/planLayout.ts (draggable dividers, remembered) */
 #layout-plan {
-  grid-template-columns: repeat(20, 1fr);
-  grid-template-rows: 1fr 1.15fr;
-  grid-template-areas:
+  grid-template-columns: var(--plan-cols, repeat(20, 1fr));
+  grid-template-rows: var(--plan-rows, 1fr 1.15fr);
+  grid-template-areas: var(
+    --plan-areas,
     'pax pax pax pax pax pano pano pano pano pano pano pano pano pano pano pano pano pano pano pano'
-    'cs1 cs1 cs1 cs1 cs2 cs2 cs2 cs2 cs3 cs3 cs3 cs3 tang tang tang tang v3d v3d v3d v3d';
+      'cs1 cs1 cs1 cs1 cs2 cs2 cs2 cs2 cs3 cs3 cs3 cs3 tang tang tang tang v3d v3d v3d v3d'
+  );
+}
+.plan-divider {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+}
+.plan-divider.vertical {
+  cursor: col-resize;
+}
+.plan-divider.horizontal {
+  cursor: row-resize;
+}
+/* a thin line shows on hover and while dragging */
+.plan-divider::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.plan-divider.vertical::after {
+  left: 3px;
+  width: 2px;
+  top: 0;
+  bottom: 0;
+}
+.plan-divider.horizontal::after {
+  top: 3px;
+  height: 2px;
+  left: 0;
+  right: 0;
+}
+.plan-divider:hover::after,
+.plan-divider.dragging::after {
+  opacity: 0.55;
+}
+#layout-plan.resizing,
+#layout-plan.resizing * {
+  cursor: inherit;
 }
 /* while a panoramic curve is drawn the axial view takes the larger part of the window (not all of
    it): the other views make room on the right, and take their places back once the curve is done */

@@ -6,6 +6,7 @@ import { Rail } from './rail';
 import { mountViewTools } from './viewTools';
 import { $, app } from './shell';
 import { loadWaxup } from './waxLoad';
+import './planLayout';
 
 // ---- layouts ----------------------------------------------------------------
 const mprLayout = $('layout-mpr');

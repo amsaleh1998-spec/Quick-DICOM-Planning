@@ -163,6 +163,10 @@ lower teeth and mandibular canals in one go, with the DentalSegmentator model by
   ignored while the cap is moved, so the two inputs do not fight. Motion is lightly smoothed.
 
 **Implant planning**
+- **Tiles**: the axial view and the panoramic on top; three cross-sections, the tangential view and the 3D view
+  below (the 3D view about a third of that row). Drag the gaps between them to resize: axial / panoramic, the two
+  rows, the tangential view and the 3D view (the cross-sections share the rest). The sizes are remembered; a
+  double-click on a gap puts it back. ⤢ or M still maximises one view.
 - Axial view: draw the panoramic curve by holding the left button and dragging along the arch (a point is placed
   every 5 mm, the stroke is lightly smoothed and the curve finishes on release), or click point by point from patient
   right to left and double-click / Enter to finish. While a curve is drawn (the first one, an added one or a
@@ -777,7 +781,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/app.ts` | Application state: orientation frame, crop, curve, implants, tangential plane |
 | `src/main.ts` | Desktop entry: top bar, window / level, and the redraw that refreshes every panel when the state changes |
 | `src/ui/shell.ts` | The `App` instance, status bar, loading overlay and small HTML helpers shared by all panels |
-| `src/ui/layout.ts` | The two layouts, mode tabs, panel rail and start screen visibility |
+| `src/ui/layout.ts`, `src/ui/planLayout.ts` | The two layouts, mode tabs, panel rail and start screen visibility; ② Plan's resizable tiles |
 | `src/offline.ts`, `src/ui/offlineUi.ts`, `src/ai/modelCache.ts` | Offline use: the build's file list, downloading it into the cache, the AI model's own cache; the Settings section |
 | `src/ui/lazy.ts`, `src/ui/waxLoad.ts`, `src/views/waxEditorClass.ts`, `src/viewerRegistry.ts` | Parts loaded when first used: loading note, offline message; the waxup editing and panel; the open mesh viewers (for the SpaceMouse) |
 | `src/ui/files.ts`, `src/ui/save.ts` | Opening scans and projects (Open menu, Recent, drag & drop, files double-clicked in Explorer / Finder), saving and file delivery |
