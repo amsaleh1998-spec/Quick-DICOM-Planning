@@ -102,6 +102,8 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 
 **3D render** (WebGL2, in both layouts)
 - GPU ray-casting with adjustable lower/upper thresholds: *Surface* (shaded iso-surface), *Translucent* and *MIP*.
+  Rays jump over empty parts of the volume, and the image's resolution adapts to how fast this computer draws it
+  (sharper on a fast graphics card, smooth on a slow one; coarser while the view moves, full quality a moment after).
 - Automatic bone threshold from the histogram, view presets (front/back/left/right/top/bottom), drag to orbit.
 - **Middle-click** any surface to make that point the centre of rotation (the view does not jump; mouse orbit, zoom and
   the SpaceMouse then pivot around it; a marker shows the centre while rotating). Middle-drag still pans.
@@ -683,6 +685,16 @@ per second while changing window / level. `ISOLATED=1` serves the page cross-ori
   of each only where its frames are (no bytes); step 2 reads the chosen series' pixels again – uncompressed frames as just
   their bytes, converted in one typed-array call; compressed files parsed once each (the last few are kept for
   multi-frame files) and decoded in the worker pool. The series' first file is read once more for the DICOM tags.
+- **3D view**: `node scripts/measure-3d.mjs` reports frame times per rendering mode and while rotating; `OUT=<dir>`
+  saves the images and `COMPARE=<dir>` compares them pixel by pixel with an earlier run. *Empty-space skipping*: the
+  largest value of every brick of 8 texels a side is kept in a small texture; a ray entering a brick that cannot reach
+  what it looks for (the lowest threshold anything visible is drawn from; in MIP the brightest value so far) steps over
+  it with the same additions as stepping through – every sample lies exactly where it did, so the image is the same.
+  Not inside a translucent segment just drawn, nor for surfaces when an automatic segment is visible (its surface does
+  not depend on the values). *Resolution*: each frame's cost is estimated from the time until the next animation frame;
+  a full-quality frame gets the pixels for about 200 ms (at least 150 000, at most `View3D.pixelBudget`), a draft
+  frame a quarter of them. The half-float texture and the brick maxima are made in a background worker
+  (`src/volumeTexture.ts`, `src/volumeTexWorker.ts`); the view says *Preparing the 3D view…* meanwhile.
 - **Demo**: made in up to 4 background workers, each a slab of slices (`src/phantom.ts`, `src/phantomWorker.ts`);
   each winds the noise generator forward to its first voxel, so the volume is voxel for voxel the same as made in one go.
 
@@ -749,6 +761,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/views/MprView.ts` | Axial/coronal/sagittal MPR with Slicer-style rotation and crop box |
 | `src/views/PlanViews.ts` | Planning axial, panoramic, cross-section and tangential views |
 | `src/views/View3D.ts` | WebGL2 volume ray-caster with thresholds, segment labels, ray-traced implants and nerve tubes |
+| `src/volumeTexture.ts`, `src/volumeTexWorker.ts` | The 3D view's half-float volume texture and brick maxima (empty-space skipping), made in a background worker |
 | `src/segment.ts` | Label grid, threshold region growing (seeds replayed in order), separation cuts (plane / panoramic) |
 | `src/nerve.ts` | Nerve canal model: point insertion, smooth centre line, implant-to-nerve distance |
 | `mobile.html`, `src/mobile.ts`, `src/mobile.css` | Phone UI: MPR / Plan / 3D layouts, touch gestures, settings sheet |

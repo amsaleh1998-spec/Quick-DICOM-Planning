@@ -8,6 +8,7 @@ import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTE
 import { NERVE_COLOR, nervePath } from '../nerve';
 import { Frame, Vec3, add, cross, dot, fromFrame, neg, normalize, reorthonormalize, rotate, scale, sub, toFrame } from '../math';
 import { Volume } from '../volume';
+import { BRICK, VolumeTexture, makeVolumeTexture } from '../volumeTexture';
 import { Pt, View, drawLabel } from './View';
 import { Reorient3d } from './reorient3d';
 import { ImplantEditor } from './implantEdit';
@@ -65,9 +66,29 @@ uniform sampler2D uImpCol;
 uniform sampler2D uImpDepth;
 uniform int uImpOn;
 uniform float uNear, uFar;
+// empty-space skipping: the largest value of every brick (8 texels a side); a ray jumps over bricks
+// that cannot reach what it looks for – to the first of its regular steps beyond, so every sample it
+// takes lies where it did without skipping
+uniform sampler3D uBrick;
+uniform vec3 uBrickSize;
+uniform ivec3 uBrickMax;
+uniform int uSkip;
+uniform float uSkipThr;
 out vec4 outColor;
 
 float vol(vec3 p) { return texture(uVol, p * uTexScale + uTexOffset).r; }
+float brickMax(vec3 bk) {
+  return texelFetch(uBrick, clamp(ivec3(bk), ivec3(0), uBrickMax), 0).r;
+}
+// the ray's first regular step past brick bk – the same additions as stepping through it, so the
+// samples after it lie exactly where they would have
+float pastBrick(vec3 ro, vec3 rd, vec3 bk, float t) {
+  vec3 lo = bk * uBrickSize;
+  vec3 tb = max((lo - ro) / rd, (lo + uBrickSize - ro) / rd);
+  float te = min(min(tb.x, tb.y), tb.z);
+  for (int s = 0; s < 256 && t < te; s++) t += uStep;
+  return t;
+}
 uint labAt(vec3 p) {
   ivec3 ic = clamp(ivec3(floor(p * uLabInv + 0.5)), ivec3(0), uLabMax);
   return texelFetch(uLab, ic, 0).r & 127u;
@@ -264,6 +285,7 @@ void main() {
       float trans = 1.0;
       uint skipLab = 0u;
       int steps = 0;
+      vec3 lastBk = vec3(-1.0);
       for (int layer = 0; layer < 4; layer++) {
         bool hit = false;
         vec3 base = vec3(0.93, 0.88, 0.79);
@@ -276,6 +298,17 @@ void main() {
           if (t > tf || steps >= 4096) break;
           steps++;
           vec3 p = ro + rd * t;
+          // entering a brick in which nothing reaches a threshold: on to its far side (not inside a
+          // translucent segment just drawn – its end must be found)
+          vec3 bk = floor(p / uBrickSize);
+          if (uSkip == 1 && bk != lastBk) {
+            lastBk = bk;
+            if (skipLab == 0u && brickMax(bk) + 1.0 < uSkipThr) {
+              t = pastBrick(ro, rd, bk, t);
+              first = false;
+              continue;
+            }
+          }
           float v = vol(p);
           if (uSegOn == 1) {
             uint l = labAt(p);
@@ -344,9 +377,18 @@ void main() {
       acc.a = 1.0 - trans;
     } else if (uMode == 1) {
       float t = tn;
+      vec3 lastBk = vec3(-1.0);
       for (int i = 0; i < 4096; i++) {
         if (t > tf || acc.a > 0.97) break;
         vec3 p = ro + rd * t;
+        vec3 bk = floor(p / uBrickSize);
+        if (uSkip == 1 && bk != lastBk) {
+          lastBk = bk;
+          if (brickMax(bk) + 1.0 < uSkipThr) {
+            t = pastBrick(ro, rd, bk, t);
+            continue;
+          }
+        }
         float v = vol(p);
         float lo = uLo;
         vec3 tint = vec3(-1.0);
@@ -375,9 +417,19 @@ void main() {
     } else {
       float m = -1e9;
       float t = tn;
+      vec3 lastBk = vec3(-1.0);
       for (int i = 0; i < 4096; i++) {
         if (t > tf) break;
         vec3 p = ro + rd * t;
+        // entering a brick with nothing above the brightest value so far
+        vec3 bk = floor(p / uBrickSize);
+        if (uSkip == 1 && bk != lastBk) {
+          lastBk = bk;
+          if (brickMax(bk) + 1.0 <= m) {
+            t = pastBrick(ro, rd, bk, t);
+            continue;
+          }
+        }
         t += uStep;
         if (uSegOn == 1) {
           uint l = labAt(p);
@@ -439,41 +491,38 @@ void main() {
   outColor = vec4(col, 1.0);
 }`;
 
-let halfLut: Uint16Array | null = null;
-/** float16 bit patterns for every int16 value */
-function getHalfLut(): Uint16Array {
-  if (halfLut) return halfLut;
-  const f32 = new Float32Array(1);
-  const u32 = new Uint32Array(f32.buffer);
-  halfLut = new Uint16Array(65536);
-  for (let i = 0; i < 65536; i++) {
-    f32[0] = i - 32768;
-    const x = u32[0];
-    const sign = (x >>> 16) & 0x8000;
-    const e = ((x >>> 23) & 0xff) - 127 + 15;
-    const m = x & 0x7fffff;
-    if (f32[0] === 0) halfLut[i] = 0;
-    else if (e <= 0) halfLut[i] = sign;
-    else if (e >= 31) halfLut[i] = sign | 0x7c00;
-    else halfLut[i] = sign | (e << 10) | ((m + 0x1000) >> 13); // round
-  }
-  return halfLut;
-}
 
 type Preset = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+
+/** a full-quality 3D frame should take about this long (ms); a draft one an eighth of it */
+const FULL_FRAME_MS = 200;
+/** the fewest pixels a full-quality frame gets, however slow the computer */
+const MIN_BUDGET = 150_000;
 
 /** GPU ray-cast volume rendering with thresholds; implants are ray-traced cylinders. */
 export class View3D extends View {
   /** max voxels of the 3D texture (lower on phones) */
   static textureBudget = 48_000_000;
-  /** max rendered pixels per frame (lower on phones) */
-  static pixelBudget = 900_000;
+  /** the most pixels a frame may have (lower on phones; the browser tests lower it too) */
+  static pixelBudget = 2_500_000;
+  /**
+   * Pixels of a full-quality frame on this computer: adapted to how long frames take, so a full
+   * frame takes about FULL_FRAME_MS and a draft one (a quarter of the pixels, half the samples)
+   * about an eighth of that – a fast graphics card gets a sharper image, a slow one a smooth one.
+   */
+  private budget = 900_000;
+  /** the cost of a pixel at full quality (ms), measured; 0 until a frame was measured */
+  private costPerPixel = 0;
   private glCanvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext | null = null;
   private prog: WebGLProgram | null = null;
   private uni: Record<string, WebGLUniformLocation | null> = {};
   private tex: WebGLTexture | null = null;
   private texVolId = -1;
+  /** the volume whose texture is being made (in a worker) */
+  private texPending = -1;
+  private brickTex: WebGLTexture | null = null;
+  private brickDims: [number, number, number] = [1, 1, 1];
   private texDims: [number, number, number] = [1, 1, 1];
   private texFactor = 1;
   private error = '';
@@ -557,6 +606,7 @@ export class View3D extends View {
         'uFrame', 'uOrigin', 'uCropMin', 'uCropMax', 'uLo', 'uHi', 'uStep', 'uOpac', 'uWC', 'uWW', 'uMode', 'uNumCyl', 'uCyl',
         'uLab', 'uSegTab', 'uLabInv', 'uLabMax', 'uSegOn', 'uShowUnseg', 'uMarg', 'uNerve', 'uNumNerve', 'uNerveMin', 'uNerveMax', 'uNerveCol',
         'uScanCol', 'uScanDepth', 'uScanOn', 'uNear', 'uFar', 'uImpCol', 'uImpDepth', 'uImpOn',
+        'uBrick', 'uBrickSize', 'uBrickMax', 'uSkip', 'uSkipThr',
       ];
       for (const n of names) this.uni[n] = gl.getUniformLocation(p, n);
       gl.bindVertexArray(gl.createVertexArray());
@@ -688,9 +738,13 @@ export class View3D extends View {
     return segOn;
   }
 
-  private uploadVolume(vol: Volume) {
+  /**
+   * The volume texture (half floats) and its brick maxima, made in a background worker – the page
+   * stays responsive while a scan opens – then uploaded. Without workers: made here.
+   */
+  private prepareVolume(vol: Volume) {
     const gl = this.gl!;
-    if (this.tex) gl.deleteTexture(this.tex);
+    this.texPending = vol.id;
     const maxDim = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number;
     let f = 1;
     const dimsFor = (f: number): [number, number, number] => [Math.ceil(vol.nx / f), Math.ceil(vol.ny / f), Math.ceil(vol.nz / f)];
@@ -700,29 +754,67 @@ export class View3D extends View {
       f++;
     }
     const [tx, ty, tz] = dimsFor(f);
-    const lut = getHalfLut();
-    const out = new Uint16Array(tx * ty * tz);
-    const src = vol.data;
-    const nx = vol.nx;
-    const nxy = vol.nx * vol.ny;
-    let o = 0;
-    for (let k = 0; k < tz; k++) {
-      for (let j = 0; j < ty; j++) {
-        const row = k * f * nxy + j * f * nx;
-        for (let i = 0; i < tx; i++) out[o++] = lut[src[row + i * f] + 32768];
+    const done = (t: VolumeTexture) => {
+      if (this.texPending !== vol.id || this.app.vol !== vol) return; // another scan meanwhile
+      this.texPending = -1;
+      try {
+        this.uploadVolume(vol, t, f, [tx, ty, tz]);
+      } catch (e) {
+        this.error = '3D upload failed: ' + (e as Error).message;
       }
+      this.lastKey = '';
+      this.app.requestRender();
+    };
+    const here = () => done(makeVolumeTexture(vol.data, vol.nx, vol.ny, f, tx, ty, tz));
+    let w: Worker;
+    try {
+      w = new Worker(new URL('../volumeTexWorker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      here(); // no workers (e.g. opened from file://)
+      return;
     }
+    w.onmessage = (e: MessageEvent<VolumeTexture & { error?: string }>) => {
+      w.terminate();
+      if (e.data.error) {
+        console.warn('[3D] texture made here', e.data.error);
+        here();
+      } else done(e.data);
+    };
+    w.onerror = (e) => {
+      e.preventDefault();
+      w.terminate();
+      here();
+    };
+    // (a copy: the volume stays as it is here)
+    const copy = vol.data.slice();
+    w.postMessage({ data: copy, nx: vol.nx, ny: vol.ny, f, tx, ty, tz }, [copy.buffer]);
+  }
+
+  private uploadVolume(vol: Volume, t: VolumeTexture, f: number, dims: [number, number, number]) {
+    const gl = this.gl!;
+    if (this.tex) gl.deleteTexture(this.tex);
+    const [tx, ty, tz] = dims;
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, tx, ty, tz, 0, gl.RED, gl.HALF_FLOAT, out);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, tx, ty, tz, 0, gl.RED, gl.HALF_FLOAT, t.half);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, w, gl.CLAMP_TO_EDGE);
     this.tex = tex;
+    // brick maxima, read with texelFetch (no filtering)
+    if (this.brickTex) gl.deleteTexture(this.brickTex);
+    this.brickTex = this.makeTex(gl.TEXTURE_3D);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, t.bdims[0], t.bdims[1], t.bdims[2], 0, gl.RED, gl.FLOAT, t.bricks);
+    this.brickDims = t.bdims;
     this.texVolId = vol.id;
     this.texDims = [tx, ty, tz];
     this.texFactor = f;
+  }
+
+  /** The 3D image shows the current scan (its texture is not still being made). */
+  override get ready(): boolean {
+    return super.ready && (!this.gl || !this.prog || !!this.error || this.texVolId === this.app.vol?.id);
   }
 
   // ---- camera ---------------------------------------------------------------
@@ -1262,14 +1354,13 @@ export class View3D extends View {
       this.vs.fitted = true;
     }
     const gl = this.gl;
-    if (vol && gl && this.prog && !this.error) {
-      if (this.texVolId !== vol.id) {
-        try {
-          this.uploadVolume(vol);
-        } catch (e) {
-          this.error = '3D upload failed: ' + (e as Error).message;
-        }
-      }
+    if (vol && gl && this.prog && !this.error && this.texVolId !== vol.id) {
+      // its texture is being made (a moment): nothing drawn meanwhile
+      if (this.texPending !== vol.id) this.prepareVolume(vol);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.lastKey = '';
+    } else if (vol && gl && this.prog && !this.error) {
       const cam = this.camera();
       const base = JSON.stringify([
         vol.id, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
@@ -1289,6 +1380,7 @@ export class View3D extends View {
         this.lastChange = now;
         this.lastKey = base;
         this.draw(vol, cam);
+        this.measureFrame();
       }
     } else if (gl) {
       gl.clearColor(0, 0, 0, 1);
@@ -1298,11 +1390,35 @@ export class View3D extends View {
     this.drawOverlay3d();
   }
 
+  /**
+   * How long the frame just drawn took, roughly: the time until the next animation frame – the
+   * browser holds that back while the graphics card is busy. Adapts the budget.
+   */
+  private measureFrame() {
+    const t0 = performance.now();
+    const px = this.glCanvas.width * this.glCanvas.height;
+    const draft = this.draft;
+    requestAnimationFrame(() => {
+      const ms = performance.now() - t0;
+      const cap = View3D.pixelBudget;
+      if (ms < 24) {
+        // within a display frame or two: it could do more
+        this.budget = Math.min(cap, this.budget * 1.25);
+        return;
+      }
+      // a draft frame takes half the samples per pixel
+      const est = (ms / Math.max(1, px)) * (draft ? 2 : 1);
+      this.costPerPixel = this.costPerPixel ? 0.6 * this.costPerPixel + 0.4 * est : est;
+      this.budget = Math.max(Math.min(MIN_BUDGET, cap), Math.min(cap, FULL_FRAME_MS / this.costPerPixel));
+    });
+  }
+
   private draw(vol: Volume, cam: { pos: Vec3 }) {
     const gl = this.gl!;
     const app = this.app;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    let ratio = Math.min(dpr, Math.sqrt(View3D.pixelBudget / Math.max(1, this.w * this.h)));
+    const budget = Math.min(this.budget, View3D.pixelBudget);
+    let ratio = Math.min(dpr, Math.sqrt(budget / Math.max(1, this.w * this.h)));
     if (this.draft) ratio *= 0.5;
     const W = Math.max(1, Math.round(this.w * ratio));
     const H = Math.max(1, Math.round(this.h * ratio));
@@ -1364,7 +1480,7 @@ export class View3D extends View {
     });
     gl.uniform1i(u.uNumCyl, parts.length);
     gl.uniform4fv(u.uCyl, cyl);
-    this.bindSegmentation();
+    const segOn = this.bindSegmentation();
     const scansOn = this.drawScans(cam.pos, W, H);
     const impOn = this.drawImplantMeshes(cam.pos, W, H);
     gl.useProgram(this.prog);
@@ -1385,6 +1501,23 @@ export class View3D extends View {
     gl.uniform1i(u.uImpDepth, 9);
     gl.uniform1f(u.uNear, SCAN_NEAR);
     gl.uniform1f(u.uFar, SCAN_FAR);
+    // empty-space skipping: below the lowest threshold anything visible is drawn from, a brick is empty
+    // (a visible automatic segment's surface does not depend on the values: no skipping for surfaces)
+    let thr = app.vr.lo;
+    let skip = !!this.brickTex;
+    if (segOn && app.show3dSegments)
+      for (const g of app.seg.segments) {
+        if (!g.visible || !g.voxels) continue;
+        if (g.ai) skip &&= app.vr.mode !== 'surface';
+        else thr = Math.min(thr, app.seg.segmentLo(g));
+      }
+    gl.activeTexture(gl.TEXTURE10);
+    gl.bindTexture(gl.TEXTURE_3D, this.brickTex);
+    gl.uniform1i(u.uBrick, 10);
+    gl.uniform3f(u.uBrickSize, BRICK * f * sp[0], BRICK * f * sp[1], BRICK * f * sp[2]);
+    gl.uniform3i(u.uBrickMax, this.brickDims[0] - 1, this.brickDims[1] - 1, this.brickDims[2] - 1);
+    gl.uniform1i(u.uSkip, skip ? 1 : 0);
+    gl.uniform1f(u.uSkipThr, thr);
     gl.activeTexture(gl.TEXTURE0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -1538,11 +1671,12 @@ export class View3D extends View {
     o.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawTitle(o);
     const app = this.app;
-    if (this.error || !app.vol) {
+    const preparing = !!app.vol && !!this.gl && !!this.prog && this.texVolId !== app.vol.id;
+    if (this.error || !app.vol || preparing) {
       o.fillStyle = '#a1a1a8';
       o.font = '13px system-ui, sans-serif';
       o.textAlign = 'center';
-      o.fillText(this.error || 'No volume loaded', this.w / 2, this.h / 2);
+      o.fillText(this.error || (preparing ? 'Preparing the 3D view…' : 'No volume loaded'), this.w / 2, this.h / 2);
       o.textAlign = 'left';
       return;
     }
