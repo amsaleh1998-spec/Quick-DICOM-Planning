@@ -60,7 +60,11 @@ Everything runs locally in the browser – no data is uploaded anywhere.
   narrow tile shows a short title (*Cross 1*, *Tang.*, *Pano*), and long hints along the bottom of a view wrap. On the
   phone the 3D tile's rendering label (*Surface · lo – hi*) goes where it fits – beside the title, under it, or just the
   thresholds – never over the title or the reset / full-screen buttons.
-- **Status bar**: a one-line hint for the open panel, messages, and the value under the cursor.
+- **Status bar**: a one-line hint for the open panel, messages, and the value under the cursor. Instructions are not
+  hover-only (touch screens never show tooltips): picking a tool whose tooltip says how to use it – the ruler, segment
+  presets and *Click to add*, nerve tracing, the waxup's drag modes, the input and right-drag settings, the 3D
+  threshold – shows that in the status bar (`src/ui/howto.ts`; the text is the control's own tooltip, or a shorter
+  `data-howto` where that is too long for one line).
 - **Look and motion**: graphite greys so the greyscale scan reads true; colour belongs to what is planned on it (curve,
   view planes, implants, nerves, segments). One material stands out – titanium, the implants' own: the prominent action of a
   panel, checked boxes and slider thumbs. Every panel follows the same pattern (the Waxup panel too: chosen tools in

@@ -23,6 +23,7 @@ import { refreshUndo } from './ui/undoUi';
 import { refreshObjects } from './ui/objectsPanel';
 import './ui/keyboard';
 import './ui/toolbarFit';
+import './ui/howto';
 import './ui/libraryPanel';
 
 // ---- top bar -------------------------------------------------------------------
