@@ -170,6 +170,8 @@ lower teeth and mandibular canals in one go, with the DentalSegmentator model by
 - Panoramic reconstruction along the curve, switchable between a thick **slab** and a thin **slice** (separate adjustable
   thicknesses; switch in the panoramic view's header). The mouse wheel in the panoramic moves the slice
   position buccal (up) / lingual (down); Alt+wheel moves the cross-sections along the curve. *Center* puts it back on the curve.
+  The panoramic image is computed in background workers, so dragging a curve point or the thickness slider stays smooth:
+  while the geometry keeps changing it is drawn with fewer slab samples, and at full quality a moment after.
   Implants follow the mode: in a **slice** only what the curved surface cuts of them is drawn, exactly as in the
   cross-sections (the filled section with its outline, threads and all; nothing where the slice passes beside an
   implant); in a **slab** every implant and abutment is drawn whole as a shaded 3D model, seen from the buccal side.
@@ -659,6 +661,21 @@ npm run build      # static build in dist/ (relative paths, can be hosted anywhe
 `python3 scripts/make-compressed-dicom.py <dir>` (python-gdcm, pydicom) turns it into compressed variants of every
 supported transfer syntax; the lossless ones must load with identical voxels.
 
+### Speed
+
+`node scripts/measure-speed.mjs` (after `npm run build`) opens the demo in a headless Chromium at 1440 × 900 and
+reports, in milliseconds: the longest freeze while the demo opens, the panoramic image at draft and full quality
+(main-thread time and time until the image is there), frames per second and the longest frame gap while dragging a
+curve point and the slab slider (and after letting go), the render time per view while scrolling slices, and frames
+per second while changing window / level. `ISOLATED=1` serves the page cross-origin isolated, as the installed app is.
+
+- **Panoramic**: the main thread computes only where every column of the image runs (a line down the curve's surface
+  and the slab direction); background workers sample them (`src/panoWorker.ts`). The view keeps showing its last image
+  until the next one is there – the newest geometry first – so a drag never waits for it. Cross-origin isolated (the
+  installed app), one copy of the volume in shared memory is read by up to 4 workers; elsewhere one worker has a copy.
+  Volumes over 256 MB are sampled on the main thread as before, rather than doubling their memory. The PDF report waits
+  for every view's current image before capturing it.
+
 ### Tests
 
 ```bash
@@ -701,6 +718,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/tagViewer.ts` | Searchable DICOM tag viewer |
 | `src/volume.ts` | Volume class, trilinear sampling, resampling (apply rotate/crop), demo phantom |
 | `src/render.ts` | CPU reslicing of planes/lines with optional slab (average/MIP) and crop |
+| `src/panoSampler.ts`, `src/panoWorker.ts` | The panoramic image sampled in background workers (shared memory where the page is cross-origin isolated) |
 | `src/curve.ts` | Panoramic curve (centripetal Catmull-Rom, arc-length parametrised) |
 | `src/app.ts` | Application state: orientation frame, crop, curve, implants, tangential plane |
 | `src/main.ts` | Desktop entry: top bar, window / level, and the redraw that refreshes every panel when the state changes |

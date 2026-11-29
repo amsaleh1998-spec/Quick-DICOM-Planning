@@ -3,6 +3,7 @@ import type { NewCut } from '../segment';
 import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, platformOf } from '../implant';
 import { Vec2, Vec3, add, addScaled, clamp, cross, distToSegment2, dot, fromFrame, neg, normalize, scale, sub, toFrame } from '../math';
 import { CropSpec, SlabSpec, sampleLine } from '../render';
+import { PanoJob, PanoSampler } from '../panoSampler';
 import { Plane, PlaneView, Pt, ScrollInfo, View, ViewState, drawLabel } from './View';
 import { ImplantEditor, projectedRadialAxial } from './implantEdit';
 import { composeSegmentation, drawNervesProjected } from './overlays';
@@ -730,6 +731,9 @@ export class TangView extends PlaneView {
 // Panoramic reconstruction along the curve
 // ---------------------------------------------------------------------------
 
+/** The workers that sample the panoramic image (shared by every panoramic view). */
+const panoSampler = new PanoSampler();
+
 export class PanoView extends View {
   protected subtitle() {
     const app = this.app;
@@ -933,32 +937,63 @@ export class PanoView extends View {
     return base + (this.draft ? '|draft' : '');
   }
 
-  protected computeValues(out: Float32Array, w: number, h: number) {
+  /**
+   * The image's columns: where each starts (top, at the slice position) and the curve normal across
+   * the slab – a line down the developed surface each. Cheap; the sampling is the heavy part.
+   */
+  private columns(w: number, h: number, draft: boolean): PanoJob {
     const app = this.app;
     const vol = app.vol!;
     const curve = app.curve!;
     const F = app.frame;
     const k = 1 / this.imgScale;
-    const crop = app.cropSpec();
     const thick = app.panoThickness();
     let samples = thick > 0.2 ? Math.min(40, Math.max(2, Math.ceil(thick / Math.max(0.25, vol.minSpacing)))) : 1;
-    if (this.draft) samples = Math.min(samples, 3);
+    if (draft) samples = Math.min(samples, 3);
     const c0 = this.cAt(0.5 * k);
-    const dc = -this.vs.scale * k;
-    const dp = scale(F[2], dc);
+    const dp = scale(F[2], -this.vs.scale * k);
+    const cols = new Float32Array(w * 7);
+    const off = app.panoOffset;
     for (let i = 0; i < w; i++) {
       const s = this.sAt((i + 0.5) * k);
-      if (s < 0 || s > curve.length) {
-        for (let j = 0; j < h; j++) out[j * w + i] = vol.min;
-        continue;
-      }
+      if (s < 0 || s > curve.length) continue;
       const cp = curve.at(s);
-      const off = app.panoOffset;
       const p0 = fromFrame([cp.p[0] + cp.n[0] * off, cp.p[1] + cp.n[1] * off, c0], app.O, F);
       const nW = add(scale(F[0], cp.n[0]), scale(F[1], cp.n[1]));
-      const slab: SlabSpec | null = samples > 1 ? { dir: nW, thickness: thick, samples, mode: 'avg' } : null;
-      sampleLine(vol, out, i, w, h, p0, dp, crop, slab, vol.min);
+      cols.set([1, p0[0], p0[1], p0[2], nW[0], nW[1], nW[2]], i * 7);
     }
+    return { w, h, cols, dp: [dp[0], dp[1], dp[2]], crop: app.cropSpec(), thickness: thick, samples, bg: vol.min };
+  }
+
+  /** Sample the columns here, on the main thread. */
+  private sampleHere(out: Float32Array, job: PanoJob) {
+    const vol = this.app.vol!;
+    const { w, h, cols: c } = job;
+    for (let i = 0; i < w; i++) {
+      const k = i * 7;
+      if (!c[k]) {
+        for (let j = 0; j < h; j++) out[j * w + i] = job.bg;
+        continue;
+      }
+      const slab: SlabSpec | null = job.samples > 1 ? { dir: [c[k + 4], c[k + 5], c[k + 6]], thickness: job.thickness, samples: job.samples, mode: 'avg' } : null;
+      sampleLine(vol, out, i, w, h, [c[k + 1], c[k + 2], c[k + 3]], job.dp, job.crop, slab, job.bg);
+    }
+  }
+
+  protected computeValues(out: Float32Array, w: number, h: number) {
+    this.sampleHere(out, this.columns(w, h, this.draft));
+  }
+
+  /** In workers, so dragging a curve point or the slab slider does not hold up the page. */
+  protected computeValuesAsync(w: number, h: number): Promise<Float32Array> | null {
+    const vol = this.app.vol!;
+    if (!panoSampler.usable(vol)) return null;
+    return panoSampler.sample(vol, this.columns(w, h, this.draft));
+  }
+
+  /** A first image of a new size (draft quality, here) until the workers have the full one. */
+  protected computeValuesQuick(out: Float32Array, w: number, h: number) {
+    this.sampleHere(out, this.columns(w, h, true));
   }
 
   protected composeExtraKey() {

@@ -25,6 +25,8 @@ async function settle() {
   await nextFrame();
   await nextFrame();
   await new Promise((r) => setTimeout(r, 120));
+  // every view's image for what it shows now (the panoramic is computed in workers)
+  for (let t = 0; t < 100 && !app.views.every((v) => v.ready); t++) await nextFrame();
 }
 
 const mm = (v: number, d = 2) => `${v.toFixed(d)} mm`;

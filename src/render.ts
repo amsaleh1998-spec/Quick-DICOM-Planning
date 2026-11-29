@@ -9,6 +9,9 @@ export interface CropSpec {
   max: Vec3;
 }
 
+/** What sampling needs of a volume (a worker has these without the rest of the Volume). */
+export type Voxels = Pick<Volume, 'data' | 'nx' | 'ny' | 'nz' | 'spacing'>;
+
 export interface SlabSpec {
   /** unit world direction across the slab */
   dir: Vec3;
@@ -22,7 +25,7 @@ export interface SlabSpec {
  * Optional slab: each point is the average/max of samples across `slab.dir`.
  */
 export function sampleLine(
-  vol: Volume,
+  vol: Voxels,
   out: Float32Array,
   offset: number,
   stride: number,

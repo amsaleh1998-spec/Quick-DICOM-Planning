@@ -61,6 +61,9 @@ export abstract class View {
   protected imgScale = 1;
   protected values: Float32Array | null = null;
   private valuesKey = '';
+  /** the image a worker is computing (its key), and the one the view wants now */
+  private jobKey: string | null = null;
+  private wantKey = '';
   private composeKey = '';
   private imageData: ImageData | null = null;
   protected maxPixels = 450_000;
@@ -290,6 +293,17 @@ export abstract class View {
   /** Key describing the sampled geometry; null when there is nothing to show. */
   protected abstract geometryKey(): string | null;
   protected abstract computeValues(out: Float32Array, w: number, h: number): void;
+  /**
+   * The values computed elsewhere (a worker) for the current geometry – or null: computed here, in
+   * computeValues. Meanwhile the view keeps showing its last image.
+   */
+  protected computeValuesAsync(_w: number, _h: number): Promise<Float32Array> | null {
+    return null;
+  }
+  /** A first image while the worker is busy and there is none of this size yet: quick, on the spot. */
+  protected computeValuesQuick(out: Float32Array, w: number, h: number): void {
+    this.computeValues(out, w, h);
+  }
   protected abstract drawOverlay(ctx: CanvasRenderingContext2D): void;
   /** Outlines of intraoral scans (planar / panoramic views). */
   protected drawScanOverlay(_ctx: CanvasRenderingContext2D): void {}
@@ -684,17 +698,14 @@ export abstract class View {
       this.composeKey = '';
     } else {
       const fullKey = `${key}|${this.imgW}x${this.imgH}|${this.app.vol!.id}`;
-      if (fullKey !== this.valuesKey || !this.values) {
-        if (!this.values || this.values.length !== this.imgW * this.imgH) this.values = new Float32Array(this.imgW * this.imgH);
-        this.computeValues(this.values, this.imgW, this.imgH);
-        this.valuesKey = fullKey;
-        this.composeKey = '';
-      }
-      const ck = `${fullKey}|${this.app.wl.center}|${this.app.wl.width}|${this.composeExtraKey()}`;
+      this.wantKey = fullKey;
+      if (fullKey !== this.valuesKey || !this.values) this.updateValues(fullKey);
+      // (the values shown: for an earlier geometry while a worker computes the current one)
+      const ck = `${this.valuesKey}|${this.app.wl.center}|${this.app.wl.width}|${this.composeExtraKey()}`;
       if (ck !== this.composeKey) {
         if (!this.imageData || this.imageData.width !== this.imgW || this.imageData.height !== this.imgH)
           this.imageData = ctx.createImageData(this.imgW, this.imgH);
-        windowToBytes(this.values, this.imageData.data, this.app.wl.center, this.app.wl.width);
+        windowToBytes(this.values!, this.imageData.data, this.app.wl.center, this.app.wl.width);
         this.composePixels(this.imageData.data, this.imgW, this.imgH);
         ctx.putImageData(this.imageData, 0, 0);
         this.composeKey = ck;
@@ -722,6 +733,50 @@ export abstract class View {
     }
     this.drawTitle(o);
     this.updateScrollbar();
+  }
+
+  /** New values for the geometry: here, or in a worker (the newest geometry next, once it is free). */
+  private updateValues(fullKey: string) {
+    const n = this.imgW * this.imgH;
+    const fits = this.values?.length === n;
+    if (this.jobKey === null) {
+      const w = this.imgW, h = this.imgH;
+      const job = this.computeValuesAsync(w, h);
+      if (!job) {
+        if (!fits) this.values = new Float32Array(n);
+        this.computeValues(this.values!, w, h);
+        this.valuesKey = fullKey;
+        this.composeKey = '';
+        return;
+      }
+      this.jobKey = fullKey;
+      job.then(
+        (v) => {
+          if (v.length === this.imgW * this.imgH) {
+            this.values = v;
+            this.valuesKey = fullKey;
+            this.composeKey = '';
+          }
+        },
+        (e) => console.warn('[view] image not computed in the worker – computed here', e),
+      ).finally(() => {
+        this.jobKey = null;
+        // shown on the next frame, and the next image started if the geometry moved on meanwhile
+        this.app.requestRender();
+      });
+    }
+    if (!fits) {
+      // nothing of this size to show meanwhile (first image, new view size): a quick one here
+      this.values = new Float32Array(n);
+      this.computeValuesQuick(this.values, this.imgW, this.imgH);
+      this.valuesKey = `${fullKey}|quick`;
+      this.composeKey = '';
+    }
+  }
+
+  /** Its image is the one for the current geometry (not still being computed in a worker). */
+  get ready(): boolean {
+    return !this.visible || !this.app.vol || (this.jobKey === null && this.valuesKey === this.wantKey);
   }
 
   /**
