@@ -34,28 +34,47 @@ const panel = $('objects');
 const groups = $('obj-groups');
 const toggle = $<HTMLButtonElement>('obj-toggle');
 
+// In a narrow window (under NARROW px) the list starts hidden, leaving the views the room; shown
+// there, it stays shown until the window is wide again (not remembered: the choice for wide windows is).
+const NARROW = 1280;
+let narrowOpen = false;
+const narrow = () => window.innerWidth < NARROW;
+const isOpen = () => (narrow() ? narrowOpen : state.open);
+
 function layout() {
-  panel.classList.toggle('collapsed', !state.open);
-  panel.style.width = state.open ? `${state.width}px` : '';
-  toggle.title = state.open ? 'Hide the objects list' : 'Show the objects list';
-  toggle.setAttribute('aria-expanded', String(state.open));
+  const open = isOpen();
+  panel.classList.toggle('collapsed', !open);
+  panel.style.width = open ? `${state.width}px` : '';
+  toggle.title = open ? 'Hide the objects list' : 'Show the objects list';
+  toggle.setAttribute('aria-expanded', String(open));
 }
 layout();
 toggle.onclick = () => {
-  state.open = !state.open;
-  save();
+  if (narrow()) narrowOpen = !narrowOpen;
+  else {
+    state.open = !state.open;
+    save();
+  }
   layout();
   app.requestRender();
 };
+let wasNarrow = narrow();
+window.addEventListener('resize', () => {
+  if (narrow() === wasNarrow) return;
+  wasNarrow = narrow();
+  narrowOpen = false;
+  layout();
+  app.requestRender();
+});
 // a click on the thin strip opens it too
 panel.addEventListener('click', (e) => {
-  if (!state.open && e.target === panel) toggle.click();
+  if (!isOpen() && e.target === panel) toggle.click();
 });
 
 // resize by dragging the left edge
 const grip = $('obj-resize');
 grip.addEventListener('pointerdown', (e) => {
-  if (!state.open) return;
+  if (!isOpen()) return;
   e.preventDefault();
   grip.setPointerCapture(e.pointerId);
   const x0 = e.clientX;

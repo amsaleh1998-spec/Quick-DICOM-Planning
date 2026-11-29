@@ -116,7 +116,7 @@ for (const w of ['axial', 'top', 'tang', 'v3d'] as Which[]) {
 
 /** The dividers over the gaps between the tiles (none while one view is maximised or a curve is drawn). */
 function placeDividers() {
-  const off = layout.classList.contains('has-max') || layout.classList.contains('drawing-curve') || layout.classList.contains('hidden');
+  const off = layout.classList.contains('compact') || layout.classList.contains('has-max') || layout.classList.contains('drawing-curve') || layout.classList.contains('hidden');
   for (const d of dividers.values()) d.classList.toggle('hidden', off);
   if (off) return;
   const r = (el: HTMLElement) => ({ x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight });
@@ -162,9 +162,21 @@ function startDrag(e: PointerEvent, w: Which, d: HTMLElement) {
   d.addEventListener('pointercancel', up);
 }
 
+// Little room (under COMPACT_W wide – a small window with the side panel open): a simpler layout of
+// three rows (style.css, #layout-plan.compact), with no dividers.
+const COMPACT_W = 720;
+function fitCompact() {
+  const w = layout.clientWidth;
+  if (w) layout.classList.toggle('compact', w < COMPACT_W);
+}
+
 apply();
+fitCompact();
 // the tiles move with the window, the side panels and the layout's classes
-new ResizeObserver(() => placeDividers()).observe(layout);
+new ResizeObserver(() => {
+  fitCompact();
+  placeDividers();
+}).observe(layout);
 new MutationObserver(() => placeDividers()).observe(layout, { attributes: true, attributeFilter: ['class'] });
 
 /** After the views changed tile (e.g. the 3D view moved in): the dividers follow. */

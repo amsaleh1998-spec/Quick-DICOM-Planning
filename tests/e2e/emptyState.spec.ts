@@ -8,7 +8,7 @@ test('with no scan open, only what can work is offered', async ({ page }) => {
   for (const id of ['btn-save-project', 'btn-export-menu', 'btn-ruler', 'btn-clear-measure', 'btn-straighten', 'btn-reset-rot', 'btn-reset-crop', 'btn-apply'])
     await expect(page.locator(`#${id}`), id).toBeDisabled();
   await expect(page.locator('#mpr-tools button').first()).toBeDisabled();
-  await expect(page.locator('#toolbar .group.wl')).toBeHidden();
+  await expect(page.locator('#wl-group')).toBeHidden();
   await expect(page.locator('#objects')).toBeHidden();
   await expect(page.locator('#status-hint')).toContainText('Start: open a CBCT');
   // still there: opening, settings, help
@@ -16,7 +16,7 @@ test('with no scan open, only what can work is offered', async ({ page }) => {
 
   await openDemo(page);
   for (const id of ['btn-save-project', 'btn-export-menu', 'btn-ruler']) await expect(page.locator(`#${id}`), id).toBeEnabled();
-  await expect(page.locator('#toolbar .group.wl')).toBeVisible();
+  await expect(page.locator('#wl-group')).toBeVisible();
   await expect(page.locator('#objects')).toBeVisible();
   await expect(page.locator('#ww')).not.toHaveValue('1');
   await expect(page.locator('#status-hint')).toContainText('Curve:');

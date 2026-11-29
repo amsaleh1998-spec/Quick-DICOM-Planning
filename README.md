@@ -26,7 +26,9 @@ Everything runs locally in the browser – no data is uploaded anywhere.
   the steps **① Reorient / ② Plan** · undo / redo · *Ruler* / *Clear* · window / level · **⚙ Settings** (mouse or
   trackpad and the trackpad guide, right-drag zoom or brightness, *Open scans directly in ② Plan* (scans and the demo
   open in ② Plan, ready to draw the curve; off: in ① Reorient), SpaceMouse, install
-  app, double-click helper) · **?** (every shortcut, also with the **?** key).
+  app, double-click helper) · **?** (every shortcut, also with the **?** key). In a narrow window what does not fit
+  moves into a **⋯ More** menu next to Settings – window / level first, then *Clear*, then *Ruler* – and comes back
+  when the window is wider; the bar never wraps.
 - **Left rail**: one side panel at a time – Reorient (step ①), Curve, Implants, Nerves (step ②), Segments and Scans
   (both steps). Click the open icon again (or the arrow at the bottom) to hide the panel and give the views the full
   width. Each panel lists its objects (eye = show / hide) and below that the settings of the selected one; rarely used
@@ -41,6 +43,10 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 - **Objects** (right): every surface of the scene – bone, segments, intraoral scans, waxup, implants, abutments,
   prosthetic axes, nerves – with an eye to show / hide it (and one per group); a click on a name selects it. The
   list can be hidden to a thin strip (›) and made wider or narrower by dragging its left edge (double-click resets).
+  In a window narrower than 1280 px it starts as the strip, leaving the views the room (shown there, it stays shown
+  until the window is wide again).
+- **Small windows** (down to 1024 × 700): with little room for the views (under 720 px), ② Plan uses three rows –
+  axial and panoramic; the three cross-sections; tangential and 3D – so no tile gets too narrow for its picture.
 - **Lower threshold** of the 3D surface (also used for new segment clicks): the bar along the bottom of the 3D view,
   the Segments panel, or the 3D header menu – all in step.
 - **Implants, abutments and prosthetic axes are always visible in 3D**, drawn over any bone, segment, scan or waxup in

@@ -39,6 +39,9 @@ body {
 
 #app {
   display: grid;
+  /* exactly the window's width: the top bar's or a panel's content never makes it wider (the bar fits
+     itself to it, src/ui/toolbarFit.ts) */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   height: 100vh;
 }
@@ -217,10 +220,18 @@ input[type='number'] {
 #toolbar > * {
   flex-shrink: 0;
 }
-@media (max-width: 1180px) {
-  #toolbar {
-    flex-wrap: wrap;
-  }
+/* what does not fit moves into the More menu (src/ui/toolbarFit.ts): the bar never wraps */
+#btn-more {
+  margin-left: auto;
+}
+.more-items {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.more-items .wl {
+  margin-left: 0;
 }
 .tb-sep {
   width: 1px;
@@ -982,6 +993,16 @@ select {
 #layout-plan.resizing,
 #layout-plan.resizing * {
   cursor: inherit;
+}
+/* little room (a small window with the side panel open): three rows, so that no tile gets too narrow
+   for its picture and its header – axial and panoramic; the three cross-sections; tangential and 3D */
+#layout-plan.compact {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    'pax pax pano pano pano pano'
+    'cs1 cs1 cs2 cs2 cs3 cs3'
+    'tang tang tang v3d v3d v3d';
 }
 /* while a panoramic curve is drawn the axial view takes the larger part of the window (not all of
    it): the other views make room on the right, and take their places back once the curve is done */

@@ -22,6 +22,7 @@ import { refreshViewSettings } from './ui/viewSettings';
 import { refreshUndo } from './ui/undoUi';
 import { refreshObjects } from './ui/objectsPanel';
 import './ui/keyboard';
+import './ui/toolbarFit';
 import './ui/libraryPanel';
 
 // ---- top bar -------------------------------------------------------------------
@@ -42,7 +43,7 @@ $('btn-export-report').onclick = () => {
 $('btn-help').onclick = () => showHelp({ trackpadGuide: openTrackpadGuide });
 
 // window / level
-const wlGroup = document.querySelector<HTMLElement>('#toolbar .group.wl')!;
+const wlGroup = $('wl-group'); // (in the bar, or in its More menu when the window is narrow)
 const ww = $<HTMLInputElement>('ww');
 const wc = $<HTMLInputElement>('wc');
 app.onWindowChange = () => {
