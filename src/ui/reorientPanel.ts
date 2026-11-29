@@ -12,6 +12,7 @@ toolButtons.forEach(
       app.changed();
     }),
 );
+const nextStep = Array.from(document.querySelectorAll<HTMLButtonElement>('#panel-mpr [data-goto]'));
 $('btn-straighten').onclick = () => app.straightenViews();
 $('btn-reset-rot').onclick = () => app.resetRotation();
 $('btn-reset-crop').onclick = () => app.resetCrop();
@@ -31,6 +32,8 @@ $('btn-apply').onclick = async () => {
 export function refreshReorientPanel() {
   const vol = app.vol;
   toolButtons.forEach((b) => b.classList.toggle('active', b.dataset.tool === app.mprTool));
+  // nothing to straighten or crop before a scan is open
+  for (const b of [...toolButtons, ...['btn-straighten', 'btn-reset-rot', 'btn-reset-crop', 'btn-apply'].map((id) => $(id)), ...nextStep]) b.toggleAttribute('disabled', !vol);
   const tilt = [0, 1, 2].map((i) => app.viewTiltDeg(i));
   $('mpr-status').textContent = vol
     ? `Tilt – axial ${tilt[0].toFixed(1)}°, coronal ${tilt[1].toFixed(1)}°, sagittal ${tilt[2].toFixed(1)}°` +

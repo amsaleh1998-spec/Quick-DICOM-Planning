@@ -42,6 +42,7 @@ $('btn-export-report').onclick = () => {
 $('btn-help').onclick = () => showHelp({ trackpadGuide: openTrackpadGuide });
 
 // window / level
+const wlGroup = document.querySelector<HTMLElement>('#toolbar .group.wl')!;
 const ww = $<HTMLInputElement>('ww');
 const wc = $<HTMLInputElement>('wc');
 app.onWindowChange = () => {
@@ -81,7 +82,10 @@ function refreshUi() {
   refreshSettings();
   refreshUndo();
   $('btn-ruler').classList.toggle('active', app.ruler);
+  // no scan open yet: nothing to measure, no window / level to set
+  $('btn-ruler').toggleAttribute('disabled', !app.vol);
   $('btn-clear-measure').toggleAttribute('disabled', !app.measurements.length);
+  wlGroup.classList.toggle('hidden', !app.vol);
   refreshViewSettings();
   refreshReorientPanel();
   refreshCurvePanel();

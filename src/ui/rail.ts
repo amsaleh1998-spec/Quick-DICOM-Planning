@@ -132,8 +132,16 @@ export class Rail {
     const cb = this.rail.querySelector<HTMLButtonElement>('#rail-collapse')!;
     cb.title = collapsed ? 'Show the panel' : 'Hide the panel (more room for the views)';
     cb.classList.toggle('flip', collapsed);
-    this.hintEl.innerHTML = PANELS[cur].hint;
+    this.showHint();
     if (wasCollapsed !== collapsed) this.onLayout();
     this.onChange();
+  }
+
+  /** whether a scan is open: before that the hint says how to start */
+  scanOpen = true;
+  /** The status bar's hint: how to use the panel shown, or how to start. */
+  showHint() {
+    const h = this.scanOpen ? PANELS[this.current].hint : '<b>Start</b>: open a CBCT – a folder, DICOM files, a ZIP or a saved project – or the demo';
+    if (this.hintEl.innerHTML !== h) this.hintEl.innerHTML = h;
   }
 }

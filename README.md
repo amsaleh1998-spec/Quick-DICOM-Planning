@@ -13,7 +13,9 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 ## Interface
 
 - **Start screen**: drop a CBCT (files, folder, ZIP or project), use the buttons, or reopen a scan from **Recent**
-  (Chrome / Edge remember the files you opened through *Open*; reopening may ask for read access again).
+  (Chrome / Edge remember the files you opened through *Open*; reopening may ask for read access again). Until a scan
+  is open, what cannot work yet is not offered: Save, Export, the ruler and the Reorient tools are disabled, window /
+  level and the Objects list are not shown, and the status bar says how to start.
 - **Several patients in one folder**: when the files hold scans of more than one patient (told apart by ID, name and
   birth date), a dialog shows each one – name, ID, birth date, sex, scan date, the scans with their number of images
   and a picture of each – to open the right one. *Create a folder for each patient…* copies each patient's files

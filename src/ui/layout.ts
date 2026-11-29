@@ -158,6 +158,11 @@ export function refreshLayout() {
   }
 
   $('start-screen').classList.toggle('hidden', !!vol);
+  rail.scanOpen = !!vol;
+  rail.showHint();
+  // nothing to save or export before a scan is open
+  save.toggleAttribute('disabled', !vol);
+  $('btn-export-menu').toggleAttribute('disabled', !vol);
   syncCurveLayout();
   rail.setBadges({
     implants: app.implants.length,

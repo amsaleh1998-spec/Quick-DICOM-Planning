@@ -241,6 +241,11 @@ const eye = (on: boolean, title: string, attrs: string) =>
   `<button class="vis-btn${on ? '' : ' off'}" ${attrs} title="${title}" aria-pressed="${on}">${on ? EYE : EYE_OFF}</button>`;
 
 export function refreshObjects() {
+  // before a scan is open there is nothing to list: the start screen gets the room
+  if (panel.classList.contains('hidden') !== !app.vol) {
+    panel.classList.toggle('hidden', !app.vol);
+    app.requestRender();
+  }
   current = collect();
   const html = current.length
     ? current
