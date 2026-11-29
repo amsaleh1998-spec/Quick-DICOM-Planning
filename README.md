@@ -22,7 +22,8 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 - **Top bar** (one row): the **patient chip** (name and scan date; click for ID, birth date, the editable name, volume
   details and *DICOM tags*) · **Open ▾** (files, folder, project, demo, recent) · **Save** · **Export ▾** (STL, project) ·
   the steps **① Reorient / ② Plan** · undo / redo · *Ruler* / *Clear* · window / level · **⚙ Settings** (mouse or
-  trackpad and the trackpad guide, right-drag zoom or brightness, *Open scans directly in ② Plan*, SpaceMouse, install
+  trackpad and the trackpad guide, right-drag zoom or brightness, *Open scans directly in ② Plan* (scans and the demo
+  open in ② Plan, ready to draw the curve; off: in ① Reorient), SpaceMouse, install
   app, double-click helper) · **?** (every shortcut, also with the **?** key).
 - **Left rail**: one side panel at a time – Reorient (step ①), Curve, Implants, Nerves (step ②), Segments and Scans
   (both steps). Click the open icon again (or the arrow at the bottom) to hide the panel and give the views the full

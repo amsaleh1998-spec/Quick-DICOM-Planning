@@ -657,8 +657,14 @@ $('btn-demo').onclick = async () => {
   showLoading('Generating demo volume…', 0);
   try {
     app.setVolume(await loadPhantom((f) => showLoading('Generating demo volume…', f)));
-    if (app.mode === 'plan') setMode('plan'); // ready to draw the curve
-    setStatus('Demo phantom loaded (mandible + maxilla in occlusion) – the occlusal plane is tilted a few degrees; try Ctrl+Alt+drag in the sagittal view.');
+    // like a scan: in ② Plan (ready to draw the curve) unless "Open scans directly in ② Plan" is off
+    const plan = openInPlan();
+    setMode(plan ? 'plan' : 'mpr');
+    setStatus(
+      plan
+        ? 'Demo phantom loaded (mandible + maxilla in occlusion) – draw the panoramic curve in the axial view. Its occlusal plane is tilted a few degrees: ① Reorient straightens it.'
+        : 'Demo phantom loaded (mandible + maxilla in occlusion) – the occlusal plane is tilted a few degrees; try Ctrl+Alt+drag in the sagittal view.',
+    );
   } finally {
     hideLoading();
   }

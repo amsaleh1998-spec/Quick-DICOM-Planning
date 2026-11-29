@@ -20,12 +20,9 @@ async function drawArch(page: Page) {
 }
 
 test('the axial view is bigger while a curve is drawn, and for an added curve', async ({ page }) => {
+  // the demo opens in ② Plan (as scans do); with no curve, drawing starts and the axial view takes
+  // the larger part of the window
   await openDemo(page);
-  const before = await axial(page); // in ① the plan layout is hidden: measure it in ② after the curve
-  expect(before.w).toBe(0);
-
-  // ② Plan with no curve: drawing starts, the axial view takes the larger part of the window
-  await page.keyboard.press('2');
   await expect(page.locator('#layout-plan')).toHaveClass(/drawing-curve/);
   await settled(page);
   const big = await axial(page);

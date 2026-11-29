@@ -8,6 +8,9 @@ test.use({ viewport: { width: 1200, height: 760 } });
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => ((window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined));
+  // the arch points and tooth positions below were laid out with the demo opened in ① Reorient
+  // (its views fitted there) and ② Plan entered afterwards: "Open scans directly in ② Plan" off
+  await page.addInitScript(() => localStorage.setItem('qdp.openPlan.v2', '0'));
 });
 
 async function curveAndLowerArch(page: Page) {

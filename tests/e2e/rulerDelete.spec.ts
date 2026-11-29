@@ -14,6 +14,7 @@ async function ruler(page: Page) {
 
 test('a ruler is deleted by a right click, or by a click and Backspace / Delete', async ({ page }) => {
   await openDemo(page);
+  await page.keyboard.press('1'); // (the rulers are drawn in ① Reorient's axial view)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 
   // right click on the ruler: deleted
@@ -66,6 +67,7 @@ test('a ruler is deleted by a right click, or by a click and Backspace / Delete'
 
 test('a ruler is moved as a whole by dragging its line (one undo step); a click does not move it', async ({ page }) => {
   await openDemo(page);
+  await page.keyboard.press('1'); // (the rulers are drawn in ① Reorient's axial view)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await ruler(page);
   const before = await page.evaluate(() => ({ a: [...window.app.measurements[0].a], b: [...window.app.measurements[0].b] }));
