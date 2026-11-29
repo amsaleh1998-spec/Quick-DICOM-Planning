@@ -802,17 +802,18 @@ export abstract class View {
   }
 
   /** Controls along the top of the view: where the first row's free space ends and the second's begins. */
-  private headerSpace(): { end1: number; start2: number; end2: number } {
+  protected headerSpace(): { end1: number; start2: number; end2: number } {
     let end1 = this.w - 32; // maximize button
     let start2 = 8;
     let end2 = this.w - 12;
     for (const c of Array.from(this.el.children) as HTMLElement[]) {
       if (c instanceof HTMLCanvasElement || c === this.sbar || c.offsetParent === null) continue;
       // layout positions inside the view (unaffected by animations)
-      const top = c.offsetTop, left = c.offsetLeft, right = c.offsetLeft + c.offsetWidth;
+      const top = c.offsetTop, bottom = top + c.offsetHeight, left = c.offsetLeft, right = c.offsetLeft + c.offsetWidth;
       if (c.offsetWidth === 0) continue;
+      // a control counts on every line it reaches into (the phone's buttons are tall enough for both)
       if (top < 18 && left > 40) end1 = Math.min(end1, left);
-      else if (top >= 18 && top < 44) {
+      if (top < 38 && bottom > 21) {
         if (left < 60) start2 = Math.max(start2, right + 6);
         else end2 = Math.min(end2, left);
       }

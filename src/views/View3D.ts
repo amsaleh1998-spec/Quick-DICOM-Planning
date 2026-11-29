@@ -9,7 +9,7 @@ import { NERVE_COLOR, nervePath } from '../nerve';
 import { Frame, Vec3, add, cross, dot, fromFrame, neg, normalize, reorthonormalize, rotate, scale, sub, toFrame } from '../math';
 import { Volume } from '../volume';
 import { BRICK, VolumeTexture, makeVolumeTexture } from '../volumeTexture';
-import { Pt, View, drawLabel } from './View';
+import { Pt, UI_FONT, View, drawLabel } from './View';
 import { Reorient3d } from './reorient3d';
 import { ImplantEditor } from './implantEdit';
 import { Implant, implantParts, platformOf } from '../implant';
@@ -1010,6 +1010,25 @@ export class View3D extends View {
   });
   private editingImplant = false;
 
+  /** where the mode label went (view pixels: left, right, baseline; tests) */
+  modeLabelBox: [number, number, number] | null = null;
+  private drawModeLabel(o: CanvasRenderingContext2D, options: string[]) {
+    const sp = this.headerSpace();
+    o.font = `12px ${UI_FONT}`;
+    this.modeLabelBox = null;
+    for (const t of options) {
+      const w = o.measureText(t).width;
+      if (this.shownHeader.right + 12 + w <= sp.end1 - 8) {
+        this.modeLabelBox = [sp.end1 - 8 - w, sp.end1 - 8, 16];
+        return drawLabel(o, t, sp.end1 - 8, 16, '#ababb2', 'right');
+      }
+      if (sp.start2 + w <= sp.end2 - 6) {
+        this.modeLabelBox = [sp.start2 + 3, sp.start2 + 3 + w, 33];
+        return drawLabel(o, t, sp.start2 + 3, 33, '#ababb2');
+      }
+    }
+  }
+
   // ---- waxup teeth --------------------------------------------------------------------------
   protected override waxAdapter: WaxViewAdapter | null = {
     pick: (p) => this.toothAt(p),
@@ -1682,8 +1701,10 @@ export class View3D extends View {
     }
     const modeName = { surface: 'Surface', translucent: 'Translucent', mip: 'MIP' }[app.vr.mode];
     const thr = app.vr.mode === 'mip' ? `W ${Math.round(app.wl.width)} L ${Math.round(app.wl.center)}` : `${Math.round(app.vr.lo)} – ${Math.round(app.vr.hi)}`;
-    // the desktop layout shows mode and threshold in the view's own header buttons
-    if (!this.el.querySelector('.view-tools.in-view')) drawLabel(o, `${modeName} · ${thr}`, this.w - 62, 16, '#ababb2', 'right');
+    // the desktop layout shows mode and threshold in the view's own header buttons; elsewhere (the
+    // phone) a label: on the title's line where it fits before the buttons, else on the line below,
+    // else only the thresholds – never over the title or under a button
+    if (!this.el.querySelector('.view-tools.in-view')) this.drawModeLabel(o, [`${modeName} · ${thr}`, thr]);
     this.drawPivot(o);
     this.reorient.draw(o);
     this.editor.draw(o);

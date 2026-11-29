@@ -57,7 +57,9 @@ Everything runs locally in the browser – no data is uploaded anywhere.
   cross-section spacing (*12 mm · sections 1 mm ▾*; 1 mm by default).
 - **View headers**: each view's title and its status (level, position, angle …) sit on small dark plates, legible over
   bright bone. They never run under the view's buttons: the status moves to the second line or a shorter form, a
-  narrow tile shows a short title (*Cross 1*, *Tang.*, *Pano*), and long hints along the bottom of a view wrap.
+  narrow tile shows a short title (*Cross 1*, *Tang.*, *Pano*), and long hints along the bottom of a view wrap. On the
+  phone the 3D tile's rendering label (*Surface · lo – hi*) goes where it fits – beside the title, under it, or just the
+  thresholds – never over the title or the reset / full-screen buttons.
 - **Status bar**: a one-line hint for the open panel, messages, and the value under the cursor.
 - **Look and motion**: graphite greys so the greyscale scan reads true; colour belongs to what is planned on it (curve,
   view planes, implants, nerves, segments). One material stands out – titanium, the implants' own: the prominent action of a
