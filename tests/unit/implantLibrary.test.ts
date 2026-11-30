@@ -42,7 +42,8 @@ describe('implant library file', () => {
   it('reads a system file: the platform at the origin, the apex down the axis', () => {
     const tx = system('Taper TX');
     const ms = meshes(tx.file);
-    expect(ms.size).toBe(tx.sizes.length);
+    // its sizes and (format 2) its abutments
+    expect(ms.size).toBe(tx.sizes.length + (tx.abutments?.length ?? 0));
     for (const z of tx.sizes) {
       const m = ms.get(modelId('Testco', 'Taper TX', z.label))!;
       let zmin = Infinity, zmax = -Infinity, r = 0;

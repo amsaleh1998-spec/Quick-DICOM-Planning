@@ -1,9 +1,12 @@
 // A small made-up implant library for the tests (the real libraries are private and never in the
-// repository): brand "Testco" with a tapered bone-level system ("Taper TX", Ø 3.5–5 × 8–14 mm) and a
+// repository): brand "Testco" with a tapered bone-level system ("Taper TX", Ø 3.5–5 × 8–14 mm) with
+// two abutments – a straight one for every size and a 17° one for the Ø 4.5 and 5 mm sizes – and a
 // tissue-level one ("Tissue TL", a collar above the platform), in the app's library file format –
-// a ZIP with index.json and one deflated QDPI binary per system (see scripts/make-implant-library.py).
+// a ZIP with index.json and one deflated QDPI binary per system (see src/libraryFormat.ts). One of
+// the three writers of that format (with the app's library creator and
+// scripts/make-implant-library.py); tests/unit/libraryFormat.test.ts checks that they agree.
 //
-//   node scripts/make-test-implant-library.mjs [out.qdplib] [--library N]
+//   node scripts/make-test-implant-library.mjs [out.qdplib] [--library N] [--format 1]
 
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -67,28 +70,85 @@ function measure(pos, L) {
   return { zp: round(zp), len: round(length), dia: round(dia), apex: round(Math.min(apex, dia)), top: round(zmax - zp) };
 }
 
-function systemFile(brand, system, sizes) {
+/**
+ * An abutment seated on the platform (z = 0): a collar from Ø 3.5 to Ø 4.8 up to the gingival height
+ * `gh`, then a head 2.5 mm long, tilted by `angle` towards +x, Ø 4.8 -> Ø 3, ending in a flat top.
+ * Its prosthetic axis is known exactly: from the middle of the top, along the head.
+ */
+export function abutmentMesh(gh, angle) {
+  const a = (angle * Math.PI) / 180;
+  const dir = [Math.sin(a), 0, Math.cos(a)];
+  // a frame around the head's axis (u, v, dir right-handed)
+  const u = [Math.cos(a), 0, -Math.sin(a)];
+  const v = [0, 1, 0];
+  const at = (c, ax, e1, e2, r, s) => {
+    const t = (2 * Math.PI * s) / SEG;
+    return [0, 1, 2].map((k) => c[k] + r * (Math.cos(t) * e1[k] + Math.sin(t) * e2[k]));
+  };
+  const rings = [
+    [[0, 0, 0], [0, 0, 1], [1, 0, 0], [0, 1, 0], 1.75],
+    [[0, 0, gh], [0, 0, 1], [1, 0, 0], [0, 1, 0], 2.4],
+  ];
+  const g = [0, 0, gh];
+  for (const [h, r] of [[1.2, 2.1], [2.5, 1.5]]) rings.push([[g[0] + dir[0] * h, g[1] + dir[1] * h, g[2] + dir[2] * h], dir, u, v, r]);
+  const pos = [];
+  for (const [c, ax, e1, e2, r] of rings) for (let s = 0; s < SEG; s++) pos.push(at(c, ax, e1, e2, r, s));
+  const bottom = pos.length;
+  pos.push([0, 0, 0]);
+  const topC = rings[rings.length - 1][0];
+  const top = pos.length;
+  pos.push(topC);
+  const idx = [];
+  for (let i = 0; i + 1 < rings.length; i++)
+    for (let s = 0; s < SEG; s++) {
+      const p = i * SEG + s, q = i * SEG + ((s + 1) % SEG), c = p + SEG, e = q + SEG;
+      idx.push([p, q, c], [q, e, c]);
+    }
+  const last = (rings.length - 1) * SEG;
+  for (let s = 0; s < SEG; s++) {
+    idx.push([bottom, (s + 1) % SEG, s]);
+    idx.push([top, last + s, last + ((s + 1) % SEG)]);
+  }
+  const round = (x) => Math.round(x * 1000) / 1000;
+  const zmax = Math.max(...pos.map((p) => p[2]));
+  return { pos, idx, axis: { p: topC.map(round), d: dir.map(round) }, top: round(zmax) };
+}
+
+function pack(pos, idx) {
+  const q = new Int16Array(pos.length * 3);
+  pos.forEach((p, i) => p.forEach((v, k) => (q[i * 3 + k] = Math.round(v * QUANT))));
+  const ix = new Uint16Array(idx.flat());
+  return Buffer.concat([Buffer.from(q.buffer), Buffer.from(ix.buffer)]);
+}
+
+function systemFile(brand, system, sizes, abutments = []) {
   const blobs = [];
   const meta = [];
+  const abMeta = [];
   let offset = 0;
   for (const s of sizes) {
     const { pos, idx } = implantMesh(s.d, s.L, s.collar);
-    const q = new Int16Array(pos.length * 3);
-    pos.forEach((p, i) => p.forEach((v, k) => (q[i * 3 + k] = Math.round(v * QUANT))));
-    const ix = new Uint16Array(idx.flat());
-    const blob = Buffer.concat([Buffer.from(q.buffer), Buffer.from(ix.buffer)]);
+    const blob = pack(pos, idx);
     const label = `${s.d} × ${s.L} mm`;
     meta.push({ label, prefix: '', d: s.d, L: s.L, ...measure(pos, s.L), nv: pos.length, nt: idx.length, offset });
     blobs.push(blob);
     offset += blob.length;
   }
-  const header = Buffer.from(JSON.stringify({ format: 'QDPI', brand, system, quant: QUANT, sizes: meta }));
+  for (const a of abutments) {
+    const m = abutmentMesh(a.gh, a.angle);
+    const blob = pack(m.pos, m.idx);
+    abMeta.push({ name: a.name, sizes: a.sizes, angle: a.angle, gingiva: a.gh, top: m.top, axis: m.axis, nv: m.pos.length, nt: m.idx.length, offset });
+    blobs.push(blob);
+    offset += blob.length;
+  }
+  const header = Buffer.from(JSON.stringify({ format: 'QDPI', brand, system, quant: QUANT, sizes: meta, ...(abMeta.length ? { abutments: abMeta } : {}) }));
   const head = Buffer.alloc(12);
   head.write('QDPI', 0, 'latin1');
-  head.writeUInt32LE(1, 4);
+  head.writeUInt32LE(abMeta.length ? 2 : 1, 4);
   head.writeUInt32LE(header.length, 8);
   const data = deflateSync(Buffer.concat([head, header, ...blobs]));
-  return { data, sizes: meta.map(({ nv, nt, offset, ...rest }) => rest) };
+  const strip = ({ nv, nt, offset, ...rest }) => rest;
+  return { data, sizes: meta.map(strip), abutments: abMeta.map(strip) };
 }
 
 // ---- a minimal ZIP writer (entries stored) ----
@@ -139,23 +199,34 @@ function zip(entries) {
   return Buffer.concat([...parts, d, end]);
 }
 
-/** The test library as a .qdplib file (bytes). */
-export function makeTestImplantLibrary({ library = 1 } = {}) {
+/** The test library's abutments (format 2): Taper TX only. */
+export const TEST_ABUTMENTS = [
+  { name: 'Straight GH2', gh: 2, angle: 0, sizes: null },
+  {
+    name: 'Angled 17° GH3',
+    gh: 3,
+    angle: 17,
+    sizes: [4.5, 5].flatMap((d) => [8, 10, 12, 14].map((L) => `${d} × ${L} mm`)),
+  },
+];
+
+/** The test library as a .qdplib file (bytes). `format: 1` – as made before abutments existed. */
+export function makeTestImplantLibrary({ library = 1, format = 2 } = {}) {
   const taper = [];
   for (const d of [3.5, 4, 4.5, 5]) for (const L of [8, 10, 12, 14]) taper.push({ d, L });
   const tissue = [8, 10, 12].map((L) => ({ d: 4.1, L, collar: { h: 1.8, flare: 0.4 } }));
   const systems = [
-    ['Testco', 'Taper TX', 'systems/testco-taper-tx.qdpi', taper],
-    ['Testco', 'Tissue TL', 'systems/testco-tissue-tl.qdpi', tissue],
+    ['Testco', 'Taper TX', 'systems/testco-taper-tx.qdpi', taper, format >= 2 ? TEST_ABUTMENTS : []],
+    ['Testco', 'Tissue TL', 'systems/testco-tissue-tl.qdpi', tissue, []],
   ];
   const files = [];
   const brand = { name: 'Testco', systems: [] };
-  for (const [b, name, file, sizes] of systems) {
-    const s = systemFile(b, name, sizes);
+  for (const [b, name, file, sizes, abutments] of systems) {
+    const s = systemFile(b, name, sizes, abutments);
     files.push({ name: file, data: s.data });
-    brand.systems.push({ name, file, bytes: s.data.length, sizes: s.sizes });
+    brand.systems.push({ name, file, bytes: s.data.length, sizes: s.sizes, ...(s.abutments.length ? { abutments: s.abutments } : {}) });
   }
-  const index = { format: 'qdp-implant-library', version: 1, library, quant: QUANT, brands: [brand] };
+  const index = { format: 'qdp-implant-library', version: format, library, quant: QUANT, brands: [brand] };
   return new Uint8Array(zip([{ name: 'index.json', data: Buffer.from(JSON.stringify(index)) }, ...files]));
 }
 
@@ -163,6 +234,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   const out = args.find((a) => !a.startsWith('--')) ?? 'test-output/testco-implant-library.qdplib';
   const library = args.includes('--library') ? Number(args[args.indexOf('--library') + 1]) : 1;
-  writeFileSync(out, makeTestImplantLibrary({ library }));
+  const format = args.includes('--format') ? Number(args[args.indexOf('--format') + 1]) : 2;
+  writeFileSync(out, makeTestImplantLibrary({ library, format }));
   console.log(`Wrote ${out} (library version ${library})`);
 }

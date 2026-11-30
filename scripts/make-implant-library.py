@@ -4,11 +4,18 @@ Build an implant library file from implant STL files - open-source or generic im
 may use (none is included with Quick DICOM Planning) - laid out as
 
     <root>/<Range>/Implants/<System>/<[prefix ]diameter x length mm>.stl
+    <root>/<Range>/Abutments/<System>/[<prefix>/]<name>.stl          (optional)
 
 in the usual CAD library frame: the implant axis along z, the coronal end up (+z), the apex at
-negative z and the origin at the implant's reference level (platform / shoulder).
+negative z and the origin at the implant's reference level (platform / shoulder). Abutments are in
+that same frame, seated in the connection; they fit every size of their system, or - in a folder
+named after a platform prefix (NC, RC ...) - the sizes with that prefix. An abutment's name may give
+its angulation ("17°", "17 deg") and gingival height ("GH 2").
 
-    pip install numpy pyfqmr
+The app has a library creator too (Implants panel -> Implant library -> Library creator), which
+builds the same file in the browser; both write the format described in src/libraryFormat.ts.
+
+    pip install numpy pyfqmr     (pyfqmr only for meshes above MAX_TRIS triangles)
     python3 scripts/make-implant-library.py "<root>" quick-dicom-implant-library-vN.qdplib \
         [--library-version N] [--previous quick-dicom-implant-library-vM.qdplib]
 
@@ -20,15 +27,18 @@ Library version: every build is a new version of the library (`library` in index
 a newer version replaces the older one in the app. Without --library-version the version is one
 more than the one in --previous (or in the output file, if it exists), else 1.
 
-What it writes: one library file (a ZIP) with
+What it writes: one library file (a ZIP, format version 2) with
   - index.json: format, the library version, then ranges ("brands" in the file format) -> systems (file, size in bytes) -> sizes, with the nominal diameter / length from the file name
     and what was measured on the mesh: the platform level (`zp`, the origin or the top of the mesh
     when that lies below it), the length from the platform to the apex (`len`), the widest
     diameter of the part in bone (`dia`), the diameter near the apex (`apex`), the height of the
     connection above the platform (`top`, where an abutment sits: tissue-level collars, ball heads);
-  - systems/<name>.qdpi, one per system: a binary (header JSON + per size int16 positions in
-    1/500 mm and uint16 triangle indices), deflate-compressed (zlib). Meshes are decimated to at
-    most MAX_TRIS triangles (fine enough to show the threads).
+    and, per system, its abutments: name, the sizes they fit (null = all), angulation and gingival
+    height when known, their height (`top`) and prosthetic axis (`axis`: where the screw channel
+    opens, `p`, and its direction, `d` - from the top face of the mesh, as the app computes it);
+  - systems/<name>.qdpi, one per system: a binary (header JSON + per size and per abutment int16
+    positions in 1/500 mm and uint16 triangle indices), deflate-compressed (zlib). Meshes are
+    decimated to at most MAX_TRIS triangles (fine enough to show the threads).
 """
 import json
 import os
@@ -39,11 +49,11 @@ import zipfile
 import zlib
 
 import numpy as np
-import pyfqmr
 
+FORMAT_VERSION = 2
 QUANT = 500.0  # positions in 1/500 mm (int16: +-65 mm)
 MAX_TRIS = 5000
-NAME = re.compile(r'^(?:(.*?)\s+)?(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*mm\.stl$', re.I)
+NAME = re.compile(r'^(?:(.*?)\s+)?(\d+(?:[.,]\d+)?)\s*[x\u00d7]\s*(\d+(?:[.,]\d+)?)\s*mm\.stl$', re.I)
 
 
 def load_stl(path):
@@ -68,6 +78,7 @@ def load_stl(path):
 def decimate(pos, idx):
     if len(idx) <= MAX_TRIS:
         return pos, idx
+    import pyfqmr  # (only needed for large meshes)
     s = pyfqmr.Simplify()
     s.setMesh(pos, idx)
     s.simplify_mesh(target_count=MAX_TRIS, aggressiveness=5, preserve_border=True, verbose=0)
@@ -105,6 +116,79 @@ def measure(pos, L):
     return {'zp': round(zp, 3), 'len': round(length, 3), 'dia': round(dia, 3), 'apex': round(min(apex, dia), 3), 'top': round(zmax - zp, 3)}
 
 
+def abutment_axis(pos, idx):
+    """The prosthetic axis of an abutment mesh, as the app derives it (src/libraryFormat.ts): its top
+    face - the largest group of triangles facing up (n.z > 0.3), with the whole mesh below their
+    plane (within 0.02 mm), whose normals agree within 5 degrees - gives the direction (their
+    area-weighted normal) and the start (their area-weighted centre)."""
+    a, b, c = pos[idx[:, 0]], pos[idx[:, 1]], pos[idx[:, 2]]
+    n = np.cross(b - a, c - a)
+    ln = np.linalg.norm(n, axis=1)
+    ok = ln > 1e-12
+    nz = np.zeros_like(ln)
+    nz[ok] = n[ok, 2] / ln[ok]
+    cand = np.where(ok & (nz > 0.3))[0]
+    cn = n[cand] / ln[cand, None]
+    plane = np.einsum('ij,ij->i', cn, a[cand])
+    reach = (cn @ pos.T).max(axis=1)
+    keep = reach - plane <= 0.02
+    cand, cn = cand[keep], cn[keep]
+    if not len(cand):
+        top = pos[pos[:, 2] > pos[:, 2].max() - 0.2]
+        return {'p': [round(float(top[:, 0].mean()), 3), round(float(top[:, 1].mean()), 3), round(float(pos[:, 2].max()), 3)], 'd': [0.0, 0.0, 1.0]}
+    area = ln[cand] / 2
+    agree = (cn @ cn.T) > np.cos(np.radians(5))
+    best = int(np.argmax(agree.astype(float) @ area))
+    g = agree[best]
+    d = (cn[g] * area[g, None]).sum(axis=0)
+    cen = ((a[cand] + b[cand] + c[cand]) / 3)[g]
+    p = (cen * area[g, None]).sum(axis=0) / area[g].sum()
+    d = d / np.linalg.norm(d)
+    return {'p': [round(float(v), 3) for v in p], 'd': [round(float(v), 3) for v in d]}
+
+
+def abutment_name(name):
+    a = re.search(r'(\d+(?:[.,]\d+)?)\s*(?:\u00b0|deg)', name, re.I)
+    g = re.search(r'\bGH\s*(\d+(?:[.,]\d+)?)', name, re.I)
+    return (float(a.group(1).replace(',', '.')) if a else None, float(g.group(1).replace(',', '.')) if g else None)
+
+
+def read_abutments(root, brand, system, sizes):
+    """The abutments of a system: <Range>/Abutments/<System>/[<prefix>/]<name>.stl, moved into the
+    platform frame of the system's first size they fit (its zp)."""
+    adir = os.path.join(root, brand, 'Abutments', system)
+    if not os.path.isdir(adir):
+        return []
+    found = []
+    for entry in sorted(os.listdir(adir), key=str.lower):
+        path = os.path.join(adir, entry)
+        if os.path.isdir(path):
+            fits = [s['label'] for s in sizes if s['prefix'] == clean(entry)]
+            found += [(os.path.join(path, f), fits) for f in sorted(os.listdir(path), key=str.lower) if f.lower().endswith('.stl')]
+        elif entry.lower().endswith('.stl'):
+            found.append((path, None))
+    out = []
+    for path, fits in found:
+        if fits == []:
+            continue
+        pos, idx = decimate(*load_stl(path))
+        ref = next(s for s in sizes if fits is None or s['label'] in fits)
+        pos = pos - np.array([0.0, 0.0, ref['zp']])
+        name = clean(os.path.splitext(os.path.basename(path))[0])
+        axis = abutment_axis(pos, idx)
+        angle, gingiva = abutment_name(name)
+        if angle is None:
+            d = np.array(axis['d'])
+            angle = round(float(np.degrees(np.arccos(np.clip(d[2] / np.linalg.norm(d), -1, 1)))), 1)
+        out.append(({'name': name, 'sizes': fits, 'angle': angle, 'gingiva': gingiva, 'top': round(float(pos[:, 2].max()), 3), 'axis': axis}, pos, idx))
+    return out
+
+
+def pack(pos, idx):
+    q = np.clip(np.round(pos * QUANT), -32768, 32767).astype(np.int16)
+    return q.tobytes() + idx.astype(np.uint16).tobytes()
+
+
 def library_version(out, args):
     if '--library-version' in args:
         return int(args[args.index('--library-version') + 1])
@@ -122,7 +206,7 @@ def main():
         sys.exit('The output is a library file: …/quick-dicom-implant-library-vN.qdplib')
     library = library_version(out, sys.argv[3:])
     print(f'Library version {library}', flush=True)
-    index = {'format': 'qdp-implant-library', 'version': 1, 'library': library, 'quant': QUANT, 'brands': []}
+    index = {'format': 'qdp-implant-library', 'version': FORMAT_VERSION, 'library': library, 'quant': QUANT, 'brands': []}
     files = {}
     for brand in sorted(os.listdir(root), key=str.lower):
         bdir = os.path.join(root, brand, 'Implants')
@@ -135,7 +219,7 @@ def main():
             for f in os.listdir(sdir):
                 m = NAME.match(f)
                 if m:
-                    found.append((m.group(1) or '', float(m.group(2)), float(m.group(3)), f))
+                    found.append((m.group(1) or '', float(m.group(2).replace(',', '.')), float(m.group(3).replace(',', '.')), f))
             if not found:
                 continue
             found.sort(key=lambda x: (x[0], x[1], x[2]))
@@ -143,20 +227,30 @@ def main():
             for prefix, d, L, f in found:
                 pos, idx = decimate(*load_stl(os.path.join(sdir, f)))
                 info = measure(pos, L)
-                q = np.round(pos * QUANT).astype(np.int16)
-                ix = idx.astype(np.uint16)
-                blob = q.tobytes() + ix.tobytes()
+                blob = pack(pos, idx)
                 label = f'{prefix + " " if prefix else ""}{d:g} × {L:g} mm'
                 sizes.append({'label': label, 'prefix': prefix, 'd': d, 'L': L, **info, 'nv': len(pos), 'nt': len(idx), 'offset': off})
                 blobs.append(blob)
                 off += len(blob)
+            abutments = []
+            for entry, pos, idx in read_abutments(root, brand, system, sizes):
+                blob = pack(pos, idx)
+                abutments.append({**entry, 'nv': len(pos), 'nt': len(idx), 'offset': off})
+                blobs.append(blob)
+                off += len(blob)
             slug = re.sub(r'[^a-z0-9]+', '-', f'{brand}-{system}'.lower().replace('+', ' plus')).strip('-')
-            header = json.dumps({'format': 'QDPI', 'brand': clean(brand), 'system': clean(system), 'quant': QUANT, 'sizes': sizes}).encode()
-            data = zlib.compress(b'QDPI' + struct.pack('<II', 1, len(header)) + header + b''.join(blobs), 9)
+            head = {'format': 'QDPI', 'brand': clean(brand), 'system': clean(system), 'quant': QUANT, 'sizes': sizes}
+            if abutments:
+                head['abutments'] = abutments
+            header = json.dumps(head).encode()
+            data = zlib.compress(b'QDPI' + struct.pack('<II', 2 if abutments else 1, len(header)) + header + b''.join(blobs), 9)
             name = f'systems/{slug}.qdpi'
             files[name] = data
-            systems.append({'name': clean(system), 'file': name, 'bytes': len(data), 'sizes': [{k: s[k] for k in ('label', 'prefix', 'd', 'L', 'zp', 'len', 'dia', 'apex', 'top')} for s in sizes]})
-            print(f'{brand} / {system}: {len(sizes)} sizes, {len(data) / 1e6:.2f} MB', flush=True)
+            entry = {'name': clean(system), 'file': name, 'bytes': len(data), 'sizes': [{k: s[k] for k in ('label', 'prefix', 'd', 'L', 'zp', 'len', 'dia', 'apex', 'top')} for s in sizes]}
+            if abutments:
+                entry['abutments'] = [{k: a[k] for k in ('name', 'sizes', 'angle', 'gingiva', 'top', 'axis')} for a in abutments]
+            systems.append(entry)
+            print(f'{brand} / {system}: {len(sizes)} sizes, {len(abutments)} abutments, {len(data) / 1e6:.2f} MB', flush=True)
         if systems:
             index['brands'].append({'name': clean(brand), 'systems': systems})
     with zipfile.ZipFile(out, 'w') as z:
