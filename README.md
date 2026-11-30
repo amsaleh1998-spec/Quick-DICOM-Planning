@@ -234,7 +234,7 @@ lower teeth and mandibular canals in one go, with the DentalSegmentator model by
   click or drag is one step, typing in a field becomes a step once you pause. Also the ↶ ↷ buttons in the top bar.
   Not part of the history: how the scan is viewed (slices, zoom, window / level, 3D thresholds, show / hide) and
   *Apply* in ① Reorient, which resamples the volume and starts a new history.
-- **Show / hide**: the eye button in the implant list hides an implant (with its abutment and axis); the **MUA** button
+- **Show / hide**: the eye button in the implant list hides an implant (with its abutment and axis); the **MUA** button (**AB** for a library abutment)
   hides only its abutment. Hidden items are not drawn in any view (including 3D) and cannot be clicked; *Show all*
   brings everything back. Visibility is saved with the project and is not part of the undo history.
 - **Implants are named after their tooth** (FDI: 36, 46, 11 …): a new implant gets the tooth at its place on the
@@ -301,7 +301,8 @@ lower teeth and mandibular canals in one go, with the DentalSegmentator model by
   press **Backspace / Delete** – also once the mouse has moved on; hovering it and pressing Delete, or double-clicking it,
   works too. Esc or a click elsewhere lets a selected ruler go; a right-drag that starts on a ruler still zooms.
   *Clear* removes all, Esc cancels a ruler in progress. A ruler shows on the slice it was drawn on.
-- Abutments: generic multi-unit abutments (straight, 17°, 30°) with 1–5 mm gingival height and adjustable rotation.
+- Abutments: generic multi-unit abutments (straight, 17°, 30°) with 1–5 mm gingival height and adjustable rotation –
+  or, for an implant of a library model, the library's abutments that fit it (see *Implant libraries*).
   Profile: Ø3.5 mm at the implant widening to Ø4.8 mm at the gingival level, then a 2.5 mm head tapering to Ø3 mm,
   followed by a Ø3 × 15 mm prosthetic axis (shown translucent, not clickable) along the abutment direction; *Auto-align* picks angulation + rotation that bring the abutment closest to vertical. Abutment-to-abutment
   angles are listed next to the implant angles.
@@ -450,16 +451,74 @@ and the size: the implant keeps its platform where it is and takes the model's s
   or length, keeping the other as close as possible).
 - **New implants** get the model chosen last (or the one set under *Defaults for new implants*); *Generic* goes back
   to free sizes.
-- **Abutments** stay generic MUAs; they sit on the implant's connection (the platform, or the top of a tissue-level
-  collar).
+- **Abutments**: an implant of a library model offers *None*, the generic MUAs and the library's abutments that fit
+  that model (*Library: <system>* in the abutment selector); a generic implant offers only the generic MUAs. A library
+  abutment sits in the implant's connection as its file was made, with its own angulation and gingival height (shown
+  under the selector), and behaves as the generic one everywhere: slices, panoramic, 3D, the Objects list, hide / show,
+  rotation around the implant axis, *Auto-align* (only its rotation – its angulation is its own), its prosthetic axis
+  (from where its screw channel opens, along its direction, dragged in 3D like the generic one), angles between
+  implants, STL export (its mesh, named after it), the PDF report, projects and undo. Changing the implant to a size the
+  abutment does not fit turns it into a generic MUA of its angulation and height. A plan opened without the library
+  keeps the abutment by name and draws it as such a generic MUA, as implants are drawn as generic ones.
 - Nerve distances, hit testing and the see-through view use a cone that encloses the implant's part in bone.
-- STL export writes the implant's mesh. Projects remember the model.
-- A library file is built from implant STL files (open-source or generic models you may use) by
-  `scripts/make-implant-library.py` (meshes decimated to at most 5,000 triangles, platform / apex / connection measured
-  on the mesh): a ZIP with `index.json` (the catalogue and its version) and one compressed mesh file per system. Each
-  build is the next version (one more than `--previous` or the output file, or `--library-version N`). `.gitignore`
-  keeps `*.qdplib` out of the repository.
-- The tests use a small made-up library (*Testco*, `scripts/make-test-implant-library.mjs`).
+- STL export writes the implant's mesh (and a library abutment's). Projects remember the model.
+
+### Library creator (Implant library → *Library creator…*)
+
+Build a library file from your own STL files, or edit one, in the app – nothing is uploaded. The models you import are
+your own responsibility: you need the right to use them.
+
+- **Start**: *New*, *Open file…* (a `.qdplib` from the computer) or *Open imported* (the library imported into this
+  browser). *Merge file…* brings another library file into the open one: ranges and systems are matched by name, and
+  where both hold the same size (range / system / size label) or the same abutment, it asks – *Keep this one*,
+  *Replace* or *Keep both* (the new one as “… (2)”), with *Do the same for the other duplicates*. Cancelling leaves the
+  library as it was.
+- **Implants from STL files**: *Add implants…* (many files at once), *Add folder…*, or drop them on the creator.
+  Folders laid out as the build script expects – `<Range>/Implants/<System>/[<prefix> ]<d> x <L> mm.stl` – give the
+  range, system, prefix, diameter and length; single files named `4.1 x 10 mm.stl` give the size and go into the
+  selected system. Every field can be corrected. Files are read and reduced in background workers (to at most 5,000
+  triangles, as the script does; a 600,000-triangle thread-level file takes about 2 s) with progress at the bottom, and
+  what the app needs is measured as the script measures it: platform level, length, widest diameter in bone, apex
+  diameter, connection height.
+- **Files not in the library frame** (platform at the origin, axis along z, coronal +z): each implant is shown in a 3D
+  preview with its axis and platform marked. Where a file is not in that frame its axis is detected from its shape (the
+  axis that stands out, pointing to the wider – coronal – end) and the implant is flagged **!** to check. Corrections:
+  *Units* (a file that is clearly not in millimetres – centimetres, inches, metres, micrometres, judged against its
+  nominal length – is scaled and flagged), *Axis* (as in the file, detected, or the file's x / y / z axis), *Flip end
+  over end*, *Platform level*. *Same corrections for all sizes* (on the system) gives all sizes the first one's.
+- **Abutments**: *Add abutments…* adds STL files to the selected system, or they come with a folder as
+  `<Range>/Abutments/<System>/[<prefix>/]<name>.stl` (a prefix folder: the sizes with that prefix). Abutment files are
+  in the frame of their implants' files, seated in the connection – no alignment is needed: they take the corrections
+  of the implant they are shown on and sit on its platform. Each has a name, optionally its angulation and gingival
+  height (read from names like “Angled 17° GH3”), fits all sizes of its system or the ones ticked, and has its
+  prosthetic axis – derived from the mesh (the centre of its flat top face, along its normal), shown in magenta, and
+  editable (start x / y / z, tilt and its direction; *Derive from the mesh* goes back). The preview shows it on an
+  implant it fits (*Shown on*), so a bad seating shows before saving.
+- **Editing**: rename (the fields on the right; double-click a row), reorder (↑ ↓) and delete (×) ranges, systems,
+  sizes and abutments; + Range / + System. Closing, *New*, *Open* or leaving the page with unsaved changes asks first.
+- **Save library file…** checks the library (names, duplicates, abutments that fit no size) and writes the next
+  version – one more than the version it was opened or merged from and the one in use – then offers to use it in the
+  app straight away (as an import of that file).
+- The creator is loaded when first opened (and is part of *Download everything for offline use*).
+
+### Library file format and the build script
+
+- A library file is a ZIP with `index.json` (the catalogue and its library version) and one compressed mesh file per
+  system (`src/libraryFormat.ts` describes it; the meshes are in the frame above, positions in 1/500 mm). **Format
+  version 2** adds abutments per system (in `index.json` and in the system file): name, the sizes it fits (or all),
+  angulation, gingival height, height and prosthetic axis; files of format version 1 (implants only) import
+  unchanged, and a file of a newer format asks to update the app.
+- The library creator, `scripts/make-implant-library.py` and the tests' `scripts/make-test-implant-library.mjs` write
+  the same format; a unit test builds the same library with the script and with the app's writer and compares them
+  (it needs Python with numpy, and runs in CI).
+- **Build script**: `python3 scripts/make-implant-library.py <folder> <output>.qdplib` (needs `numpy`, and `pyfqmr`
+  to reduce meshes) reads `<folder>/<Range>/Implants/<System>/[<prefix> ]<d> x <L> mm.stl` and, for abutments,
+  `<folder>/<Range>/Abutments/<System>/[<prefix>/]<name>.stl` (in the frame of the system's implant files; moved to
+  the platform of the first size they fit). Meshes are decimated to at most 5,000 triangles and the platform / apex /
+  connection measured on the mesh, as the creator does. Each build is the next version (one more than `--previous` or
+  the output file, or `--library-version N`). `.gitignore` keeps `*.qdplib` out of the repository.
+- The tests use a small made-up library (*Testco*, `scripts/make-test-implant-library.mjs`), and made-up STL files for
+  the creator.
 
 ## Planning report (Export → Planning report (PDF))
 
@@ -623,7 +682,8 @@ demo phantom) export in the scan's own coordinates instead.
 - **3D render** – the surface at the current 3D threshold range, limited to the crop box when one is set
 - **Segments** – each segment's bone surface (follows the CT values at the segment's threshold, closed against
   neighbouring segments and cuts)
-- **Implants** (truncated cones with their real platform/apex diameters and length) and **MUAs** (collar + angled head)
+- **Implants** (truncated cones with their real platform/apex diameters and length, or a library model's mesh) and
+  **abutments** (the MUA's collar + angled head, or a library abutment's mesh)
 - **Nerve canals** – tubes along the traced centre line with the canal diameter
 
 Options: detail of bone surfaces – **High** (default: sampled at the full CT resolution, even when the segmentation
@@ -746,7 +806,8 @@ per second while changing window / level. `ISOLATED=1` serves the page cross-ori
   (`src/volumeTexture.ts`, `src/volumeTexWorker.ts`); the view says *Preparing the 3D view…* meanwhile.
 - **Loaded when first used**: the waxup's editing and panel (when the Waxup panel is first opened, or a project with
   waxup teeth is opened – the teeth themselves, their saving and export always load), scan alignment and registration,
-  the mesh editor, the dual scan, the trackpad guide and the PDF report (with its PDF library) are separate files,
+  the mesh editor, the dual scan, the implant library creator, the trackpad guide and the PDF report (with its PDF
+  library) are separate files,
   fetched on first use (`src/ui/lazy.ts`): *Loading …* shows when it takes a moment, and when a part cannot be fetched
   (offline) the status bar says so – it is tried again on the next use. The page itself loads about 500 kB of scripts
   (174 kB compressed) instead of about 620 kB (214 kB). The toolbar logo is a 56 px image (84 px on 3× screens).
@@ -811,7 +872,8 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/ui/install.ts` | Install app and the Windows / Mac double-click helper |
 | `src/ui/reorientPanel.ts`, `curvePanel.ts`, `implantsPanel.ts`, `segmentsPanel.ts`, `nervesPanel.ts`, `scansPanel.ts` | One module per side panel: its controls and its refresh |
 | `src/ui/viewSettings.ts`, `settings.ts`, `patient.ts` | Settings inside the 3D / panoramic views, the ⚙ Settings popover (input, SpaceMouse), the patient chip |
-| `src/implantLibrary.ts`, `src/ui/libraryPanel.ts`, `src/views/implantSections.ts`, `src/views/panoImplants.ts` | Implant library: catalogue, system meshes, sizes, download into the browser and versions; library implants in the slices and the panoramic |
+| `src/implantLibrary.ts`, `src/libraryFormat.ts`, `src/ui/libraryPanel.ts`, `src/views/implantSections.ts`, `src/views/panoImplants.ts` | Implant library: file format (shared by the three writers), catalogue, system meshes, sizes, abutments, import into the browser and versions; library implants and abutments in the slices and the panoramic |
+| `src/creator/`, `src/libraryMesh.ts` | Library creator: its library model (open, merge, write), UI, and mesh work in workers (STL, reduction, axis detection, corrections, units) |
 | `src/waxup/` | Waxup: tooth library loader (BodyParts3D crowns, CC BY-SA 2.1 JP), model (arch placement, mirror), chain (contacts, tube, chain / single / tube, pins, setup in contact), sculpting, panel state and setup |
 | `src/views/waxupEdit.ts`, `src/views/waxContours.ts` | Waxup editing with the mouse in every view, tooth outlines in the slices |
 | `src/history.ts`, `src/planHistory.ts` | Undo / redo: one history of the plan, split into channels (implants, curves, segments, nerves, scans, rulers) |
