@@ -1,14 +1,40 @@
 import { Vec3, addScaled, neg } from './math';
 import type { ImplantModel } from './implantLibrary';
 
-/** Generic multi-unit abutment (MUA). */
+/**
+ * An abutment: the generic multi-unit abutment (MUA), or one of the implant model's library (`lib`).
+ * A library abutment keeps its angulation and gingival height here too, so that a plan opened
+ * without its library still shows it – as a generic MUA of that shape, as implants fall back to
+ * generic shapes.
+ */
 export interface Abutment {
-  /** angulation relative to the implant axis (0, 17, 30°) */
+  /** angulation relative to the implant axis (0, 17, 30° for the generic MUA) */
   angle: number;
   /** gingival (collar) height in mm */
   gingivalHeight: number;
   /** rotation of the angled head around the implant axis, degrees (0 = buccal) */
   rotation: number;
+  /** a library abutment: its id ("Range / System / abutment: name") and name */
+  lib?: { id: string; name: string } | null;
+}
+
+/**
+ * Where a library abutment sits (computed by the app from the library): its mesh frame in the world,
+ * height and radius (for picking and as its outline), and its prosthetic axis.
+ */
+export interface LibAbutmentPlacement {
+  o: Vec3;
+  /** coronal direction of the implant (the mesh's z) */
+  up: Vec3;
+  height: number;
+  radius: number;
+  axisStart: Vec3;
+  axisDir: Vec3;
+}
+
+/** How an abutment is named in lists, the report and exports. */
+export function abutmentLabel(ab: Abutment): string {
+  return ab.lib ? ab.lib.name : `MUA ${ab.angle}°, GH ${ab.gingivalHeight} mm`;
 }
 
 /** Generic MUA profile (mm): narrow at the implant, widest at the gingiva, tapering to the top. */
@@ -90,6 +116,8 @@ export interface Cylinder {
   /** 'prosthetic' = prosthetic axis guide (drawn translucent, not clickable) */
   kind: 'implant' | 'abutment' | 'prosthetic';
   implant: Implant;
+  /** a library abutment's outline: picking only, its mesh is what is drawn */
+  libAbutment?: boolean;
 }
 
 /** Part along `dir` from point `from`, `len` long, radius rStart → rEnd. */
@@ -148,10 +176,10 @@ export function setImplantAxis(imp: Implant, axis: Vec3) {
 }
 
 /**
- * Cylinders making up the implant and its abutment. `abutmentDir` is the
- * coronal direction of the abutment head (computed by the app).
+ * Cylinders making up the implant and its abutment. `abutmentDir` is the coronal direction of the
+ * abutment head (computed by the app); `lib`: where a library abutment sits (null: the generic MUA).
  */
-export function implantParts(imp: Implant, abutmentDir: Vec3 | null): Cylinder[] {
+export function implantParts(imp: Implant, abutmentDir: Vec3 | null, lib: LibAbutmentPlacement | null = null): Cylinder[] {
   if (imp.hidden) return [];
   const r = imp.diameter / 2;
   const ra = apicalDiameterOf(imp) / 2; // r0 = platform end, r1 = apex end
@@ -165,7 +193,12 @@ export function implantParts(imp: Implant, abutmentDir: Vec3 | null): Cylinder[]
   let axisStart = p;
   let axisDir = up;
   const ab = imp.abutment;
-  if (ab) {
+  if (ab && lib) {
+    // a library abutment: its outline for picking (the mesh is drawn), the axis from its screw channel
+    if (!imp.abutmentHidden) parts.push({ ...cone(lib.o, lib.up, lib.height, lib.radius, lib.radius, 'abutment', imp), libAbutment: true });
+    axisStart = lib.axisStart;
+    axisDir = lib.axisDir;
+  } else if (ab) {
     const gh = ab.gingivalHeight;
     // transmucosal collar: Ø3.5 at the implant -> Ø4.8 at the gingiva
     if (!imp.abutmentHidden) parts.push(cone(p, up, gh, MUA_BASE_DIAMETER / 2, MUA_DIAMETER / 2, 'abutment', imp));

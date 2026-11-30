@@ -368,6 +368,36 @@ export function meshWorld(owner: object, m: LibMesh, platform: Vec3, axis: Vec3)
   return out;
 }
 
+/** A mesh's frame in the world: origin and the images of its x, y and z axes. */
+export interface MeshFrame {
+  o: Vec3;
+  e1: Vec3;
+  e2: Vec3;
+  e3: Vec3;
+}
+/** World vertices of a library mesh in a given frame (cached per owner and frame) – abutments. */
+const frameCache = new WeakMap<object, { key: string; m: LibMesh; pos: Float32Array }>();
+export function meshInFrame(owner: object, m: LibMesh, f: MeshFrame): Float32Array {
+  const key = [f.o, f.e1, f.e2, f.e3].map((v) => v.join(',')).join('|');
+  const c = frameCache.get(owner);
+  if (c && c.key === key && c.m === m) return c.pos;
+  const p = m.pos;
+  const out = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i], y = p[i + 1], z = p[i + 2];
+    for (let k = 0; k < 3; k++) out[i + k] = f.o[k] + f.e1[k] * x + f.e2[k] * y + f.e3[k] * z;
+  }
+  frameCache.set(owner, { key, m, pos: out });
+  return out;
+}
+
+/** Largest distance of a mesh's vertices from its z axis (mm). */
+export function meshRadius(m: LibMesh): number {
+  let r = 0;
+  for (let i = 0; i < m.pos.length; i += 3) r = Math.max(r, Math.hypot(m.pos[i], m.pos[i + 1]));
+  return r;
+}
+
 // ---- sizes -----------------------------------------------------------------------------------
 
 /**

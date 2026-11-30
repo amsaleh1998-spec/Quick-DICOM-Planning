@@ -6,6 +6,7 @@ import { CUT_CSS, composeNerveSection, composeSegmentation } from './overlays';
 import { drawPlaneScans } from './scanContours';
 import { drawPlaneWax, waxAt } from './waxContours';
 import { drawPlaneImplants, isLibraryDrawn } from './implantSections';
+import { libraryShape } from '../implantLibrary';
 import type { WaxViewAdapter, WaxupEditor } from './waxupEdit';
 import { waxEditorClass } from './waxEditorClass';
 import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, radiusAt } from '../implant';
@@ -1531,8 +1532,9 @@ export abstract class PlaneView extends View {
       const r = part.radius;
       const hl = part.half;
       if (Math.abs(dot(sub(part.center, pl.center), n)) > hl + r) continue;
-      // library implants are cut from their mesh on the overlay (implantSections.ts)
+      // library implants and abutments are cut from their mesh on the overlay (implantSections.ts)
       if (part.kind === 'implant' && isLibraryDrawn(part.implant)) continue;
+      if (part.libAbutment && libraryShape(part.implant.abutment!.lib!.id) !== 'none') continue;
       const sel = part.implant.id === this.app.selectedId;
       const isImplant = part.kind === 'implant';
       const isGuide = part.kind === 'prosthetic';

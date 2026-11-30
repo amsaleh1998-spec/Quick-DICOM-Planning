@@ -317,16 +317,19 @@
                 <button id="btn-parallel">Apply</button>
               </div>
               <details class="sub">
-                <summary>Abutment (MUA Ø4.8) and prosthetic axis</summary>
+                <summary>Abutment and prosthetic axis</summary>
                 <div class="row">
-                  <select id="ab-type">
+                  <select id="ab-type" title="None, a generic multi-unit abutment (MUA Ø4.8), or an abutment of the implant library that fits this implant's model">
                     <option value="none">None</option>
-                    <option value="0">Straight MUA 0°</option>
-                    <option value="17">Angled MUA 17°</option>
-                    <option value="30">Angled MUA 30°</option>
+                    <optgroup label="Generic MUA (Ø4.8)">
+                      <option value="0">Straight MUA 0°</option>
+                      <option value="17">Angled MUA 17°</option>
+                      <option value="30">Angled MUA 30°</option>
+                    </optgroup>
                   </select>
-                  <label class="small">GH <select id="ab-height"></select> mm</label>
+                  <label id="ab-height-row" class="small">GH <select id="ab-height"></select> mm</label>
                 </div>
+                <div id="ab-lib-info" class="muted small hidden"></div>
                 <div id="ab-rot-row">
                   <label class="slider">Rotation (0° = buccal) <span id="ab-rot-val"></span>
                     <input id="ab-rot" type="range" min="0" max="355" step="5" />

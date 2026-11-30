@@ -543,6 +543,8 @@ export class View3D extends View {
   private impDepthTex: WebGLTexture | null = null;
   private impFboSize = '';
   private uploaded = new WeakMap<object, string>();
+  /** the world vertices a library abutment's GPU mesh was made from (new ones: uploaded again) */
+  private uploadedAb = new WeakMap<object, Float32Array>();
   /** tooth whose part highlight is in its vertex colours, and which part */
   private partColored = new WeakMap<WaxTooth, string>();
   private segTabTex: WebGLTexture | null = null;
@@ -1494,7 +1496,9 @@ export class View3D extends View {
       const half = c.kind === 'prosthetic' ? -c.half : c.half; // sign marks translucent guides
       // a library implant whose mesh is drawn: its cone only for the view through what covers it
       // (also while its mesh loads: never a generic cylinder in its place)
-      const meshed = c.kind === 'implant' && !!c.implant.lib && libraryShape(c.implant.lib.id) !== 'none';
+      const meshed =
+        (c.kind === 'implant' && !!c.implant.lib && libraryShape(c.implant.lib.id) !== 'none') ||
+        (!!c.libAbutment && libraryShape(c.implant.abutment!.lib!.id) !== 'none');
       cyl.set([...c.center, c.r0, ...c.axis, half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
     });
     gl.uniform1i(u.uNumCyl, parts.length);
@@ -1548,7 +1552,8 @@ export class View3D extends View {
     const app = this.app;
     if (!mg || !this.impFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
-    if (!libImps.length) return false;
+    const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp));
+    if (!libImps.length && !libAbs.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.impFboSize) {
       gl.bindTexture(gl.TEXTURE_2D, this.impColTex);
@@ -1580,6 +1585,16 @@ export class View3D extends View {
       const col = imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
       mg.draw(imp, mvp, camPos, { color: col, opacity: 1, vertexColors: false });
     }
+    // library abutments, in the abutments' colour (keyed by their abutment: a new one is uploaded)
+    for (const imp of libAbs) {
+      const ab = app.abutmentMesh(imp)!;
+      const owner = imp.abutment!;
+      if (this.uploadedAb.get(owner) !== ab.pos || !mg.has(owner)) {
+        mg.upload(owner, ab.pos, vertexNormals(ab.pos, ab.idx), ab.idx, null);
+        this.uploadedAb.set(owner, ab.pos);
+      }
+      mg.draw(owner, mvp, camPos, { color: imp.id === app.selectedId ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR, opacity: 1, vertexColors: false });
+    }
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
@@ -1595,7 +1610,8 @@ export class View3D extends View {
     const teeth = wax.shown();
     if (!mg || !this.scanFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
-    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps]));
+    const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp)).map((imp) => imp.abutment!);
+    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs]));
     if (!scans.length && !teeth.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.scanFboSize) {

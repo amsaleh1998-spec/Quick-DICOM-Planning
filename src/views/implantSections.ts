@@ -2,7 +2,7 @@
 // and its silhouette in the panoramic. Generic implants keep their exact cone (View.ts / PlanViews.ts).
 
 import type { App } from '../app';
-import { IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, platformOf } from '../implant';
 import { LibMesh, libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Vec3, addScaled, cross, dot, normalize } from '../math';
 import { meshPlaneSegments } from './scanContours';
@@ -72,20 +72,25 @@ export function segmentLoops(seg: Float32Array): number[][] {
 
 const css = (c: [number, number, number], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
-/** Library implants cut by a planar slice: filled section with its outline. */
+/** Library implants and abutments cut by a planar slice: filled section with its outline. */
 export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center: Vec3, u: Vec3, v: Vec3, scale: number, w: number, h: number) {
-  for (const { imp, m } of meshedImplants(app)) {
-    const pos = meshWorld(imp, m, platformOf(imp), imp.axis);
-    const seg = meshPlaneSegments(pos, m.idx, box(pos), center, u, v, scale, w, h);
+  const items = meshedImplants(app).map(({ imp, m }) => ({ imp, pos: meshWorld(imp, m, platformOf(imp), imp.axis), idx: m.idx, abutment: false }));
+  for (const imp of app.implants) {
+    const ab = app.abutmentMesh(imp);
+    if (ab) items.push({ imp, pos: ab.pos, idx: ab.idx, abutment: true });
+  }
+  for (const { imp, pos, idx, abutment } of items) {
+    const seg = meshPlaneSegments(pos, idx, box(pos), center, u, v, scale, w, h);
     if (!seg.length) continue;
-    const col = imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+    const sel = imp.id === app.selectedId;
+    const col = abutment ? (sel ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR) : sel ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
     o.beginPath();
     for (const l of segmentLoops(seg)) {
       o.moveTo(l[0], l[1]);
       for (let i = 2; i < l.length; i += 2) o.lineTo(l[i], l[i + 1]);
       o.closePath();
     }
-    o.fillStyle = css(col, 0.32);
+    o.fillStyle = css(col, abutment ? 0.45 : 0.32);
     o.fill('evenodd');
     o.lineWidth = 1.5;
     o.lineJoin = 'round';
@@ -99,8 +104,12 @@ export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center:
  * extent to either side (`side`: the direction across the axis in the panoramic). World points.
  */
 export function silhouette(imp: Implant, m: LibMesh, side: Vec3): Vec3[] {
+  return silhouetteOf(meshWorld(imp, m, platformOf(imp), imp.axis), imp, side);
+}
+
+/** The same outline for any mesh at an implant (world vertices) – its library abutment. */
+export function silhouetteOf(pos: Float32Array, imp: Implant, side: Vec3): Vec3[] {
   const P = platformOf(imp);
-  const pos = meshWorld(imp, m, P, imp.axis);
   const up: Vec3 = [-imp.axis[0], -imp.axis[1], -imp.axis[2]];
   const s = normalize(side);
   let h0 = Infinity, h1 = -Infinity;

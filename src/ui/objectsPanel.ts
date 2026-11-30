@@ -221,7 +221,7 @@ function collect(): Group[] {
     if (withAb.length)
       items.push({
         key: 'abutments',
-        name: 'Abutments (MUA)',
+        name: withAb.some((i) => i.abutment!.lib) ? 'Abutments' : 'Abutments (MUA)',
         info: String(withAb.length),
         color: [140, 180, 230],
         visible: withAb.some((i) => !i.abutmentHidden),

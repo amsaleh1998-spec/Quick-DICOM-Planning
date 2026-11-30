@@ -387,7 +387,7 @@ function refresh() {
       const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
       const near = app.nerveDistances(imp).filter((x) => x.d < NERVE_SAFETY_MM);
       const warn = near.length ? `<span class="m-warn">⚠ ${near.map((x) => `${Math.max(0, x.d).toFixed(1)} mm to ${esc(x.nerve.name)}`).join(', ')}</span>` : '';
-      const ab = imp.abutment ? ` · MUA ${imp.abutment.angle}°` : '';
+      const ab = imp.abutment ? ` · ${imp.abutment.lib ? esc(imp.abutment.lib.name) : `MUA ${imp.abutment.angle}°`}` : '';
       const e = li(
         `<span class="m-swatch m-imp"></span><span class="m-name">${esc(imp.name)}</span><span class="m-sub">${dia} × ${imp.length.toFixed(1)} mm · ${app.implantTilt(imp).toFixed(0)}°${ab}</span>${warn}<span class="m-chev">›</span>`,
         () => focusImplant(imp.id),

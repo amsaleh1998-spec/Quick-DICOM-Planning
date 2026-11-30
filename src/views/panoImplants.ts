@@ -79,6 +79,13 @@ export function implantSolids(app: App, imp: Implant, parts: Cylinder[]): Solid[
       else if (libraryShape(imp.lib.id) !== 'pending') out.push({ ...frustum(part), color: partColor(app, part), kind: 'implant' });
       continue;
     }
+    if (part.libAbutment) {
+      // a library abutment: its mesh (nothing while it loads, its outline if it cannot be loaded)
+      const ab = app.abutmentMesh(imp);
+      if (ab) out.push({ pos: ab.pos, idx: ab.idx, color: partColor(app, part), kind: 'abutment' });
+      else if (libraryShape(imp.abutment!.lib!.id) !== 'pending') out.push({ ...frustum(part), color: partColor(app, part), kind: 'abutment' });
+      continue;
+    }
     out.push({ ...frustum(part), color: partColor(app, part), kind: part.kind === 'implant' ? 'implant' : 'abutment' });
   }
   return out;

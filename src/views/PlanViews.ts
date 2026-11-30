@@ -9,7 +9,7 @@ import { ImplantEditor, projectedRadialAxial } from './implantEdit';
 import { composeSegmentation, drawNervesProjected } from './overlays';
 import { drawPanoScans } from './scanContours';
 import { drawPanoWax, waxAt } from './waxContours';
-import { silhouette, sideOf } from './implantSections';
+import { silhouette, sideOf, silhouetteOf } from './implantSections';
 import { drawPanoCuts, drawPanoSolids } from './panoImplants';
 import { libraryShape, meshOf } from '../implantLibrary';
 import type { WaxViewAdapter } from './waxupEdit';
@@ -1214,10 +1214,23 @@ export class PanoView extends View {
       if (!isGuide && (!slab || solid)) continue;
       o.beginPath();
       const mesh = isImp && imp.lib && app.curve ? meshOf(imp.lib.id) : null;
-      // a library implant whose mesh is still on its way: no generic outline in its place
-      const pending = isImp && !mesh && !!imp.lib && libraryShape(imp.lib.id) === 'pending';
+      const abMesh = part.libAbutment && app.curve ? app.abutmentMesh(imp) : null;
+      // a library implant / abutment whose mesh is still on its way: no generic outline in its place
+      const pending =
+        (isImp && !mesh && !!imp.lib && libraryShape(imp.lib.id) === 'pending') ||
+        (!!part.libAbutment && !abMesh && libraryShape(imp.abutment!.lib!.id) === 'pending');
       if (pending) {
         /* drawn when the mesh arrives */
+      } else if (abMesh) {
+        // library abutment: its silhouette across the panoramic
+        const cp = app.curve!.at(this.project(imp.center).s);
+        const F = app.frame;
+        const into: Vec3 = [F[0][0] * cp.n[0] + F[1][0] * cp.n[1], F[0][1] * cp.n[0] + F[1][1] * cp.n[1], F[0][2] * cp.n[0] + F[1][2] * cp.n[1]];
+        silhouetteOf(abMesh.pos, imp, sideOf(imp.axis, into)).forEach((w, i) => {
+          const q = this.project(w);
+          if (i) o.lineTo(q.x, q.y);
+          else o.moveTo(q.x, q.y);
+        });
       } else if (mesh) {
         // library implant: its silhouette across the panoramic (threads and all)
         const cp = app.curve!.at(this.project(imp.center).s);
@@ -1276,7 +1289,8 @@ export class PanoView extends View {
         const tb = tops.get(B.id)!;
         const ang = app.implantAngle(A, B);
         const ab = A.abutment || B.abutment ? app.angleTable().find((r) => (r.a === A && r.b === B) || (r.a === B && r.b === A)) : null;
-        const text = `${ang.toFixed(1)}°` + (ab && ab.abutment !== null ? ` (MUA ${ab.abutment.toFixed(1)}°)` : '');
+        const abName = A.abutment?.lib || B.abutment?.lib ? 'abutments' : 'MUA';
+        const text = `${ang.toFixed(1)}°` + (ab && ab.abutment !== null ? ` (${abName} ${ab.abutment.toFixed(1)}°)` : '');
         drawLabel(o, text, (ta.x + tb.x) / 2, Math.min(ta.y, tb.y) - 26, '#ffe08a', 'center');
       }
     }

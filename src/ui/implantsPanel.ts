@@ -269,20 +269,41 @@ const abHeight = $<HTMLSelectElement>('ab-height');
 const abRot = $<HTMLInputElement>('ab-rot');
 abHeight.innerHTML = MUA_HEIGHTS.map((h) => `<option value="${h}">${h}</option>`).join('');
 abHeight.value = '2';
+// the choice: none, a generic MUA (by its angulation), or a library abutment of the implant's model
+// ("lib:" + its id) – the library ones under their system's name, rebuilt for the selected implant
+const genericOptions = abType.innerHTML;
+let abOptionsKey = '';
+function abutmentOptions(imp: Implant) {
+  const choices = app.abutmentChoices(imp);
+  // (a library abutment kept from a plan whose library is not here: still listed, by its name)
+  const kept = imp.abutment?.lib && !choices.some((c) => c.id === imp.abutment!.lib!.id) ? imp.abutment.lib : null;
+  const key = JSON.stringify([choices.map((c) => c.id), kept]);
+  if (key === abOptionsKey) return;
+  abOptionsKey = key;
+  const system = imp.lib ? findModel(imp.lib.id)?.system.name : '';
+  const opt = (id: string, name: string) => `<option value="lib:${escapeHtml(id)}">${escapeHtml(name)}</option>`;
+  abType.innerHTML =
+    genericOptions +
+    (choices.length ? `<optgroup label="${escapeHtml(`Library: ${system}`)}">${choices.map((c) => opt(c.id, c.abutment.name)).join('')}</optgroup>` : '') +
+    (kept ? `<optgroup label="Library (not imported)">${opt(kept.id, kept.name)}</optgroup>` : '');
+}
 abType.onchange = () => {
   const imp = app.selectedImplant();
   if (!imp) return;
-  if (abType.value === 'none') imp.abutment = null;
+  if (abType.value === 'none') app.setAbutment(imp, 'none');
   else {
-    if (!imp.abutment) imp.showProstheticAxis = true; // adding an MUA shows its axis (can be switched off)
-    const angle = Number(abType.value);
-    imp.abutment = { angle, gingivalHeight: imp.abutment?.gingivalHeight ?? Number(abHeight.value), rotation: imp.abutment?.rotation ?? 0 };
+    if (!imp.abutment) imp.showProstheticAxis = true; // adding an abutment shows its axis (can be switched off)
+    if (abType.value.startsWith('lib:')) app.setAbutment(imp, { id: abType.value.slice(4) });
+    else {
+      const angle = Number(abType.value);
+      imp.abutment = { angle, gingivalHeight: imp.abutment && !imp.abutment.lib ? imp.abutment.gingivalHeight : Number(abHeight.value), rotation: imp.abutment?.rotation ?? 0, lib: null };
+    }
   }
   app.changed();
 };
 abHeight.onchange = () => {
   const imp = app.selectedImplant();
-  if (imp?.abutment) {
+  if (imp?.abutment && !imp.abutment.lib) {
     imp.abutment.gingivalHeight = Number(abHeight.value);
     app.changed();
   }
@@ -358,13 +379,13 @@ export function refreshImplantsPanel() {
       };
       listItems.set(id, li);
     }
-    const ab = imp.abutment ? ` · MUA ${imp.abutment.angle}°/${imp.abutment.gingivalHeight}` : '';
+    const ab = imp.abutment ? (imp.abutment.lib ? ` · ${imp.abutment.lib.name}` : ` · MUA ${imp.abutment.angle}°/${imp.abutment.gingivalHeight}`) : '';
     const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
     const near = app.nerveDistances(imp).some((x) => x.d < NERVE_SAFETY_MM);
     const warn = near ? ' <span class="warn" title="Closer than 2 mm to the nerve">⚠</span>' : '';
     const eye = `<button class="vis-btn${imp.hidden ? ' off' : ''}" data-id="${imp.id}" data-kind="imp" title="${imp.hidden ? 'Show' : 'Hide'} this implant">${imp.hidden ? EYE_OFF : EYE}</button>`;
     const muaBtn = imp.abutment
-      ? `<button class="vis-btn mua${imp.abutmentHidden ? ' off' : ''}" data-id="${imp.id}" data-kind="ab" title="${imp.abutmentHidden ? 'Show' : 'Hide'} the abutment (MUA)">MUA</button>`
+      ? `<button class="vis-btn mua${imp.abutmentHidden ? ' off' : ''}" data-id="${imp.id}" data-kind="ab" title="${imp.abutmentHidden ? 'Show' : 'Hide'} the abutment">${imp.abutment.lib ? 'AB' : 'MUA'}</button>`
       : '';
     const size = imp.lib ? imp.lib.id.split(' / ').slice(1).join(' ') : `${dia} × ${imp.length.toFixed(1)}`;
     const html = `<span class="vis">${eye}${muaBtn}</span><span class="nm">${escapeHtml(imp.name)}${warn}</span><span class="dim">${escapeHtml(size)} · ${app.implantTilt(imp).toFixed(0)}°${ab}</span>`;
@@ -421,9 +442,18 @@ export function refreshImplantsPanel() {
     $('parallel-row').classList.toggle('hidden', !others.length);
     // abutment
     impAxis.checked = sel.showProstheticAxis;
-    abType.value = sel.abutment ? String(sel.abutment.angle) : 'none';
-    abHeight.disabled = !sel.abutment;
-    if (sel.abutment) abHeight.value = String(sel.abutment.gingivalHeight);
+    abutmentOptions(sel);
+    const libAb = sel.abutment?.lib ?? null;
+    abType.value = !sel.abutment ? 'none' : libAb ? `lib:${libAb.id}` : String(sel.abutment.angle);
+    abHeight.disabled = !sel.abutment || !!libAb;
+    $('ab-height-row').classList.toggle('hidden', !!libAb);
+    if (sel.abutment && !libAb) abHeight.value = String(sel.abutment.gingivalHeight);
+    const libInfo = $('ab-lib-info');
+    libInfo.classList.toggle('hidden', !libAb);
+    if (libAb)
+      libInfo.textContent = app.abutmentFrame(sel)
+        ? `${sel.abutment!.angle}° · GH ${sel.abutment!.gingivalHeight} mm · from the implant library`
+        : 'Its implant library is not imported here: drawn as a generic MUA of the same angulation and height.';
     $('ab-rot-row').classList.toggle('hidden', !sel.abutment);
     if (sel.abutment && document.activeElement !== abRot) abRot.value = String(sel.abutment.rotation);
     $('ab-rot-val').textContent = sel.abutment ? `${sel.abutment.rotation}°` : '';

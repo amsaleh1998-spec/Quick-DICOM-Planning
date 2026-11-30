@@ -4,7 +4,7 @@
 
 import type { jsPDF as JsPdf } from 'jspdf';
 import { formatDicomDate, formatPatientName } from '../dicomMeta';
-import { Implant, apexOf, apicalDiameterOf, isTapered, platformOf } from '../implant';
+import { Implant, abutmentLabel, apexOf, apicalDiameterOf, isTapered, platformOf } from '../implant';
 import { addScaled } from '../math';
 import { findModel } from '../implantLibrary';
 import type { View } from '../views/View';
@@ -64,9 +64,18 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
     title: 'Abutment',
     rows: ab
       ? [
-          ['Type', `Generic MUA, ${ab.angle ? `angled ${ab.angle}°` : 'straight 0°'}`],
-          ['Gingival height', mm(ab.gingivalHeight, 1)],
-          ...(ab.angle ? ([['Rotation (0° = buccal)', `${ab.rotation}°`]] as [string, string][]) : []),
+          ...(ab.lib
+            ? ([
+                ['Type', `${ab.lib.name} (from the implant library)`],
+                ['Angulation', `${ab.angle}°`],
+                ['Gingival height', mm(ab.gingivalHeight, 1)],
+                ['Rotation (0° = buccal)', `${ab.rotation}°`],
+              ] as [string, string][])
+            : ([
+                ['Type', `Generic MUA, ${ab.angle ? `angled ${ab.angle}°` : 'straight 0°'}`],
+                ['Gingival height', mm(ab.gingivalHeight, 1)],
+                ...(ab.angle ? ([['Rotation (0° = buccal)', `${ab.rotation}°`]] as [string, string][]) : []),
+              ] as [string, string][])),
         ]
       : [['Type', 'None']],
   });
@@ -83,7 +92,7 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
   for (const r of app.angleTable()) {
     if (r.a !== imp && r.b !== imp) continue;
     const other = r.a === imp ? r.b : r.a;
-    pos.push([`Angle to ${other.name}`, `${r.implant.toFixed(1)}°${r.abutment !== null ? ` (MUA ${r.abutment.toFixed(1)}°)` : ''}`]);
+    pos.push([`Angle to ${other.name}`, `${r.implant.toFixed(1)}°${r.abutment !== null ? ` (abutments ${r.abutment.toFixed(1)}°)` : ''}`]);
   }
   for (const { nerve, d } of app.nerveDistances(imp)) pos.push([`Distance to ${nerve.name}`, d <= 0 ? 'touches the nerve!' : `${mm(d, 1)}${d < 2 ? ' (< 2 mm)' : ''}`]);
   out.push({ title: 'Position', rows: pos });
@@ -406,7 +415,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
           mm(m ? m.size.L : imp.length),
           mm(m ? m.size.d : imp.diameter),
           mm(m ? imp.diameter : apicalDiameterOf(imp)),
-          ab ? `MUA ${ab.angle}°, GH ${ab.gingivalHeight} mm` : '–',
+          ab ? abutmentLabel(ab) : '–',
           `${app.implantTilt(imp).toFixed(1)}°`,
         ],
         false,
@@ -416,7 +425,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     pdf.setTextColor(...MUTED);
     pdf.text(
       'Ø 1: nominal diameter (library implants) or platform diameter. Ø 2: widest measured diameter in bone (library implants) or apex diameter. ' +
-        'Abutments are generic multi-unit abutments (MUA).',
+        'Abutments: generic multi-unit abutments (MUA), or those of an imported implant library, by name.',
       x0 + 2,
       y + 6,
     );

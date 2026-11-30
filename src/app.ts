@@ -1,6 +1,6 @@
 import { ArchCurve } from './curve';
-import { Cylinder, Implant, MUA_ANGLES, createImplant, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
-import { findModel, libraryShape, meshOf } from './implantLibrary';
+import { Cylinder, Implant, LibAbutmentPlacement, MUA_ANGLES, createImplant, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
+import { LibMesh, MeshFrame, abutmentsFor, findAbutment, findModel, libraryShape, meshInFrame, meshOf, meshRadius } from './implantLibrary';
 import {
   Frame,
   Vec2,
@@ -876,6 +876,7 @@ export class App {
   applyModel(imp: Implant, id: string | null) {
     if (!id) {
       imp.lib = null;
+      this.keepFittingAbutment(imp);
       return;
     }
     const f = findModel(id);
@@ -888,6 +889,19 @@ export class App {
     imp.center = addScaled(p, imp.axis, sz.len / 2);
     imp.lib = { id, top: sz.top };
     meshOf(id); // start loading its mesh
+    this.keepFittingAbutment(imp);
+  }
+
+  /**
+   * After a change of model: a library abutment that does not fit the new one becomes a generic MUA
+   * of its angulation and gingival height (only abutments of the model's own system and size fit).
+   */
+  private keepFittingAbutment(imp: Implant) {
+    const ab = imp.abutment;
+    if (!ab?.lib) return;
+    // (with its library not here, it cannot be checked: it stays as it is)
+    if (!findAbutment(ab.lib.id)) return;
+    if (!this.abutmentChoices(imp).some((c) => c.id === ab.lib!.id)) ab.lib = null;
   }
 
   /** Whether a library model's mesh is loaded (starts loading it if not). */
@@ -1102,10 +1116,75 @@ export class App {
     return [up, B, cross(up, B)];
   }
 
+  /**
+   * A library abutment's mesh frame in the world (null: none, a generic MUA, or its library is not
+   * here – then it is drawn as a generic MUA of its angulation and height). The mesh's z is the
+   * implant's coronal direction; it is turned around it so that the direction its head leans (its
+   * prosthetic axis, seen from above) points at `rotation` (0 = buccal), as the generic MUA's does.
+   */
+  abutmentFrame(imp: Implant): (MeshFrame & { id: string }) | null {
+    const ab = imp.abutment;
+    if (!ab?.lib) return null;
+    const f = findAbutment(ab.lib.id);
+    if (!f) return null;
+    const [up, B, M] = this.abutmentBasis(imp);
+    const r = (ab.rotation * Math.PI) / 180;
+    const T = add(scale(B, Math.cos(r)), scale(M, Math.sin(r)));
+    const Tp = cross(up, T);
+    const d = f.abutment.axis.d;
+    const hl = Math.hypot(d[0], d[1]);
+    const [hx, hy] = hl > 0.02 ? [d[0] / hl, d[1] / hl] : [1, 0];
+    return { id: ab.lib.id, o: platformOf(imp), e1: sub(scale(T, hx), scale(Tp, hy)), e2: add(scale(T, hy), scale(Tp, hx)), e3: up };
+  }
+
+  /** Where a library abutment sits, for its outline and prosthetic axis (null: not a library one here). */
+  libAbutmentPlacement(imp: Implant): LibAbutmentPlacement | null {
+    const fr = this.abutmentFrame(imp);
+    if (!fr) return null;
+    const a = findAbutment(fr.id)!.abutment;
+    const w = (v: readonly number[]): Vec3 => add(add(scale(fr.e1, v[0]), scale(fr.e2, v[1])), scale(fr.e3, v[2]));
+    const m = meshOf(fr.id);
+    return { o: fr.o, up: fr.e3, height: Math.max(0.5, a.top), radius: m ? meshRadius(m) : 2.4, axisStart: add(fr.o, w(a.axis.p)), axisDir: normalize(w(a.axis.d)) };
+  }
+
+  /** A library abutment's mesh in the world, when it is shown and loaded. */
+  abutmentMesh(imp: Implant): { pos: Float32Array; idx: Uint32Array; mesh: LibMesh } | null {
+    if (imp.hidden || imp.abutmentHidden) return null;
+    const fr = this.abutmentFrame(imp);
+    const m = fr ? meshOf(fr.id) : null;
+    return fr && m ? { pos: meshInFrame(imp.abutment!, m, fr), idx: m.idx, mesh: m } : null;
+  }
+
+  /** The library abutments that fit an implant (its model's; none for a generic implant). */
+  abutmentChoices(imp: Implant) {
+    return imp.lib ? abutmentsFor(imp.lib.id) : [];
+  }
+
+  /**
+   * Choose an implant's abutment: none, the generic MUA, or a library abutment of its model (its
+   * angulation and gingival height are kept with it). The rotation stays.
+   */
+  setAbutment(imp: Implant, choice: 'none' | 'generic' | { id: string }) {
+    const rotation = imp.abutment?.rotation ?? 0;
+    if (choice === 'none') imp.abutment = null;
+    else if (choice === 'generic') imp.abutment = { angle: imp.abutment?.lib ? 0 : (imp.abutment?.angle ?? 0), gingivalHeight: imp.abutment?.lib ? 2 : (imp.abutment?.gingivalHeight ?? 2), rotation, lib: null };
+    else {
+      const f = findAbutment(choice.id);
+      if (!f) return;
+      const a = f.abutment;
+      const tilt = Math.round((Math.acos(Math.max(-1, Math.min(1, a.axis.d[2]))) * 1800) / Math.PI) / 10;
+      imp.abutment = { angle: a.angle ?? tilt, gingivalHeight: a.gingiva ?? Math.max(0.5, Math.min(6, a.top - 2.5)), rotation, lib: { id: choice.id, name: a.name } };
+      meshOf(choice.id); // start loading its mesh
+    }
+    this.changed();
+  }
+
   /** Coronal direction of the abutment head. */
   abutmentDir(imp: Implant): Vec3 | null {
     const ab = imp.abutment;
     if (!ab) return null;
+    const lib = this.libAbutmentPlacement(imp);
+    if (lib) return lib.axisDir;
     const [up, B, M] = this.abutmentBasis(imp);
     const r = (ab.rotation * Math.PI) / 180;
     const t = (ab.angle * Math.PI) / 180;
@@ -1122,7 +1201,8 @@ export class App {
     const target = dot(F2, up) >= 0 ? F2 : neg(F2);
     const tilt = deg(Math.acos(clamp(dot(target, up), -1, 1)));
     const tp = sub(target, scale(up, dot(target, up)));
-    imp.abutment.angle = MUA_ANGLES.reduce((best, a) => (Math.abs(a - tilt) < Math.abs(best - tilt) ? a : best), 0);
+    // (a library abutment's angulation is its own: only its rotation is chosen)
+    if (!this.abutmentFrame(imp)) imp.abutment.angle = MUA_ANGLES.reduce((best, a) => (Math.abs(a - tilt) < Math.abs(best - tilt) ? a : best), 0);
     if (Math.hypot(tp[0], tp[1], tp[2]) > 1e-4) {
       imp.abutment.rotation = Math.round(((deg(Math.atan2(dot(tp, M), dot(tp, B))) % 360) + 360) % 360);
     }
@@ -1131,7 +1211,7 @@ export class App {
 
   /** Cylinders of all implants and abutments. */
   allParts(): Cylinder[] {
-    return this.implants.flatMap((imp) => implantParts(imp, this.abutmentDir(imp)));
+    return this.implants.flatMap((imp) => implantParts(imp, this.abutmentDir(imp), this.libAbutmentPlacement(imp)));
   }
 
   /** Direction the prosthesis "sees": abutment head axis or implant coronal axis. */
@@ -1175,8 +1255,8 @@ export class App {
 
   private makeImplantsKey(): string {
     const hasAb = this.implants.some((i) => i.abutment);
-    // a library mesh arriving changes how the implant is drawn
-    const shapes = this.implants.map((i) => (i.lib ? libraryShape(i.lib.id) : 0));
+    // a library mesh arriving changes how the implant (and its abutment) is drawn
+    const shapes = this.implants.map((i) => [i.lib ? libraryShape(i.lib.id) : 0, i.abutment?.lib ? libraryShape(i.abutment.lib.id) : 0]);
     return JSON.stringify([this.implants, this.selectedId, hasAb ? [this.curve?.ctrl, this.frame] : 0, shapes]);
   }
 

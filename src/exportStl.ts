@@ -4,7 +4,7 @@
 import type { App } from './app';
 import { formatPatientName } from './dicomMeta';
 import { Implant, implantParts, platformOf } from './implant';
-import { meshOf, meshWorld } from './implantLibrary';
+import { meshInFrame, meshOf, meshWorld } from './implantLibrary';
 import { addScaled, fromFrame, Vec3 } from './math';
 import { nervePath } from './nerve';
 import type { CropSpec } from './render';
@@ -123,6 +123,15 @@ function implantSolid(app: App, imp: Implant, kind: 'implant' | 'abutment'): Tri
     for (let i = 0; i < m.idx.length; i++) out.set(pos.subarray(m.idx[i] * 3, m.idx[i] * 3 + 3), i * 3);
     return out;
   }
+  // a library abutment: its own mesh
+  const fr = kind === 'abutment' ? app.abutmentFrame(imp) : null;
+  const am = fr ? meshOf(fr.id) : null;
+  if (fr && am) {
+    const pos = meshInFrame(imp.abutment!, am, fr);
+    const out = new Float32Array(am.idx.length * 3);
+    for (let i = 0; i < am.idx.length; i++) out.set(pos.subarray(am.idx[i] * 3, am.idx[i] * 3 + 3), i * 3);
+    return out;
+  }
   const shown = { ...imp, hidden: false, abutmentHidden: false };
   const parts = implantParts(shown, app.abutmentDir(shown)).filter((p) => p.kind === kind);
   return concatTris(
@@ -194,8 +203,10 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
       if (imp.abutment)
         items.push({
           key: `ab${imp.id}`,
-          label: `MUA on ${nm} (GH ${imp.abutment.gingivalHeight} mm${imp.abutment.angle ? `, ${imp.abutment.angle}°` : ''})`,
-          name: `${nm}_MUA`,
+          label: imp.abutment.lib
+            ? `${imp.abutment.lib.name} on ${nm}`
+            : `MUA on ${nm} (GH ${imp.abutment.gingivalHeight} mm${imp.abutment.angle ? `, ${imp.abutment.angle}°` : ''})`,
+          name: imp.abutment.lib ? `${nm}_abutment` : `${nm}_MUA`,
           checked: !imp.hidden && !imp.abutmentHidden,
           build: async () => implantSolid(app, imp, 'abutment'),
         });
