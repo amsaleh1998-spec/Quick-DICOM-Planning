@@ -300,12 +300,15 @@ abType.onchange = () => {
     }
   }
   app.changed();
+  // a choice is one step of its own (not merged with a change right after it)
+  app.commitHistory();
 };
 abHeight.onchange = () => {
   const imp = app.selectedImplant();
   if (imp?.abutment && !imp.abutment.lib) {
     imp.abutment.gingivalHeight = Number(abHeight.value);
     app.changed();
+    app.commitHistory();
   }
 };
 abRot.oninput = () => {

@@ -116,3 +116,34 @@ test('a generic implant offers only the generic MUAs', async ({ page }) => {
   await page.selectOption('#imp-brand', '');
   await expect.poll(() => options(page)).toEqual(['None', 'Straight MUA 0°', 'Angled MUA 17°', 'Angled MUA 30°']);
 });
+
+test('the prosthetic axis of a library abutment starts at its screw channel, and dragging its top tilts the implant', async ({ page }) => {
+  test.setTimeout(180_000);
+  await libraryImplant(page, '4.5 × 10 mm');
+  await page.selectOption('#ab-type', { label: 'Angled 17° GH3' });
+  await page.evaluate(() => window.app.selectImplant(null, false));
+  await page.waitForTimeout(300);
+  const before = await page.evaluate(() => {
+    const a = window.app;
+    const imp = a.implants[0];
+    const p = a.libAbutmentPlacement(imp)!;
+    const ed = (a.pano as unknown as { editor: { prostheticTop(i: unknown): number[] } }).editor;
+    const top = ed.prostheticTop(imp);
+    // the handle: 15 mm along the library axis from where its screw channel opens
+    const expected = p.axisStart.map((v: number, k: number) => v + p.axisDir[k] * 15);
+    const s = a.pano.screenPoint(top as [number, number, number])!;
+    const r = a.pano.el.getBoundingClientRect();
+    return { off: Math.hypot(...top.map((v: number, k: number) => v - expected[k])), axis: [...imp.axis], x: r.x + s[0], y: r.y + s[1] };
+  });
+  expect(before.off).toBeLessThan(1e-6);
+  await page.mouse.move(before.x, before.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(before.x + i * 6, before.y + i, { steps: 1 });
+  await page.mouse.up();
+  const axis = await page.evaluate(() => [...window.app.implants[0].axis]);
+  const angle = (Math.acos(Math.min(1, before.axis.reduce((s: number, v: number, k: number) => s + v * axis[k], 0))) * 180) / Math.PI;
+  expect(angle).toBeGreaterThan(3);
+  // still its own abutment, 17° to the implant
+  expect((await page.evaluate(() => window.app.implants[0].abutment))!.lib.name).toBe('Angled 17° GH3');
+  expect(await tilt(page)).toBeCloseTo(17, 0);
+});
