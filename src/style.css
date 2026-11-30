@@ -691,6 +691,22 @@ details.sub > summary:hover {
     display: inline;
   }
 }
+/* (also where the long form is measured not to fit: src/ui/viewSettings.ts) */
+.view-tools.pano .lbl-tiny {
+  display: none;
+}
+.view-tools.pano button.short .lbl-long {
+  display: none;
+}
+.view-tools.pano button.short .lbl-short {
+  display: inline;
+}
+.view-tools.pano button.tiny .lbl-short {
+  display: none;
+}
+.view-tools.pano button.tiny .lbl-tiny {
+  display: inline;
+}
 .view-tools.in-view > .seg {
   flex: none;
 }
