@@ -91,9 +91,10 @@ const r3 = (v: number) => Math.round(v * 1000) / 1000;
 
 /**
  * What the app needs of an implant mesh, measured exactly as scripts/make-implant-library.py does
- * (`L`: the nominal length, which tells a file whose origin is inside the implant).
+ * (`L`: the nominal length, which tells a file whose origin is inside the implant; `platformAt`: the
+ * platform level when it is known – the library creator's corrections put it at 0).
  */
-export function measureImplant(pos: ArrayLike<number>, L: number): ImplantMeasure {
+export function measureImplant(pos: ArrayLike<number>, L: number, platformAt: number | null = null): ImplantMeasure {
   const n = pos.length / 3;
   let zmin = Infinity, zmax = -Infinity;
   for (let i = 0; i < n; i++) {
@@ -105,6 +106,8 @@ export function measureImplant(pos: ArrayLike<number>, L: number): ImplantMeasur
   // some libraries put the origin inside the implant: the whole mesh is the nominal length, so the
   // platform is its top
   if (Math.abs(zmax - zmin - L) < 0.3 && Math.abs(-zmin - L) > 0.5) zp = zmax;
+  // (the library creator: where its corrections put the platform)
+  if (platformAt !== null) zp = platformAt;
   const length = zp - zmin;
   let rBone = 0, rAll = 0, rApex = 0;
   const nearApex = zmin + Math.min(1.5, length * 0.2);

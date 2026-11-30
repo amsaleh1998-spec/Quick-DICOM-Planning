@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeTestSeries } from '../../scripts/make-test-dicom.mjs';
-import { makeTestImplantLibrary } from '../../scripts/make-test-implant-library.mjs';
+import { abutmentMesh, implantMesh, makeTestImplantLibrary } from '../../scripts/make-test-implant-library.mjs';
 import { stlBytes, tubeMesh } from '../../src/stl';
 import type { Vec3 } from '../../src/math';
 
@@ -28,6 +28,31 @@ export function implantLibraryFile(library = 1): string {
   const p = join(dir, `testco-implant-library-v${library}.qdplib`);
   writeFileSync(p, makeTestImplantLibrary({ library }));
   return p;
+}
+
+/** A mesh (vertex lists) as STL bytes, optionally moved: x' = R x + t. */
+function meshStl(m: { pos: number[][]; idx: number[][] }, name: string, R: number[][] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: number[] = [0, 0, 0]) {
+  const p = m.pos.map((v) => [0, 1, 2].map((k) => R[k][0] * v[0] + R[k][1] * v[1] + R[k][2] * v[2] + t[k]));
+  return stlBytes(Float32Array.from(m.idx.flatMap((f) => f.flatMap((i) => p[i]))), name);
+}
+
+/**
+ * Made-up implant and abutment STL files laid out as the library creator (and the build script)
+ * read them: Testco/Implants/Creator CX/<d x L mm>.stl, Testco/Abutments/Creator CX/<name>.stl.
+ * "4 x 12 mm.stl" is not in the library frame: on its side, its platform 20 mm away from the origin.
+ */
+export function implantStlFolder(): string {
+  const root = join(dir, 'stl-folder');
+  const imp = join(root, 'Testco', 'Implants', 'Creator CX');
+  const ab = join(root, 'Testco', 'Abutments', 'Creator CX');
+  mkdirSync(imp, { recursive: true });
+  mkdirSync(ab, { recursive: true });
+  for (const [d, L] of [[4, 10], [4.5, 10], [5, 12]]) writeFileSync(join(imp, `${d} x ${L} mm.stl`), meshStl(implantMesh(d, L), `${d}x${L}`));
+  // on its side (the axis along +y), moved
+  writeFileSync(join(imp, '4 x 12 mm.stl'), meshStl(implantMesh(4, 12), '4x12', [[1, 0, 0], [0, 0, 1], [0, -1, 0]], [5, 20, -3]));
+  // (an ASCII name: the test browser's folder upload does not read non-ASCII file names; “17 deg” reads as 17°)
+  writeFileSync(join(ab, 'Angled 17 deg GH3.stl'), meshStl(abutmentMesh(3, 17), 'abutment'));
+  return root;
 }
 
 /** Import the test implant library (kept in the browser for the rest of the test). */

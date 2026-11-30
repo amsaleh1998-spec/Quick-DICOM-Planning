@@ -1,10 +1,10 @@
 // Parts of the app load when first used (the waxup's editing and panel, scan alignment, the mesh
-// editor, the dual scan, the trackpad guide, the PDF report): not with the page; on first use they
+// editor, the dual scan, the library creator, the trackpad guide, the PDF report): not with the page; on first use they
 // come in and work; when one cannot be fetched (offline) the status bar says so, and a later try
 // loads it.
 import { expect, openDemo, test } from './fixtures';
 
-const ON_DEMAND = /\/assets\/(waxupEdit|waxupPanel|alignUi|meshEditor|meshViewer|dualScanUi|tutorial|report|jspdf)[-.]/;
+const ON_DEMAND = /\/assets\/(waxupEdit|waxupPanel|alignUi|meshEditor|meshViewer|dualScanUi|tutorial|report|jspdf|creator|meshWorker)[-.]/;
 
 test('on-demand parts are not loaded with the page, and load when first used', async ({ page }) => {
   const fetched: string[] = [];

@@ -9,3 +9,6 @@ export function abutmentMesh(
   gh: number,
   angle: number,
 ): { pos: number[][]; idx: number[][]; axis: { p: number[]; d: number[] }; top: number };
+
+/** A made-up threaded implant mesh (platform at z = 0, apex at z = -L), with an optional collar above. */
+export function implantMesh(d: number, L: number, collar?: { h: number; flare: number }): { pos: number[][]; idx: number[][] };

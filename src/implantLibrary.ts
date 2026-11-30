@@ -184,6 +184,23 @@ export async function installLibrary(lib: LibraryFile, onProgress: (f: number) =
   return meta;
 }
 
+/** The library imported into this browser, as its file's contents (to edit it in the library creator). */
+export async function installedLibraryFile(): Promise<LibraryFile | null> {
+  if (!local || !hasCaches()) return null;
+  const cache = await caches.open(local.store);
+  const ir = await cache.match(abs(INDEX_KEY));
+  if (!ir) return null;
+  const ix = (await ir.json()) as ImplantIndex;
+  const files = new Map<string, Uint8Array>();
+  for (const b of ix.brands)
+    for (const s of b.systems) {
+      const r = await cache.match(abs(BASE + s.file));
+      if (!r) throw new Error(`The imported library is incomplete: ${b.name} / ${s.name} is missing – import its file again.`);
+      files.set(s.file, new Uint8Array(await r.arrayBuffer()));
+    }
+  return { index: ix, summary: summarize(ix), files, name: local.meta.file ?? 'implant library' };
+}
+
 /** Remove the imported library from this browser: generic implants only, until one is imported again. */
 export async function removeInstalledLibrary() {
   local = null; // first: nothing reads from it any more

@@ -16,7 +16,7 @@ const QUANT = 500;
 const SEG = 24;
 
 /** A threaded tapered body (platform at z = 0, apex at z = -L) and an optional collar above it. */
-function implantMesh(d, L, collar) {
+export function implantMesh(d, L, collar) {
   const rings = [];
   if (collar) {
     rings.push([collar.h, d / 2 + collar.flare - 0.3]);

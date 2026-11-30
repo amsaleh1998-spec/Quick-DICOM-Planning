@@ -3,9 +3,12 @@
 // version imported later replaces it.
 
 import { $, app } from './shell';
-import { implantIndex, installLibrary, installedLibrary, loadImplantIndex, readLibraryFile, removeInstalledLibrary } from '../implantLibrary';
+import { LibraryFile, implantIndex, installLibrary, installedLibrary, loadImplantIndex, readLibraryFile, removeInstalledLibrary } from '../implantLibrary';
 import { refreshImplantsPanel } from './implantsPanel';
 import { ask } from './dialog';
+import { retryable, withFeature } from './lazy';
+
+const creator = retryable(() => import('../creator/creator'));
 
 const box = $<HTMLDetailsElement>('lib-box');
 const status = $('lib-status');
@@ -48,8 +51,22 @@ function render() {
 /** Import a library file (also from a drop or the Implant selector). */
 export async function importLibraryFile(file: File): Promise<boolean> {
   error = '';
+  let lib: LibraryFile;
   try {
-    const lib = await readLibraryFile(file);
+    lib = await readLibraryFile(file);
+  } catch (e) {
+    error = (e as Error).message;
+    box.open = true;
+    render();
+    return false;
+  }
+  return useLibrary(lib);
+}
+
+/** Use a library (read from a file, or made in the library creator) in this browser. */
+export async function useLibrary(lib: LibraryFile): Promise<boolean> {
+  error = '';
+  try {
     const cur = installedLibrary();
     if (
       cur &&
@@ -99,6 +116,8 @@ export function chooseLibraryFile() {
 }
 
 btnImport.onclick = chooseLibraryFile;
+// the library creator: loaded when first opened
+$('btn-lib-create').onclick = () => withFeature('the library creator', creator, (m) => void m.openCreator({ useLibrary }));
 input.onchange = () => {
   const f = input.files?.[0];
   if (f) void importLibraryFile(f);
