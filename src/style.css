@@ -4469,3 +4469,118 @@ details.sub[open] > summary::before {
 .lc-trio .lc-num i {
   display: none;
 }
+
+/* ---- surgical guide (Guide panel; src/guide/designer.ts) ---- */
+#guide-body > details.sub,
+#guide-design > details.sub {
+  margin-bottom: 8px;
+}
+.guide-path {
+  margin: 6px 0;
+}
+.guide-members {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 8px;
+}
+.guide-members .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.guide-members .swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.guide-tools {
+  margin: 4px 0;
+}
+.guide-list {
+  list-style: none;
+  margin: 2px 0 6px;
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+.guide-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+.guide-list li button {
+  padding: 0 6px;
+  min-height: 20px;
+}
+#guide-design .tube-grid {
+  margin: 6px 0;
+}
+#guide-status.error-text {
+  color: var(--danger, #ff8a8a);
+}
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  min-height: 0;
+  color: var(--accent, #7cc4ff);
+  text-decoration: underline;
+  font-size: inherit;
+  cursor: pointer;
+}
+.guide-types {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.guide-type-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+}
+.guide-type-btn span {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.guide-type-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 8px;
+}
+.seg-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.seg-toggle button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  padding: 3px 12px;
+  min-height: 24px;
+}
+.seg-toggle button + button {
+  border-left: 1px solid var(--border);
+}
+.seg-toggle button.active {
+  background: var(--accent);
+  color: var(--bg, #111);
+}
+.guide-finish-tools {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 4px 0;
+}
+.guide-finish-tools button {
+  padding: 4px 2px;
+}

@@ -3,6 +3,7 @@
 // can be hidden to a thin strip and made wider or narrower; both are remembered.
 
 import { $, EYE, EYE_OFF, app, escapeHtml, rgbCss } from './shell';
+import { GUIDE_COLOR, PASSIVE_COLOR, UNDERCUT_COLOR } from '../guide/guidePlan';
 
 const KEY = 'qdp.objects';
 const MIN_W = 180;
@@ -258,14 +259,23 @@ function collect(): Group[] {
         },
       })),
     });
-  // the surgical guide: its tubes and sleeves (later: the passive model, the guide itself)
+  // the surgical guide: the guide itself, its passive model, its tubes and sleeves
   const withTube = app.implants.filter((i) => i.tube);
-  if (withTube.length) {
+  const gv = app.guideView;
+  if (withTube.length || gv.passive || gv.guide) {
     const select = (imp: (typeof withTube)[number]) => () => {
       app.selectImplant(imp.id, true);
       app.openImplantsPanel();
     };
-    const items: Item[] = withTube.map((imp) => ({
+    const openGuide = () => app.openGuidePanel();
+    const items: Item[] = [];
+    if (gv.guide)
+      items.push({ key: 'guidemesh', name: 'Guide', info: app.guidePlan?.type === 'shell' ? 'shell' : 'frame', color: GUIDE_COLOR, visible: gv.showGuide, set: (v) => (gv.showGuide = v), select: openGuide });
+    if (gv.passive)
+      items.push({ key: 'passive', name: 'Passive model', info: `+${app.guidePlan?.offset ?? 0} mm`, color: PASSIVE_COLOR, visible: gv.showPassive, set: (v) => (gv.showPassive = v), select: openGuide });
+    if (gv.undercuts)
+      items.push({ key: 'undercuts', name: 'Undercuts', color: UNDERCUT_COLOR, visible: gv.showUndercuts, set: (v) => (gv.showUndercuts = v), select: openGuide });
+    items.push(...withTube.map((imp): Item => ({
       key: `tube${imp.id}`,
       name: `Guide tube ${imp.name}`,
       info: imp.tube!.sleeve ? `for ${imp.tube!.sleeve.name}` : `Ø${imp.tube!.inner}/${imp.tube!.outer}`,
@@ -273,7 +283,7 @@ function collect(): Group[] {
       visible: !imp.tubeHidden,
       set: (v) => (imp.tubeHidden = !v),
       select: select(imp),
-    }));
+    })));
     for (const imp of withTube.filter((i) => i.tube!.sleeve))
       items.push({
         key: `sleeve${imp.id}`,

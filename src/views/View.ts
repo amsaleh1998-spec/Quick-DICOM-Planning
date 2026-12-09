@@ -5,7 +5,7 @@ import type { NewCut } from '../segment';
 import { CUT_CSS, composeNerveSection, composeSegmentation } from './overlays';
 import { drawPlaneScans } from './scanContours';
 import { drawPlaneWax, waxAt } from './waxContours';
-import { drawPlaneImplants, isLibraryDrawn } from './implantSections';
+import { drawPlaneGuide, drawPlaneImplants, isLibraryDrawn } from './implantSections';
 import { libraryShape } from '../implantLibrary';
 import type { WaxViewAdapter, WaxupEditor } from './waxupEdit';
 import { waxEditorClass } from './waxEditorClass';
@@ -338,6 +338,8 @@ export abstract class View {
   }
   protected onLeftDrag(_p: Pt, _last: Pt, _e: PointerEvent): void {}
   protected onLeftUp(_p: Pt, _e: PointerEvent, _moved: boolean): void {}
+  /** A right click (no drag) not on a ruler. */
+  protected onRightClick(_p: Pt): void {}
   protected onScroll(_dir: number, _p: Pt, _e: WheelEvent): void {}
 
   /**
@@ -1047,10 +1049,13 @@ export abstract class View {
         const moved = Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 3;
         this.onLeftUp(p, e, moved);
       }
-      // right click on a ruler (no drag): delete it
-      if (this.drag === 'right' && this.rightOnRuler !== null && e.type === 'pointerup') {
+      // right click on a ruler (no drag): delete it; elsewhere the view's own right click
+      if (this.drag === 'right' && e.type === 'pointerup') {
         const p = this.pos(e);
-        if (Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) <= 3) this.app.deleteMeasurement(this.rightOnRuler);
+        if (Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) <= 3) {
+          if (this.rightOnRuler !== null) this.app.deleteMeasurement(this.rightOnRuler);
+          else this.onRightClick(p);
+        }
       }
       this.rightOnRuler = null;
       if (this.drag === 'pan' && this.middleDown && e.type === 'pointerup') {
@@ -1481,6 +1486,7 @@ export abstract class PlaneView extends View {
     if (this.app.scans.length) drawPlaneScans(this, this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
     drawPlaneWax(this, this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
     drawPlaneImplants(this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
+    drawPlaneGuide(this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
   }
 
   protected geometryKey(): string | null {

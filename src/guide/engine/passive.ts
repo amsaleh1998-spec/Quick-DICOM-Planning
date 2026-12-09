@@ -41,7 +41,7 @@ export interface PassiveModel {
  * Undercut area (mm²): triangles that face away from the guide (their normal against W, more than
  * 3°) and lie under the blockout – the surface a guide moving along the path cannot reach.
  */
-export function undercutArea(pos: ArrayLike<number>, idx: ArrayLike<number>, depth: Float32Array, W: Vec3, mark?: Uint8Array): number {
+export function undercutArea(pos: ArrayLike<number>, idx: ArrayLike<number>, depth: Float32Array, W: Vec3, mark?: Uint8Array, sign = facingSign(pos, idx, depth, W)): number {
   let a = 0;
   for (let k = 0; k < idx.length; k += 3) {
     const i = idx[k], j = idx[k + 1], l = idx[k + 2];
@@ -50,11 +50,27 @@ export function undercutArea(pos: ArrayLike<number>, idx: ArrayLike<number>, dep
     const vx = pos[l * 3] - pos[i * 3], vy = pos[l * 3 + 1] - pos[i * 3 + 1], vz = pos[l * 3 + 2] - pos[i * 3 + 2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const n = Math.hypot(nx, ny, nz);
-    if (!n || (nx * W[0] + ny * W[1] + nz * W[2]) / n > -0.05) continue;
+    if (!n || (sign * (nx * W[0] + ny * W[1] + nz * W[2])) / n > -0.05) continue;
     a += n / 2;
     if (mark) mark[k / 3] = 1;
   }
   return a;
+}
+
+/**
+ * +1 when the mesh's triangles face out the usual way, −1 when its winding is turned over (some
+ * exports): the surface a guide meets first along the path faces the guide when they face out.
+ */
+export function facingSign(pos: ArrayLike<number>, idx: ArrayLike<number>, depth: Float32Array, W: Vec3): 1 | -1 {
+  let s = 0;
+  for (let k = 0; k < idx.length; k += 3) {
+    const i = idx[k], j = idx[k + 1], l = idx[k + 2];
+    if (depth[i] > 0.02 || depth[j] > 0.02 || depth[l] > 0.02) continue;
+    const ux = pos[j * 3] - pos[i * 3], uy = pos[j * 3 + 1] - pos[i * 3 + 1], uz = pos[j * 3 + 2] - pos[i * 3 + 2];
+    const vx = pos[l * 3] - pos[i * 3], vy = pos[l * 3 + 1] - pos[i * 3 + 1], vz = pos[l * 3 + 2] - pos[i * 3 + 2];
+    s += (uy * vz - uz * vy) * W[0] + (uz * vx - ux * vz) * W[1] + (ux * vy - uy * vx) * W[2];
+  }
+  return s >= 0 ? 1 : -1;
 }
 
 /** The (u, v) box of the region (or of the whole base), padded. */
@@ -103,8 +119,9 @@ export function passiveModel(inp: PassiveInput, progress: (f: number, stage: str
   const undercut = undercutDepth(H, inp.pos, fr);
   const undercutTris = new Uint8Array(inp.idx.length / 3);
   // (marks by the triangles of the whole base: the cropped list is a subset of them)
-  const area = undercutArea(inp.pos, inp.region ? idx : inp.idx, undercut, fr.W);
-  undercutArea(inp.pos, inp.idx, undercut, fr.W, undercutTris);
+  const sign = facingSign(inp.pos, idx, undercut, fr.W);
+  const area = undercutArea(inp.pos, inp.region ? idx : inp.idx, undercut, fr.W, undefined, sign);
+  undercutArea(inp.pos, inp.idx, undercut, fr.W, undercutTris, sign);
   progress(0.9, 'Mesh');
   const mesh = terrainMesh(Hp, fr);
   progress(1, 'Done');

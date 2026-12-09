@@ -1,5 +1,6 @@
 // The two layouts (① Reorient, ② Plan), the mode tabs and the panel rail.
 
+import { loadGuideDesigner } from './guideLoad';
 import type { Mode } from '../app';
 import { flipFrom } from './motion';
 import { Rail } from './rail';
@@ -77,6 +78,10 @@ app.onCurveDrawn = () => rail.select('implants');
 // views), leaving it restores the layout. Not when the panel opens because a tooth was grabbed in
 // the 3D view: the view must not change size under the mouse.
 let grabbing = false;
+let guideWasOn = false;
+let guideEnlarged = false;
+/** the Guide panel is open (its tools work in 3D) */
+export const guidePanelOpen = () => guideWasOn;
 let enlarged = false;
 app.wax.openPanel = (grabbed = false) => {
   grabbing = grabbed;
@@ -88,6 +93,9 @@ const v3dMax = () => app.view3d.el.classList.contains('max');
 app.openImplantsPanel = () => {
   if (app.mode === 'plan' && (rail.current !== 'implants' || !rail.open)) rail.select('implants');
 };
+app.openGuidePanel = () => {
+  if (app.mode === 'plan' && (rail.current !== 'guide' || !rail.open)) rail.select('guide');
+};
 rail.onChange = () => {
   // a panel's tools stop when another panel is shown: left on, they would keep taking the clicks
   // in the views (picking segments, adding nerve points, placing an implant) and keep a click
@@ -95,6 +103,25 @@ rail.onChange = () => {
   if (app.segTool === 'nerve' && rail.current !== 'nerves') app.setSegTool(null);
   if ((app.segTool === 'grow' || app.segTool === 'cut') && rail.current !== 'segments') app.setSegTool(null);
   if (app.placing && rail.current !== 'implants') app.placing = null;
+  // the guide designer works mainly in 3D too: its panel loads it, and enlarges the 3D view
+  const guideOn = app.mode === 'plan' && rail.current === 'guide' && rail.open;
+  if (guideOn !== guideWasOn) {
+    guideWasOn = guideOn;
+    if (guideOn) {
+      loadGuideDesigner().catch(() => {});
+      if (app.segTool) app.setSegTool(null);
+      if (app.ruler) app.setRuler(false);
+      app.placing = null;
+      if (app.vol && !v3dMax()) {
+        app.toggleMaximize(app.view3d, false);
+        guideEnlarged = true;
+      }
+    } else if (guideEnlarged && v3dMax()) {
+      app.toggleMaximize(app.view3d, false);
+      guideEnlarged = false;
+    }
+    app.changed();
+  }
   const on = app.mode === 'plan' && rail.current === 'waxup' && rail.open;
   if (app.wax.editing === on) return;
   app.wax.editing = on;

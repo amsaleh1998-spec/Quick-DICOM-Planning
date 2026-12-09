@@ -107,6 +107,30 @@ export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center:
   }
 }
 
+/** The surgical guide designer's meshes cut by a planar slice: the passive model as a line, the guide filled. */
+export function drawPlaneGuide(app: App, o: CanvasRenderingContext2D, center: Vec3, u: Vec3, v: Vec3, scale: number, w: number, h: number) {
+  const gv = app.guideView;
+  const draw = (m: { pos: Float32Array; idx: Uint32Array }, col: [number, number, number], fill: number, width: number) => {
+    const seg = meshPlaneSegments(m.pos, m.idx, box(m.pos), center, u, v, scale, w, h);
+    if (!seg.length) return;
+    o.beginPath();
+    if (fill > 0) {
+      for (const l of segmentLoops(seg)) {
+        o.moveTo(l[0], l[1]);
+        for (let i = 2; i < l.length; i += 2) o.lineTo(l[i], l[i + 1]);
+        o.closePath();
+      }
+      o.fillStyle = css(col, fill);
+      o.fill('evenodd');
+    } else for (let i = 0; i < seg.length; i += 4) (o.moveTo(seg[i], seg[i + 1]), o.lineTo(seg[i + 2], seg[i + 3]));
+    o.lineWidth = width;
+    o.strokeStyle = css(col, 0.95);
+    o.stroke();
+  };
+  if (gv.showPassive && gv.passive) draw(gv.passive, [120, 196, 255], 0, 1.2);
+  if (gv.showGuide && gv.guide) draw(gv.guide, [246, 230, 180], 0.35, 1.5);
+}
+
 /**
  * Outline of a library implant seen across the panoramic: for every 0.15 mm along its axis, its
  * extent to either side (`side`: the direction across the axis in the panoramic). World points.

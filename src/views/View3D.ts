@@ -5,6 +5,7 @@ import { WaxTooth, toothKey, toothWorld } from '../waxup/waxup';
 import { falloff } from '../waxup/sculpt';
 import type { App } from '../app';
 import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
+import { GUIDE_COLOR, PASSIVE_COLOR, UNDERCUT_COLOR } from '../guide/guidePlan';
 import { partColor } from './panoImplants';
 import { NERVE_COLOR, nervePath } from '../nerve';
 import { Frame, Vec3, add, cross, dot, fromFrame, neg, normalize, reorthonormalize, rotate, scale, sub, toFrame } from '../math';
@@ -1122,7 +1123,18 @@ export class View3D extends View {
   private reorient = new Reorient3d(this.app, { project: (w) => this.projectPoint(w), rayAt: (p) => this.rayAt(p), fwd: () => this.fwd });
   private reorienting = false;
 
-  protected onLeftDown(p: Pt): boolean {
+  private guiding = false;
+  private guideMoved = false;
+  protected onLeftDown(p: Pt, e?: PointerEvent): boolean {
+    const gt = this.app.guideTool;
+    if (gt && this.app.vol) {
+      const { o, d } = this.rayAt(p);
+      if (gt.down(o, d, e!)) {
+        this.guiding = true;
+        this.guideMoved = false;
+        return true;
+      }
+    }
     if (this.reorient.start(p)) {
       this.reorienting = true;
       return true;
@@ -1136,7 +1148,14 @@ export class View3D extends View {
     return true;
   }
 
-  protected onLeftDrag(p: Pt, last: Pt) {
+  protected onLeftDrag(p: Pt, last: Pt, e?: PointerEvent) {
+    if (this.guiding) {
+      const { o, d } = this.rayAt(p);
+      this.guideMoved = true;
+      this.app.guideTool?.move(o, d, e!);
+      this.app.requestRender();
+      return;
+    }
     if (this.reorienting) {
       this.reorient.move(p);
       return;
@@ -1269,6 +1288,13 @@ export class View3D extends View {
   /** A click (no drag) with the grow tool picks the surface under the cursor as a seed. */
   protected onLeftUp(p: Pt, _e: PointerEvent, moved: boolean) {
     const app = this.app;
+    if (this.guiding) {
+      this.guiding = false;
+      const { o, d } = this.rayAt(p);
+      app.guideTool?.up(o, d, moved || this.guideMoved);
+      app.requestRender();
+      return;
+    }
     if (this.reorienting) {
       this.reorienting = false;
       this.reorient.end();
@@ -1284,13 +1310,34 @@ export class View3D extends View {
     if (moved) this.startCoast();
     this.dragHist = [];
     this.app.requestRender();
+    if (!moved && app.guideTool && app.vol) {
+      const { o, d } = this.rayAt(p);
+      if (app.guideTool.click(o, d)) return;
+    }
     if (moved || app.segTool !== 'grow') return;
     const w = this.pickSurface(p);
     if (w) app.growAt(w);
     else app.onStatus('No surface under the cursor – click on the rendered bone.', true);
   }
 
+  protected override onRightClick(p: Pt) {
+    const gt = this.app.guideTool;
+    if (gt && this.app.vol) {
+      const { o, d } = this.rayAt(p);
+      gt.rightClick(o, d);
+    }
+  }
+
   protected onHover(p: Pt) {
+    const gt = this.app.guideTool;
+    if (gt && this.app.vol) {
+      const { o, d } = this.rayAt(p);
+      const c = gt.hover(o, d);
+      if (c) {
+        this.el.style.cursor = c;
+        return;
+      }
+    }
     const rc = this.reorient.cursor(p);
     if (rc) {
       this.el.style.cursor = rc;
@@ -1342,6 +1389,16 @@ export class View3D extends View {
     this.fit();
   }
 
+  /** The view's right direction on screen (world). */
+  screenRight(): Vec3 {
+    return [...this.right] as Vec3;
+  }
+
+  /** The direction the view looks along (world). */
+  viewDirection(): Vec3 {
+    return [...this.fwd] as Vec3;
+  }
+
   protected geometryKey(): string | null {
     return null;
   }
@@ -1387,6 +1444,7 @@ export class View3D extends View {
       const base = JSON.stringify([
         vol.id, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
         app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.waxKey(),
+        app.guideView.version, app.guideView.showPassive, app.guideView.showUndercuts, app.guideView.showGuide,
       ]);
       if (base !== this.lastKey) {
         const now = performance.now();
@@ -1621,8 +1679,15 @@ export class View3D extends View {
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
     const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp)).map((imp) => imp.abutment!);
     const tubes = app.implants.flatMap((imp) => [app.tubeMesh(imp), app.sleeveMesh(imp)]).filter((t) => t);
-    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes]));
-    if (!scans.length && !teeth.length) return false;
+    // the surgical guide designer's meshes: passive model (translucent), undercuts, the guide
+    const gv = app.guideView;
+    const guideMeshes = [
+      gv.showPassive && gv.passive ? { m: gv.passive, color: PASSIVE_COLOR, opacity: 0.35 } : null,
+      gv.showUndercuts && gv.undercuts ? { m: gv.undercuts, color: UNDERCUT_COLOR, opacity: 1 } : null,
+      gv.showGuide && gv.guide ? { m: gv.guide, color: GUIDE_COLOR, opacity: 0.96 } : null,
+    ].filter((x) => x !== null);
+    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes, ...guideMeshes.map((g) => g.m)]));
+    if (!scans.length && !teeth.length && !guideMeshes.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.scanFboSize) {
       gl.bindTexture(gl.TEXTURE_2D, this.scanColTex);
@@ -1686,6 +1751,17 @@ export class View3D extends View {
         },
       });
     }
+    for (const g of guideMeshes)
+      items.push({
+        opacity: g.opacity,
+        draw: () => {
+          if (this.uploadedAb.get(g.m) !== g.m.pos || !mg.has(g.m)) {
+            mg.upload(g.m, g.m.pos, vertexNormals(g.m.pos, g.m.idx), g.m.idx, null);
+            this.uploadedAb.set(g.m, g.m.pos);
+          }
+          mg.draw(g.m, mvp, camPos, { color: g.color, opacity: g.opacity, vertexColors: false });
+        },
+      });
     // opaque first, so translucent objects in front still win the depth test with their own colour
     for (const it of items.sort((a, b) => b.opacity - a.opacity)) it.draw();
     gl.disable(gl.DEPTH_TEST);
@@ -1735,6 +1811,7 @@ export class View3D extends View {
     this.reorient.draw(o);
     this.editor.draw(o);
     this.waxEditor?.draw(o);
+    this.app.guideTool?.draw(o, (w) => this.projectPoint(w));
     if (this.texFactor > 1) drawLabel(o, `rendered at 1/${this.texFactor} resolution`, this.w - 8, this.h - 10, '#ababb2', 'right');
     if (this.segError) drawLabel(o, this.segError, this.w - 8, this.h - 28, '#ff8a8a', 'right');
     const tool = app.segTool;

@@ -63,13 +63,15 @@ export interface GuideSpec {
   bars: BarSpec[];
   tubes: CylSpec[];
   bores: BoreSpec[];
+  /** the drill's way in: from each tube's top (a), along d away from the jaw, a channel of radius r kept clear */
+  access?: BoreSpec[];
   strokes: StrokeSpec[];
 }
 
 export interface GuideMesh {
   pos: Float32Array;
   idx: Uint32Array;
-  /** per vertex: 1 on the fitting surface (snapped onto the passive model), 2 on a bore, 0 elsewhere */
+  /** per vertex: 1 on the fitting surface (snapped onto the passive model), 2 on a bore, 3 on a drill's way in over a tube, 0 elsewhere */
   tag: Uint8Array;
 }
 
@@ -156,7 +158,7 @@ function boundsOf(spec: GuideSpec, fr: PathFrame, Hp: Terrain): { lo: Vec3; hi: 
  * Build the guide: its field on the grid and the mesh of its surface (closed, outward normals),
  * snapped exactly onto the passive model and the bores. `progress`: share done.
  */
-export async function buildGuide(spec: GuideSpec, fr: PathFrame, Hp: Terrain, progress: (f: number, stage: string) => void = () => {}): Promise<GuideMesh & { grid: Grid; components: number }> {
+export async function buildGuide(spec: GuideSpec, fr: PathFrame, Hp: Terrain, progress: (f: number, stage: string) => void = () => {}): Promise<GuideMesh & { grid: Grid; components: number; debris: number; volumes: number[] }> {
   const h = Hp.h;
   const { lo, hi } = boundsOf(spec, fr, Hp);
   if (!Number.isFinite(lo[0]) || !Number.isFinite(lo[2])) throw new Error('Nothing to build the guide from: add tubes, contacts or a margin, over the passive model.');
@@ -315,6 +317,20 @@ export async function buildGuide(spec: GuideSpec, fr: PathFrame, Hp: Terrain, pr
           if (f > body[o]) body[o] = f;
         }
   }
+  for (const b of spec.access ?? []) {
+    // the half-infinite channel over the tube's top
+    for (let k = 0; k < nw; k++)
+      for (let j = 0; j < nv; j++)
+        for (let i = 0; i < nu; i++) {
+          const o = at(i, j, k);
+          if (body[o] > b.r + 2 * h) continue;
+          const x = world(i, j, k);
+          const qx = x[0] - b.a[0], qy = x[1] - b.a[1], qz = x[2] - b.a[2];
+          const ax = qx * b.d[0] + qy * b.d[1] + qz * b.d[2];
+          const f = Math.min(b.r - Math.hypot(qx - ax * b.d[0], qy - ax * b.d[1], qz - ax * b.d[2]), ax);
+          if (f > body[o]) body[o] = f;
+        }
+  }
   progress(0.5, 'Surface');
   // the mesher's convention: inside ⇔ s > 0 (never exactly 0: no vertex on a grid node)
   const s = new Float32Array(N);
@@ -340,6 +356,7 @@ export async function buildGuide(spec: GuideSpec, fr: PathFrame, Hp: Terrain, pr
   };
   void bodyNoPassive;
   const boreLocal = spec.bores.map((b) => ({ a: toFrame(fr, b.a), d: toFrame(fr, b.d), r: b.r }));
+  const accessLocal = (spec.access ?? []).map((b) => ({ a: toFrame(fr, b.a), d: toFrame(fr, b.d), r: b.r }));
   for (let v = 0; v < tag.length; v++) {
     const u = fp[v * 3], vv = fp[v * 3 + 1], w = fp[v * 3 + 2];
     // the term that holds the surface here: the passive model, a bore, or the body
@@ -353,7 +370,32 @@ export async function buildGuide(spec: GuideSpec, fr: PathFrame, Hp: Terrain, pr
       const f = B.r - Math.hypot(qx - ax * B.d[0], qy - ax * B.d[1], qz - ax * B.d[2]);
       if (f > tB) (tB = f), (best = b);
     }
-    if (best >= 0 && Math.abs(tB) < h && tB >= tP - 1e-6) {
+    // the drill's way in over a tube: its wall (radially) or its floor, the tube's top (axially)
+    let bestA = -1, tA = -Infinity;
+    for (let b = 0; b < accessLocal.length; b++) {
+      const A = accessLocal[b];
+      const qx = u - A.a[0], qy = vv - A.a[1], qz = w - A.a[2];
+      const ax = qx * A.d[0] + qy * A.d[1] + qz * A.d[2];
+      const f = Math.min(A.r - Math.hypot(qx - ax * A.d[0], qy - ax * A.d[1], qz - ax * A.d[2]), ax);
+      if (f > tA) (tA = f), (bestA = b);
+    }
+    if (bestA >= 0 && tA > -1e-4 && tA < h && tA >= tB - 1e-6) {
+      const A = accessLocal[bestA];
+      const qx = u - A.a[0], qy = vv - A.a[1], qz = w - A.a[2];
+      const ax = qx * A.d[0] + qy * A.d[1] + qz * A.d[2];
+      const rx = qx - ax * A.d[0], ry = qy - ax * A.d[1], rz = qz - ax * A.d[2];
+      const rr = Math.hypot(rx, ry, rz) || 1;
+      if (A.r - rr < ax) {
+        fp[v * 3] = A.a[0] + ax * A.d[0] + (rx / rr) * A.r;
+        fp[v * 3 + 1] = A.a[1] + ax * A.d[1] + (ry / rr) * A.r;
+        fp[v * 3 + 2] = A.a[2] + ax * A.d[2] + (rz / rr) * A.r;
+      } else {
+        fp[v * 3] = A.a[0] + rx;
+        fp[v * 3 + 1] = A.a[1] + ry;
+        fp[v * 3 + 2] = A.a[2] + rz;
+      }
+      tag[v] = 3;
+    } else if (best >= 0 && Math.abs(tB) < h && tB >= tP - 1e-6) {
       // onto the bore's cylinder, radially
       const B = boreLocal[best];
       const qx = u - B.a[0], qy = vv - B.a[1], qz = w - B.a[2];
@@ -388,9 +430,54 @@ export async function buildGuide(spec: GuideSpec, fr: PathFrame, Hp: Terrain, pr
   progress(0.96, 'Orienting');
   orientOutward(pos, m.idx);
   progress(0.97, 'Checking');
-  const components = countComponents(m.idx, tag.length);
+  // loose specks (a sliver where the shell's edge meets the model, a crumb left by an edit) would
+  // print as debris: pieces under DEBRIS_MM3 are left out; what remains is counted
+  const parts = pieces(pos, m.idx, tag.length);
+  let idx = m.idx;
+  const debris = parts.filter((p) => Math.abs(p.volume) < DEBRIS_MM3);
+  if (debris.length) {
+    const drop = new Set(debris.map((p) => p.id));
+    const keep: number[] = [];
+    for (let t = 0; t < m.idx.length / 3; t++) if (!drop.has(parts.label[t])) keep.push(m.idx[t * 3], m.idx[t * 3 + 1], m.idx[t * 3 + 2]);
+    idx = Uint32Array.from(keep);
+  }
+  const components = parts.length - debris.length;
   progress(1, 'Done');
-  return { pos, idx: m.idx, tag, grid: { u0, v0, w0, h, nu, nv, nw, i0, j0, f: body }, components };
+  return { pos, idx, tag, grid: { u0, v0, w0, h, nu, nv, nw, i0, j0, f: body }, components, debris: debris.length, volumes: parts.filter((p) => Math.abs(p.volume) >= DEBRIS_MM3).map((p) => p.volume) };
+}
+
+/** A piece smaller than this (mm³) is debris, left out of the guide. */
+export const DEBRIS_MM3 = 1;
+
+/** The connected pieces of a closed mesh: per triangle its piece, and each piece's volume (mm³). */
+export function pieces(pos: Float32Array, idx: Uint32Array, nv: number): { id: number; volume: number }[] & { label: Int32Array } {
+  const parent = new Int32Array(nv);
+  for (let i = 0; i < nv; i++) parent[i] = i;
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+    return x;
+  };
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = find(idx[t]);
+    parent[find(idx[t + 1])] = a;
+    parent[find(idx[t + 2])] = a;
+  }
+  const ids = new Map<number, number>();
+  const label = new Int32Array(idx.length / 3);
+  const vol: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const r = find(idx[t]);
+    let id = ids.get(r);
+    if (id === undefined) ids.set(r, (id = vol.length)), vol.push(0);
+    label[t / 3] = id;
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    vol[id] +=
+      (pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1]) - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c]) + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c])) / 6;
+  }
+  return Object.assign(
+    vol.map((volume, id) => ({ id, volume })),
+    { label },
+  );
 }
 
 /**

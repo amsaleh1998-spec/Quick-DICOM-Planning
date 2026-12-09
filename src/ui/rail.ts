@@ -4,7 +4,7 @@
 
 import type { Mode } from '../app';
 
-export type PanelId = 'reorient' | 'curve' | 'waxup' | 'implants' | 'segments' | 'nerves' | 'scans';
+export type PanelId = 'reorient' | 'curve' | 'waxup' | 'implants' | 'segments' | 'nerves' | 'scans' | 'guide';
 
 const PANELS: Record<PanelId, { modes: Mode[]; hint: string }> = {
   reorient: { modes: ['mpr'], hint: '<b>Reorient</b>: Ctrl+Alt+drag (or the Rotate tool) turns the other planes · Crop tool: drag the blue box edges' },
@@ -14,6 +14,7 @@ const PANELS: Record<PanelId, { modes: Mode[]; hint: string }> = {
   segments: { modes: ['mpr', 'plan'], hint: '<b>Segments</b>: select one, then “Click to add” and click the structure in 3D or in a slice' },
   nerves: { modes: ['plan'], hint: '<b>Nerve</b>: click the canal centre on cross-sections or the panoramic, in any order' },
   scans: { modes: ['mpr', 'plan'], hint: '<b>Scans</b>: drop STL / PLY / OBJ files on the viewer to import them' },
+  guide: { modes: ['plan'], hint: '<b>Surgical guide</b>: choose what it sits on, the offset and the path of insertion (drag the arrow in 3D), then a frame or a shell guide' },
 };
 
 const KEY = 'qdp.rail';

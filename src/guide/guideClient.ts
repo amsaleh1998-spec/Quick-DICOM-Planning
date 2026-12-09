@@ -42,7 +42,7 @@ function pump() {
 }
 
 /** Run a job; a waiting job of the same type is dropped (its promise rejects with "replaced"). */
-export function runGuideJob<T>(job: Omit<GuideJob, 'id'>, onProgress: (f: number, stage: string) => void = () => {}): Promise<T> {
+export function runGuideJob<T>(job: GuideJob extends infer J ? (J extends { id: number } ? Omit<J, 'id'> : never) : never, onProgress: (f: number, stage: string) => void = () => {}): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     for (let i = queue.length - 1; i >= 0; i--)
       if (queue[i].job.type === job.type) {

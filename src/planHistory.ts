@@ -199,8 +199,21 @@ function waxup(app: App): Channel {
   };
 }
 
+function guide(app: App): Channel {
+  return {
+    label: 'surgical guide',
+    key: () => JSON.stringify(app.guidePlan),
+    restore(key) {
+      app.guidePlan = JSON.parse(key);
+      app.onGuideRestored();
+      app.changed();
+    },
+  };
+}
+
 export function planHistory(app: App): History {
   return new History({
+    guide: guide(app),
     implants: implants(app),
     curves: curves(app),
     measurements: measurements(app),

@@ -1,3 +1,4 @@
+import type { GuidePlan } from './guide/guidePlan';
 import type { App, Measurement, Mode, RenderMode } from './app';
 import { Implant, reserveImplantIds } from './implant';
 import { Frame, Vec2, Vec3 } from './math';
@@ -85,6 +86,8 @@ interface ProjectFile {
     ai?: Omit<AiLayer, 'cls' | 'margin'> | null;
     /** waxup: library teeth (shaped ones' vertices in waxup/<fdi>.f32, library coordinates) */
     waxup?: SavedWaxup;
+    /** the surgical guide's plan (its meshes are made again from it) */
+    guide?: GuidePlan | null;
   };
 }
 
@@ -224,6 +227,7 @@ export async function buildProject(app: App, onProgress?: (f: number) => void): 
         const { cls: _c, margin: _m, ...meta } = a;
         return meta;
       })(),
+      guide: app.guidePlan,
       waxup: app.wax.model.teeth.length
         ? {
             library: 'generic',
@@ -375,6 +379,8 @@ export function applyProjectState(app: App, file: ProjectFile, entries?: Map<str
   app.activeScanId = st.activeScanId ?? null;
   app.showScanContours = st.showScanContours ?? true;
   restoreWaxup(app, st.waxup, entries);
+  app.guidePlan = st.guide ?? null;
+  app.onGuideRestored();
   app.resetHistory();
   app.markSaved();
   app.onWindowChange();

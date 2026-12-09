@@ -25,6 +25,7 @@ import {
 import { Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
 import { TubeCollision, tubeCollisions } from './guide/collisions';
+import { GuidePlan, newGuideView } from './guide/guidePlan';
 import { PinWarning, pinWarnings } from './guide/pins';
 import { TriMesh, basisOf, hollowCylinder } from './guide/tubeMesh';
 import { CropSpec } from './render';
@@ -87,6 +88,21 @@ export function saveInputPreference(v: 'mouse' | 'trackpad') {
 }
 export type RenderMode = 'surface' | 'translucent' | 'mip';
 
+/** The guide designer's interaction in the 3D view: rays through the pointer (world). */
+export interface GuideTool {
+  down(o: Vec3, d: Vec3, e: PointerEvent): boolean;
+  move(o: Vec3, d: Vec3, e: PointerEvent): void;
+  up(o: Vec3, d: Vec3, moved: boolean): void;
+  /** a click (no drag) that `down` left to the view: true when the tool took it */
+  click(o: Vec3, d: Vec3): boolean;
+  /** a right click (no drag) */
+  rightClick(o: Vec3, d: Vec3): void;
+  /** the cursor over the view (null: the view's own) */
+  hover(o: Vec3, d: Vec3): string | null;
+  /** draw on the 3D view's overlay (`project`: world -> view pixels) */
+  draw(o: CanvasRenderingContext2D, project: (w: Vec3) => [number, number] | null): void;
+}
+
 export class App {
   vol: Volume | null = null;
   /** Origin of the planning/crop frame (volume centre). */
@@ -136,6 +152,8 @@ export class App {
   implantPressed = false;
   /** Show the Implants panel (set by the interface; after a click on an implant). */
   openImplantsPanel: () => void = () => {};
+  /** shows the Guide panel (set by the layout) */
+  openGuidePanel: () => void = () => {};
   /** ruler tool active */
   ruler = false;
   measurements: Measurement[] = [];
@@ -169,6 +187,16 @@ export class App {
   scans: Scan[] = [];
   /** waxup: library teeth set up on the arch (the Waxup panel) */
   readonly wax = new WaxState();
+  /** the surgical guide's plan (saved, undone); null: none started */
+  guidePlan: GuidePlan | null = null;
+  /** what the guide designer shows (computed from the plan) */
+  readonly guideView = newGuideView();
+  /** the guide designer's tools in the 3D view (set by it while its panel is open) */
+  guideTool: GuideTool | null = null;
+  /** the guide plan changed from outside the designer (undo, a project): it computes again */
+  onGuideRestored: () => void = () => {};
+  /** the guide designer's results, once it has loaded (for the export and the tests) */
+  guideDesigner: { pick(o: Vec3, d: Vec3): Vec3 | null; guide(): unknown; passive(): unknown } | null = null;
   /** draw scan outlines in the 2D views */
   showScanContours = true;
   /** scan selected in the side panel */
@@ -323,6 +351,8 @@ export class App {
     this.nerves = [];
     this.scans = [];
     this.wax.clear();
+    this.guidePlan = null;
+    Object.assign(this.guideView, newGuideView(), { version: this.guideView.version + 1 });
     this.showUnsegmented = true;
     this.show3dSegments = true;
     this.activeSegId = null;

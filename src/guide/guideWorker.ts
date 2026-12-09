@@ -23,7 +23,7 @@ self.onmessage = async (e: MessageEvent<GuideJob>) => {
       postMessage({ id: job.id, result: suggestPath(job.pos, job.idx, job.start, job.region) });
     } else {
       const g = await buildGuide(job.spec, pathFrame(job.path), job.Hp, progress);
-      const result = { pos: g.pos, idx: g.idx, tag: g.tag, components: g.components };
+      const result = { pos: g.pos, idx: g.idx, tag: g.tag, components: g.components, volumes: g.volumes };
       postMessage({ id: job.id, result }, [g.pos.buffer, g.idx.buffer, g.tag.buffer]);
     }
   } catch (err) {

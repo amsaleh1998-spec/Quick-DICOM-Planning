@@ -220,4 +220,17 @@ describe('passive model and path of insertion', () => {
     const along = passiveModel({ pos: s.pos, idx: s.idx, path: sug.path, offset: 0.1, h: 0.25, region: null });
     expect(along.undercutArea).toBeLessThan(pm.undercutArea / 3);
   }, 60_000);
+
+  it('the same undercuts when the triangles of the scan are wound the other way round (some exports)', async () => {
+    const { passiveModel, suggestPath } = await import('../../src/guide/engine/passive');
+    const s = tiltedTooth();
+    const flipped = Uint32Array.from(s.idx);
+    for (let k = 0; k < flipped.length; k += 3) [flipped[k + 1], flipped[k + 2]] = [flipped[k + 2], flipped[k + 1]];
+    const a = passiveModel({ pos: s.pos, idx: s.idx, path: [0, 0, -1], offset: 0.1, h: 0.25, region: null });
+    const b = passiveModel({ pos: s.pos, idx: flipped, path: [0, 0, -1], offset: 0.1, h: 0.25, region: null });
+    expect(b.undercutArea).toBeCloseTo(a.undercutArea, 6);
+    expect(Array.from(b.undercutTris)).toEqual(Array.from(a.undercutTris));
+    const sa = suggestPath(s.pos, s.idx, [0, 0, -1], null), sb = suggestPath(s.pos, flipped, [0, 0, -1], null);
+    expect(sb.path).toEqual(sa.path);
+  }, 60_000);
 });
