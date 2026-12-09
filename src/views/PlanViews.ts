@@ -1,6 +1,6 @@
 import type { App, SegTool } from '../app';
 import type { NewCut } from '../segment';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, platformOf } from '../implant';
+import { Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, platformOf } from '../implant';
 import { Vec2, Vec3, add, addScaled, clamp, cross, distToSegment2, dot, fromFrame, neg, normalize, scale, sub, toFrame } from '../math';
 import { CropSpec, SlabSpec, sampleLine } from '../render';
 import { PanoJob, PanoSampler } from '../panoSampler';
@@ -10,7 +10,7 @@ import { composeSegmentation, drawNervesProjected } from './overlays';
 import { drawPanoScans } from './scanContours';
 import { drawPanoWax, waxAt } from './waxContours';
 import { silhouette, sideOf, silhouetteOf } from './implantSections';
-import { drawPanoCuts, drawPanoSolids } from './panoImplants';
+import { drawPanoCuts, drawPanoSolids, partColor } from './panoImplants';
 import { libraryShape, meshOf } from '../implantLibrary';
 import type { WaxViewAdapter } from './waxupEdit';
 import { CURVE_COLOR } from '../colors';
@@ -1186,15 +1186,8 @@ export class PanoView extends View {
       const sel = imp.id === app.selectedId;
       const isImp = part.kind === 'implant';
       const isGuide = part.kind === 'prosthetic';
-      const col = isImp
-        ? sel
-          ? IMPLANT_SELECTED_COLOR
-          : IMPLANT_COLOR
-        : isGuide
-          ? PROSTHETIC_COLOR
-          : sel
-            ? ABUTMENT_SELECTED_COLOR
-            : ABUTMENT_COLOR;
+      const col = partColor(app, part);
+      void sel;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const l = Math.hypot(dx, dy) || 1;

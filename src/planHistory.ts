@@ -14,21 +14,21 @@ import type { AiLayer, Cut, Segment } from './segment';
 import type { Affine } from './affine';
 import type { WaxTooth, Waxup } from './waxup/waxup';
 
-type SavedImplant = Omit<Implant, 'hidden' | 'abutmentHidden'>;
+type SavedImplant = Omit<Implant, 'hidden' | 'abutmentHidden' | 'tubeHidden'>;
 type SavedNerve = Omit<Nerve, 'visible'>;
 type SavedSegment = Omit<Segment, 'visible' | 'voxels' | 'slices'>;
 type SavedScan = Omit<Scan, 'mesh' | 'visible'>;
 
 function implants(app: App): Channel {
   // show / hide is not part of the history: remembered per implant across undo / redo
-  const vis = new Map<number, { hidden: boolean; abutmentHidden: boolean }>();
+  const vis = new Map<number, { hidden: boolean; abutmentHidden: boolean; tubeHidden: boolean }>();
   return {
     label: 'implants',
-    key: () => JSON.stringify(app.implants.map(({ hidden: _h, abutmentHidden: _a, ...rest }): SavedImplant => rest)),
+    key: () => JSON.stringify(app.implants.map(({ hidden: _h, abutmentHidden: _a, tubeHidden: _t, ...rest }): SavedImplant => rest)),
     restore(key) {
-      for (const i of app.implants) vis.set(i.id, { hidden: i.hidden, abutmentHidden: i.abutmentHidden });
+      for (const i of app.implants) vis.set(i.id, { hidden: i.hidden, abutmentHidden: i.abutmentHidden, tubeHidden: !!i.tubeHidden });
       const list = JSON.parse(key) as SavedImplant[];
-      app.implants = list.map((i) => ({ ...i, hidden: vis.get(i.id)?.hidden ?? false, abutmentHidden: vis.get(i.id)?.abutmentHidden ?? false }));
+      app.implants = list.map((i) => ({ ...i, hidden: vis.get(i.id)?.hidden ?? false, abutmentHidden: vis.get(i.id)?.abutmentHidden ?? false, tubeHidden: vis.get(i.id)?.tubeHidden ?? false }));
       reserveImplantIds(Math.max(0, ...app.implants.map((i) => i.id)));
       if (!app.implantById(app.selectedId)) app.selectedId = null;
       if (app.placing) app.placing = null;

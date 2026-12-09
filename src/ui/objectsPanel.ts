@@ -238,6 +238,25 @@ function collect(): Group[] {
     });
     out.push({ key: 'implants', title: 'Implants', items });
   }
+  // the surgical guide: its tubes (later: pins, passive model, the guide itself)
+  const withTube = app.implants.filter((i) => i.tube);
+  if (withTube.length)
+    out.push({
+      key: 'guide',
+      title: 'Surgical guide',
+      items: withTube.map((imp) => ({
+        key: `tube${imp.id}`,
+        name: `Guide tube ${imp.name}`,
+        info: `Ø${imp.tube!.inner}/${imp.tube!.outer}`,
+        color: [255, 146, 92],
+        visible: !imp.tubeHidden,
+        set: (v) => (imp.tubeHidden = !v),
+        select: () => {
+          app.selectImplant(imp.id, true);
+          app.openImplantsPanel();
+        },
+      })),
+    });
   const nerves = app.nerves.filter((n) => n.pts.length >= 2);
   if (nerves.length)
     out.push({

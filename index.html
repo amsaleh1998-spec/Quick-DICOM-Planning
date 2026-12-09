@@ -340,6 +340,35 @@
                   <input id="imp-axis" type="checkbox" /> Show prosthetic axis
                 </label>
               </details>
+              <details class="sub" id="tube-box">
+                <summary>Guide tube <span id="tube-badge" class="lib-badge hidden">!</span></summary>
+                <label class="check small" title="The cylinder in the surgical guide that leads the drill, on this implant's axis">
+                  <input id="tube-on" type="checkbox" /> Guide tube on this implant
+                </label>
+                <div id="tube-fields" class="tube-fields hidden">
+                  <div class="tube-grid">
+                    <label for="tube-inner">Bore Ø</label><span class="num-unit"><input id="tube-inner" type="number" min="0.5" max="20" step="0.05" /> mm</span>
+                    <label for="tube-outer">Outer Ø</label><span class="num-unit"><input id="tube-outer" type="number" min="1" max="25" step="0.1" /> mm</span>
+                    <label for="tube-height">Height</label><span class="num-unit"><input id="tube-height" type="number" min="0.5" max="30" step="0.5" /> mm</span>
+                    <label for="tube-offset" title="Along the implant axis, from the implant platform to the BOTTOM of the tube (the end facing the gum)">Platform → bottom</label><span class="num-unit"><input id="tube-offset" type="number" min="-10" max="40" step="0.5" /> mm</span>
+                  </div>
+                  <div class="tube-explain">
+                    <svg class="tube-diagram" viewBox="0 0 74 104" aria-label="The distance is measured from the implant platform to the bottom of the tube" role="img">
+                    <rect class="td-tube" x="22" y="6" width="30" height="26" rx="1.5" />
+                    <rect class="td-bore" x="31" y="6" width="12" height="26" />
+                    <line class="td-axis" x1="37" y1="2" x2="37" y2="100" />
+                    <path class="td-imp" d="M27 66 h20 l-2 30 q-8 6 -16 0 z" />
+                    <line class="td-plat" x1="16" y1="66" x2="58" y2="66" />
+                    <line class="td-dim" x1="62" y1="33" x2="62" y2="65" />
+                    <path class="td-arrow" d="M59 37 l3 -4 l3 4 M59 61 l3 4 l3 -4" />
+                    <line class="td-ext" x1="52" y1="32" x2="66" y2="32" />
+                    <text class="td-txt" x="1" y="62">platform</text>
+                  </svg>
+                    <p class="muted small">The distance is measured from the implant <b>platform</b> to the <b>bottom</b> of the tube – the end facing the gum.</p>
+                  </div>
+                  <div id="tube-warn" class="warn small hidden" role="status"></div>
+                </div>
+              </details>
               <div class="row">
                 <button id="btn-deselect">Deselect</button>
                 <button id="btn-delete" class="danger">Delete</button>

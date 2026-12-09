@@ -322,6 +322,8 @@ export function applyProjectState(app: App, file: ProjectFile, entries?: Map<str
     showProstheticAxis: i.showProstheticAxis ?? !!i.abutment,
     hidden: i.hidden ?? false,
     abutmentHidden: i.abutmentHidden ?? false,
+    tube: i.tube ?? null,
+    tubeHidden: i.tubeHidden ?? false,
   }));
   reserveImplantIds(Math.max(0, ...app.implants.map((i) => i.id)));
   app.selectedId = st.selectedId;

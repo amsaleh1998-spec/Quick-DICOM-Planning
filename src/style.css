@@ -4335,3 +4335,81 @@ details.sub[open] > summary::before {
     grid-template-columns: 210px minmax(0, 1fr) 262px;
   }
 }
+
+/* ---- guide tube (Implants panel; src/ui/tubePanel.ts) ---- */
+.tube-fields {
+  margin-top: 6px;
+}
+.tube-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+.tube-grid .num-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.tube-grid input {
+  width: 62px;
+}
+.tube-explain {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 6px;
+}
+.tube-explain p {
+  margin: 0;
+  line-height: 1.4;
+}
+.tube-diagram {
+  flex: none;
+  width: 52px;
+  height: 74px;
+}
+.td-tube {
+  fill: rgba(255, 146, 92, 0.35);
+  stroke: rgb(255, 146, 92);
+  stroke-width: 1.2;
+}
+.td-bore {
+  fill: var(--panel);
+}
+.td-axis {
+  stroke: var(--muted);
+  stroke-width: 0.8;
+  stroke-dasharray: 2 2;
+}
+.td-imp {
+  fill: rgba(64, 214, 128, 0.35);
+  stroke: rgb(64, 214, 128);
+  stroke-width: 1.2;
+}
+.td-plat {
+  stroke: var(--text);
+  stroke-width: 1.2;
+}
+.td-dim,
+.td-ext {
+  stroke: var(--text);
+  stroke-width: 1;
+}
+.td-ext {
+  stroke-dasharray: 2 1.5;
+}
+.td-arrow {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1;
+}
+.td-txt {
+  fill: var(--muted);
+  font: 8px var(--ui-font);
+}
+#tube-warn {
+  margin: 6px 0 0;
+}

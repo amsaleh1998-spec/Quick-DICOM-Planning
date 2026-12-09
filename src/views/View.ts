@@ -1535,6 +1535,8 @@ export abstract class PlaneView extends View {
       // library implants and abutments are cut from their mesh on the overlay (implantSections.ts)
       if (part.kind === 'implant' && isLibraryDrawn(part.implant)) continue;
       if (part.libAbutment && libraryShape(part.implant.abutment!.lib!.id) !== 'none') continue;
+      // guide tubes too (hollow)
+      if (part.kind === 'tube') continue;
       const sel = part.implant.id === this.app.selectedId;
       const isImplant = part.kind === 'implant';
       const isGuide = part.kind === 'prosthetic';

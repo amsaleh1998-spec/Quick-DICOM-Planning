@@ -19,6 +19,23 @@ export interface Abutment {
 }
 
 /**
+ * A guide tube: the cylinder in a surgical guide that leads the drill, on the implant's axis. Custom
+ * tubes have a bore of their own (`inner`); stage 2 adds tubes built around a library sleeve.
+ */
+export interface GuideTube {
+  /** bore (drill) diameter, mm */
+  inner: number;
+  /** outer diameter, mm */
+  outer: number;
+  /** length along the axis, mm */
+  height: number;
+  /** distance along the implant axis from the implant platform to the tube's BOTTOM end (the end facing the gum), mm */
+  offset: number;
+}
+
+export const TUBE_DEFAULT: GuideTube = { inner: 2.2, outer: 5, height: 5, offset: 5 };
+
+/**
  * Where a library abutment sits (computed by the app from the library): its mesh frame in the world,
  * height and radius (for picking and as its outline), and its prosthetic axis.
  */
@@ -69,6 +86,10 @@ export interface Implant {
   abutmentHidden: boolean;
   /** implant model from the imported library (its measured dimensions are the ones above); null = generic */
   lib?: ImplantModel | null;
+  /** the guide tube on its axis (surgical guide); null = none */
+  tube?: GuideTube | null;
+  /** hide only the guide tube */
+  tubeHidden?: boolean;
 }
 
 export const MIN_APICAL_DIAMETER = 1.5;
@@ -113,8 +134,10 @@ export interface Cylinder {
   r0: number;
   r1: number;
   half: number;
-  /** 'prosthetic' = prosthetic axis guide (drawn translucent, not clickable) */
-  kind: 'implant' | 'abutment' | 'prosthetic';
+  /** 'prosthetic' = prosthetic axis guide (drawn translucent, not clickable); 'tube' = guide tube (hollow: `rIn`) */
+  kind: 'implant' | 'abutment' | 'prosthetic' | 'tube';
+  /** inner (bore) radius of a hollow part (guide tubes) */
+  rIn?: number;
   implant: Implant;
   /** a library abutment's outline: picking only, its mesh is what is drawn */
   libAbutment?: boolean;
@@ -149,7 +172,7 @@ export function reserveImplantIds(maxId: number) {
 
 export function createImplant(center: Vec3, axis: Vec3, diameter = 4, length = 10): Implant {
   const id = nextId++;
-  return { id, name: `Implant ${id}`, center, axis, diameter, apicalDiameter: null, length, abutment: null, showProstheticAxis: false, hidden: false, abutmentHidden: false, lib: null };
+  return { id, name: `Implant ${id}`, center, axis, diameter, apicalDiameter: null, length, abutment: null, showProstheticAxis: false, hidden: false, abutmentHidden: false, lib: null, tube: null };
 }
 
 /** Centre of the implant platform (coronal end). */
@@ -209,6 +232,10 @@ export function implantParts(imp: Implant, abutmentDir: Vec3 | null, lib: LibAbu
     axisStart = addScaled(gingiva, dir, MUA_HEAD_HEIGHT);
     axisDir = dir;
   }
+  // the guide tube: on the implant axis, its bottom `offset` above the platform (drawn from its mesh;
+  // this outline is for picking)
+  const tube = imp.tube;
+  if (tube && !imp.tubeHidden) parts.push({ ...cone(addScaled(platformOf(imp), up, tube.offset), up, tube.height, tube.outer / 2, tube.outer / 2, 'tube', imp), rIn: tube.inner / 2 });
   if (imp.showProstheticAxis) {
     // prosthetic axis: Ø3, 15 mm from the top of the MUA (or from the implant platform)
     const pr = PROSTHETIC_AXIS_DIAMETER / 2;
@@ -222,3 +249,16 @@ export const IMPLANT_SELECTED_COLOR: [number, number, number] = [255, 184, 28];
 export const ABUTMENT_COLOR: [number, number, number] = [140, 180, 230];
 export const ABUTMENT_SELECTED_COLOR: [number, number, number] = [200, 225, 255];
 export const PROSTHETIC_COLOR: [number, number, number] = [232, 121, 249];
+export const TUBE_COLOR: [number, number, number] = [255, 146, 92];
+export const TUBE_SELECTED_COLOR: [number, number, number] = [255, 200, 166];
+/** collisions are outlined in this colour */
+export const COLLISION_COLOR: [number, number, number] = [255, 64, 64];
+
+/** Where a guide tube lies: its bottom centre and its coronal direction. */
+export function tubeEnds(imp: Implant): { bottom: Vec3; top: Vec3; up: Vec3 } | null {
+  const t = imp.tube;
+  if (!t) return null;
+  const up = neg(imp.axis);
+  const bottom = addScaled(platformOf(imp), up, t.offset);
+  return { bottom, top: addScaled(bottom, up, t.height), up };
+}

@@ -10,6 +10,7 @@ import { NERVE_SAFETY_MM } from '../nerve';
 import { LibSystem, findModel, implantIndex, loadImplantIndex, modelId, nearestSize, preloadSystems, setOnMeshesLoaded } from '../implantLibrary';
 import { $, EYE, EYE_OFF, app, clampNum, escapeHtml } from './shell';
 import { chooseLibraryFile } from './libraryPanel';
+import { refreshTubeSection } from './tubePanel';
 
 const placeButton = (jaw: Jaw) => () => {
   if (!app.vol) return;
@@ -385,7 +386,10 @@ export function refreshImplantsPanel() {
     const ab = imp.abutment ? (imp.abutment.lib ? ` · ${imp.abutment.lib.name}` : ` · MUA ${imp.abutment.angle}°/${imp.abutment.gingivalHeight}`) : '';
     const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
     const near = app.nerveDistances(imp).some((x) => x.d < NERVE_SAFETY_MM);
-    const warn = near ? ' <span class="warn" title="Closer than 2 mm to the nerve">⚠</span>' : '';
+    const tubeHit = app.tubeCollisions(imp).length > 0;
+    const warn =
+      (near ? ' <span class="warn" title="Closer than 2 mm to the nerve">⚠</span>' : '') +
+      (tubeHit ? ' <span class="warn" title="Its guide tube runs into something (see Guide tube)">⚠</span>' : '');
     const eye = `<button class="vis-btn${imp.hidden ? ' off' : ''}" data-id="${imp.id}" data-kind="imp" title="${imp.hidden ? 'Show' : 'Hide'} this implant">${imp.hidden ? EYE_OFF : EYE}</button>`;
     const muaBtn = imp.abutment
       ? `<button class="vis-btn mua${imp.abutmentHidden ? ' off' : ''}" data-id="${imp.id}" data-kind="ab" title="${imp.abutmentHidden ? 'Show' : 'Hide'} the abutment">${imp.abutment.lib ? 'AB' : 'MUA'}</button>`
@@ -460,6 +464,7 @@ export function refreshImplantsPanel() {
     $('ab-rot-row').classList.toggle('hidden', !sel.abutment);
     if (sel.abutment && document.activeElement !== abRot) abRot.value = String(sel.abutment.rotation);
     $('ab-rot-val').textContent = sel.abutment ? `${sel.abutment.rotation}°` : '';
+    refreshTubeSection(sel);
   }
   placeParallel.checked = app.placeParallel;
 

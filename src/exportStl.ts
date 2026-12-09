@@ -3,7 +3,8 @@
 
 import type { App } from './app';
 import { formatPatientName } from './dicomMeta';
-import { Implant, implantParts, platformOf } from './implant';
+import { Implant, implantParts, platformOf, tubeEnds } from './implant';
+import { hollowCylinder } from './guide/tubeMesh';
 import { meshInFrame, meshOf, meshWorld } from './implantLibrary';
 import { addScaled, fromFrame, Vec3 } from './math';
 import { nervePath } from './nerve';
@@ -210,8 +211,23 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
           checked: !imp.hidden && !imp.abutmentHidden,
           build: async () => implantSolid(app, imp, 'abutment'),
         });
+      const t = imp.tube;
+      const e = tubeEnds(imp);
+      if (t && e)
+        items.push({
+          key: `tube${imp.id}`,
+          label: `Guide tube on ${nm} (bore Ø${t.inner}, outer Ø${t.outer}, ${t.height} mm high, ${t.offset} mm above the platform)`,
+          name: `${nm}_guide_tube`,
+          checked: !imp.hidden && !imp.tubeHidden,
+          build: async () => {
+            const m = hollowCylinder(e.bottom, e.up, t.height, t.inner / 2, t.outer / 2, 128);
+            const out = new Float32Array(m.idx.length * 3);
+            for (let i = 0; i < m.idx.length; i++) out.set(m.pos.subarray(m.idx[i] * 3, m.idx[i] * 3 + 3), i * 3);
+            return out;
+          },
+        });
     }
-    groups.push({ title: 'Implants & abutments', items });
+    groups.push({ title: app.implants.some((i) => i.tube) ? 'Implants, abutments & guide tubes' : 'Implants & abutments', items });
   }
   const placedScans = app.scans.filter((sc) => sc.transform);
   if (placedScans.length)

@@ -1,5 +1,5 @@
 import { ArchCurve } from './curve';
-import { Cylinder, Implant, LibAbutmentPlacement, MUA_ANGLES, createImplant, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
+import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, TUBE_DEFAULT, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
 import { LibMesh, MeshFrame, abutmentsFor, findAbutment, findModel, libraryShape, meshInFrame, meshOf, meshRadius } from './implantLibrary';
 import {
   Frame,
@@ -24,6 +24,8 @@ import {
 } from './math';
 import { Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
+import { TubeCollision, tubeCollisions } from './guide/collisions';
+import { TriMesh, hollowCylinder } from './guide/tubeMesh';
 import { CropSpec } from './render';
 import { AiLayer, Cut, SEGMENT_PRESETS, Segment, Segmentation, segmentInSlices } from './segment';
 import { DS_LABELS } from './ai/dsPlan';
@@ -1153,6 +1155,56 @@ export class App {
     const fr = this.abutmentFrame(imp);
     const m = fr ? meshOf(fr.id) : null;
     return fr && m ? { pos: meshInFrame(imp.abutment!, m, fr), idx: m.idx, mesh: m } : null;
+  }
+
+  // ---- guide tubes (surgical guide) ---------------------------------------------
+
+  private tubeMeshes = new WeakMap<Implant, { key: string; mesh: TriMesh }>();
+
+  /** An implant's guide tube as a world mesh (null: none, or hidden). */
+  tubeMesh(imp: Implant): TriMesh | null {
+    const t = imp.tube;
+    const e = tubeEnds(imp);
+    if (!t || !e || imp.hidden || imp.tubeHidden) return null;
+    const key = JSON.stringify([t, e.bottom, e.up]);
+    const c = this.tubeMeshes.get(imp);
+    if (c && c.key === key) return c.mesh;
+    const mesh = hollowCylinder(e.bottom, e.up, t.height, t.inner / 2, t.outer / 2, 64);
+    this.tubeMeshes.set(imp, { key, mesh });
+    return mesh;
+  }
+
+  /** Give an implant a guide tube (the defaults, or the last one set), change it, or remove it (null). */
+  setTube(imp: Implant, tube: Partial<GuideTube> | null) {
+    if (tube === null) imp.tube = null;
+    else {
+      const base = imp.tube ?? this.lastTube ?? TUBE_DEFAULT;
+      const t = { ...base, ...tube };
+      // a bore narrower than the outside (at least 0.4 mm of wall)
+      t.inner = Math.max(0.5, Math.min(t.inner, 20));
+      t.outer = Math.max(t.inner + 0.4, Math.min(t.outer, 25));
+      t.height = Math.max(0.5, Math.min(t.height, 30));
+      t.offset = Math.max(-10, Math.min(t.offset, 40));
+      imp.tube = t;
+      this.lastTube = { ...t };
+    }
+    this.changed();
+  }
+  /** the tube set last: new tubes start from it */
+  lastTube: GuideTube | null = null;
+
+
+  private collisionCache = new Map<number, { key: string; list: TubeCollision[] }>();
+
+  /** What an implant's guide tube runs into: other tubes, the scan it sits on, neighbouring teeth. */
+  tubeCollisions(imp: Implant): TubeCollision[] {
+    if (!imp.tube) return [];
+    const key = this.implantsKey() + this.scansKey() + this.seg.version + this.waxKey();
+    const c = this.collisionCache.get(imp.id);
+    if (c && c.key === key) return c.list;
+    const list = tubeCollisions(this, imp);
+    this.collisionCache.set(imp.id, { key, list });
+    return list;
   }
 
   /** The library abutments that fit an implant (its model's; none for a generic implant). */

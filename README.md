@@ -520,6 +520,30 @@ your own responsibility: you need the right to use them.
 - The tests use a small made-up library (*Testco*, `scripts/make-test-implant-library.mjs`), and made-up STL files for
   the creator.
 
+## Surgical guide
+
+A surgical guide is designed in the app in stages: guide tubes on the implants, the sleeves and anchor
+pins of an implant library, the passive model the guide sits on, the guide itself (a frame or a shell),
+finishing, and a print-ready export.
+
+### Guide tubes (② Plan → Implants panel → Guide tube)
+
+- **A tube per implant**: *Guide tube on this implant* puts the cylinder that leads the drill on the
+  selected implant's axis. Set its **bore Ø** (the drill's), **outer Ø**, **height** and its distance
+  **platform → bottom**: from the implant platform, along the implant axis, to the **bottom** of the
+  tube (the end facing the gum) – the panel says so, with a small diagram. A new tube starts from the
+  last one set (2.2 / 5 mm, 5 mm high, 5 mm above the platform at first).
+- **Drawn everywhere implants are**: cut (with its bore) in the slices, cross-sections and tangential
+  view, in the panoramic (cut in *Slice*, whole in *Slab*), and in 3D – also through bone, teeth and
+  scans, as implants are. Listed under **Objects → Surgical guide** (hide / show), saved with the
+  project, part of undo / redo, in the **STL export** (an exact hollow cylinder) and in the **report**
+  (its own section on the implant's page).
+- **Collisions** are flagged (⚠ in the implant list, the tube outlined red, the Guide tube section
+  says what with): a tube that runs into **another tube**, into the **scan** it would sit on (an
+  aligned intraoral scan), or into a **neighbouring tooth** – a teeth segment (the automatic
+  segmentation's teeth, or a segment named tooth / teeth) or a wax-up tooth other than the implant's
+  own.
+
 ## Planning report (Export → Planning report (PDF))
 
 A PDF summary of the plan (for demonstration and teaching – every page carries the notice that it is not for clinical use),

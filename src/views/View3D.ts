@@ -4,7 +4,8 @@ import { geometryKey, scanWorld } from '../scans';
 import { WaxTooth, toothKey, toothWorld } from '../waxup/waxup';
 import { falloff } from '../waxup/sculpt';
 import type { App } from '../app';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, PROSTHETIC_COLOR } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
+import { partColor } from './panoImplants';
 import { NERVE_COLOR, nervePath } from '../nerve';
 import { Frame, Vec3, add, cross, dot, fromFrame, neg, normalize, reorthonormalize, rotate, scale, sub, toFrame } from '../math';
 import { Volume } from '../volume';
@@ -1482,23 +1483,14 @@ export class View3D extends View {
     const parts = app.allParts().slice(0, MAX_CYL);
     const cyl = new Float32Array(MAX_CYL * 12);
     parts.forEach((c, i) => {
-      const sel = c.implant.id === app.selectedId;
-      const col =
-        c.kind === 'implant'
-          ? sel
-            ? IMPLANT_SELECTED_COLOR
-            : IMPLANT_COLOR
-          : c.kind === 'prosthetic'
-            ? PROSTHETIC_COLOR
-            : sel
-              ? ABUTMENT_SELECTED_COLOR
-              : ABUTMENT_COLOR;
+      const col = partColor(app, c);
       const half = c.kind === 'prosthetic' ? -c.half : c.half; // sign marks translucent guides
       // a library implant whose mesh is drawn: its cone only for the view through what covers it
       // (also while its mesh loads: never a generic cylinder in its place)
       const meshed =
         (c.kind === 'implant' && !!c.implant.lib && libraryShape(c.implant.lib.id) !== 'none') ||
-        (!!c.libAbutment && libraryShape(c.implant.abutment!.lib!.id) !== 'none');
+        (!!c.libAbutment && libraryShape(c.implant.abutment!.lib!.id) !== 'none') ||
+        c.kind === 'tube';
       cyl.set([...c.center, c.r0, ...c.axis, half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
     });
     gl.uniform1i(u.uNumCyl, parts.length);
@@ -1553,7 +1545,8 @@ export class View3D extends View {
     if (!mg || !this.impFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
     const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp));
-    if (!libImps.length && !libAbs.length) return false;
+    const tubes = app.implants.filter((imp) => app.tubeMesh(imp));
+    if (!libImps.length && !libAbs.length && !tubes.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.impFboSize) {
       gl.bindTexture(gl.TEXTURE_2D, this.impColTex);
@@ -1595,6 +1588,16 @@ export class View3D extends View {
       }
       mg.draw(owner, mvp, camPos, { color: imp.id === app.selectedId ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR, opacity: 1, vertexColors: false });
     }
+    // guide tubes (keyed by their mesh: a changed tube is uploaded again)
+    for (const imp of tubes) {
+      const t = app.tubeMesh(imp)!;
+      if (this.uploadedAb.get(t) !== t.pos || !mg.has(t)) {
+        mg.upload(t, t.pos, vertexNormals(t.pos, t.idx), t.idx, null);
+        this.uploadedAb.set(t, t.pos);
+      }
+      const hit = app.tubeCollisions(imp).length > 0;
+      mg.draw(t, mvp, camPos, { color: hit ? COLLISION_COLOR : imp.id === app.selectedId ? TUBE_SELECTED_COLOR : TUBE_COLOR, opacity: 1, vertexColors: false });
+    }
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
@@ -1611,7 +1614,8 @@ export class View3D extends View {
     if (!mg || !this.scanFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
     const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp)).map((imp) => imp.abutment!);
-    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs]));
+    const tubes = app.implants.map((imp) => app.tubeMesh(imp)).filter((t) => t);
+    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes]));
     if (!scans.length && !teeth.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.scanFboSize) {

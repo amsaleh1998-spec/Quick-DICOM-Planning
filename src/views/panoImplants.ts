@@ -7,7 +7,7 @@
 
 import type { App } from '../app';
 import type { ArchCurve } from '../curve';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Frame, Vec3, addScaled, cross, normalize, scale as scaleV } from '../math';
 import { segmentLoops } from './implantSections';
@@ -22,7 +22,7 @@ export interface Solid {
   pos: Float32Array;
   idx: Uint32Array;
   color: RGB;
-  kind: 'implant' | 'abutment';
+  kind: 'implant' | 'abutment' | 'tube';
 }
 
 /** Colour of a part, as the slices draw it. */
@@ -30,6 +30,7 @@ export function partColor(app: App, part: Cylinder): RGB {
   const sel = part.implant.id === app.selectedId;
   if (part.kind === 'implant') return sel ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
   if (part.kind === 'prosthetic') return PROSTHETIC_COLOR;
+  if (part.kind === 'tube') return sel ? TUBE_SELECTED_COLOR : TUBE_COLOR;
   return sel ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR;
 }
 
@@ -77,6 +78,11 @@ export function implantSolids(app: App, imp: Implant, parts: Cylinder[]): Solid[
       const m = meshOf(imp.lib.id);
       if (m) out.push({ pos: meshWorld(imp, m, platformOf(imp), imp.axis), idx: m.idx, color: partColor(app, part), kind: 'implant' });
       else if (libraryShape(imp.lib.id) !== 'pending') out.push({ ...frustum(part), color: partColor(app, part), kind: 'implant' });
+      continue;
+    }
+    if (part.kind === 'tube') {
+      const t = app.tubeMesh(imp);
+      if (t) out.push({ pos: t.pos, idx: t.idx, color: partColor(app, part), kind: 'tube' });
       continue;
     }
     if (part.libAbutment) {

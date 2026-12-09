@@ -79,6 +79,21 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
         ]
       : [['Type', 'None']],
   });
+  const t = imp.tube;
+  if (t) {
+    const hits = app.tubeCollisions(imp);
+    out.push({
+      title: 'Guide tube',
+      rows: [
+        ['Type', 'Custom (bore in the guide)'],
+        ['Bore diameter', mm(t.inner, 2)],
+        ['Outer diameter', mm(t.outer, 2)],
+        ['Height', mm(t.height, 1)],
+        ['Implant platform to tube bottom', mm(t.offset, 1)],
+        ...(hits.length ? ([['Collision', `runs into ${hits.map((h) => h.with).join(', ')}`]] as [string, string][]) : []),
+      ],
+    });
+  }
   const pos: [string, string][] = [
     ['Jaw', app.implantJaw(imp) === 'upper' ? 'Maxilla' : 'Mandible'],
     ['Inclination from vertical', `${app.implantTilt(imp).toFixed(1)}°`],
@@ -455,7 +470,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
       for (const [k, v] of sec.rows) {
         pdf.setTextColor(...INK);
         pdf.text(k, lx, y);
-        const warn = /nerve|< 2 mm/.test(v);
+        const warn = /nerve|< 2 mm|runs into/.test(v);
         if (warn) pdf.setTextColor(200, 60, 40);
         const vv = pdf.splitTextToSize(v, lw - pdf.getTextWidth(k) - 4);
         pdf.text(vv, lx + lw, y, { align: 'right' });
