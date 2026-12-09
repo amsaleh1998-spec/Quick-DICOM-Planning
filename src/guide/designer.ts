@@ -1,19 +1,27 @@
-// The surgical guide designer (loaded with the Guide panel): the passive model from what the guide
-// sits on, the offset and the path of insertion; the guide's type and design; finishing. Its heavy
-// work runs in a worker (src/guide/guideWorker.ts); what it computes is shown through app.guideView.
+// The surgical guide designer (loaded with the Guide panel), in steps with Back and Next:
+//   1 Model – what the guide sits on, the offset, the path of insertion (the passive model; the
+//     undercuts follow the path's arrow live as it is dragged);
+//   2 Tubes – the tubes and pins in the guide, the wall of the housing round each;
+//   3 Supports – a frame guide's contact surfaces (teeth clicked, or painted), a shell guide's margin;
+//   4 Build – bars (width, height, bars routed by hand), the shell's thickness; the guide is built;
+//   5 Finish – inspection windows, freeform edits;
+//   6 Export – the print-ready file, the calibration piece.
+// The guide's shape is worked out by the engine (engine/design.ts → engine/field.ts); its heavy work
+// runs in a worker (guideWorker.ts); what it computes is shown through app.guideView.
 
 import type { App, GuideTool } from '../app';
 import { Vec3, add, cross, dot, normalize, scale, sub } from '../math';
 import { scanWorld } from '../scans';
 import { isoSurface } from '../stl';
 import { TriMesh } from './tubeMesh';
-import { GuidePlan, GuideStroke, newGuidePlan } from './guidePlan';
-import type { PassiveModel } from './engine/passive';
+import { GuidePlan, GuideStroke, newGuidePlan, upgradeGuidePlan } from './guidePlan';
+import { PassiveModel, quickUndercuts } from './engine/passive';
 import { runGuideJob } from './guideClient';
-import { BoreSpec, CylSpec, GuideSpec, orientOutward } from './engine/field';
-import { NONE, Terrain, fromFrame, terrainAt, toFrame } from './engine/terrain';
-import { FrameNode, areaNode, autoBars, barOver, padNode } from './engine/frame';
-import { marginAround, tubeSupports } from './engine/shell';
+import { GuideSpec, orientOutward } from './engine/field';
+import { NONE, Terrain, fromFrame, maskMesh, terrainAt, toFrame } from './engine/terrain';
+import { DesignInfo, DesignInput, HousingInput, archOf, designGuide, housingUV, suggestContacts, teethOf } from './engine/design';
+import { MarginPoint, marginLine, suggestMargin } from './engine/margin';
+import { toothAt } from './engine/teeth';
 import { seatKey } from './engine/export';
 import { ExportSource, SeatKind, showCalibration, showGuideExport } from './exportDialog';
 import type { CalibrationSeat } from './engine/calibration';
@@ -25,6 +33,19 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 let app: App;
 /** the panel is open (its tools are on in 3D) */
 let panelOpen = false;
+
+// ---- the steps ------------------------------------------------------------------------------------
+
+const STEPS = 6;
+let step = 0;
+const stepTitle = (s: number, plan: GuidePlan) =>
+  ['Model and path of insertion', 'Tubes and pins', plan.type === 'shell' ? 'Supports: the margin' : 'Supports: contact surfaces', 'Build and settings', 'Finishing', 'Export'][s];
+
+function goStep(s: number) {
+  step = Math.max(0, Math.min(STEPS - 1, s));
+  setMode(null);
+  app.changed();
+}
 
 // ---- what it sits on ----------------------------------------------------------------------------
 
@@ -90,6 +111,8 @@ let passive: PassiveResult | null = null;
 let passiveKey = '';
 let busy: { stage: string; f: number } | null = null;
 let message: { text: string; error: boolean } | null = null;
+/** a new plan: suggest its supports once its passive model is there */
+let suggestWhenReady = false;
 
 /** The model behind the passive model's key: what it sits on and its settings. */
 const passiveKeyOf = (plan: GuidePlan, base: BaseMesh) => JSON.stringify([base.key, plan.offset, plan.path, plan.h]);
@@ -124,6 +147,14 @@ async function updatePassive() {
     if (message?.error) message = null;
     passiveRange = rangeOf(passive.Hp);
     showPassive(base);
+    if (suggestWhenReady) {
+      suggestWhenReady = false;
+      // (what was said about the path stays, the supports' word follows it)
+      const said = message;
+      if (plan.type === 'frame' && !plan.teeth.length && !plan.paint.length) suggestTheContacts(false);
+      if (plan.type === 'shell' && plan.margin.length < 3) suggestTheMargin(false);
+      if (said && !said.error && !message?.error) message = message ? { text: `${said.text} ${message.text}`, error: false } : said;
+    }
     scheduleBuild();
   } catch (e) {
     if ((e as Error).message === 'replaced') return;
@@ -135,24 +166,25 @@ async function updatePassive() {
   }
 }
 
+/** The passive model's box (world), and whether the 3D view has been framed on it since the workspace opened. */
+let passiveBox: { lo: Vec3; hi: Vec3 } | null = null;
+let framed = false;
+
 /** Put the passive model, the undercuts and the arrow's anchor on show. */
 function showPassive(base: BaseMesh) {
   const gv = app.guideView;
   if (!passive) return;
   gv.passive = passive.mesh;
-  // the undercut triangles of the base, lifted a hair along their normals (so they show over the scan)
-  const tris = passive.undercutTris;
-  const idx: number[] = [];
-  for (let t = 0; t < tris.length; t++) if (tris[t]) idx.push(base.idx[t * 3], base.idx[t * 3 + 1], base.idx[t * 3 + 2]);
-  gv.undercuts = idx.length ? liftAlongNormals({ pos: base.pos, idx: Uint32Array.from(idx) }, 0.03) : null;
+  gv.undercuts = undercutMesh(base, passive.undercutTris);
   // the anchor of the path arrow: the middle of the model's top
-  let lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
+  const lo: Vec3 = [Infinity, Infinity, Infinity], hi: Vec3 = [-Infinity, -Infinity, -Infinity];
   const P = passive.mesh.pos;
   for (let i = 0; i < P.length; i += 3)
     for (let k = 0; k < 3; k++) {
       lo[k] = Math.min(lo[k], P[i + k]);
       hi[k] = Math.max(hi[k], P[i + k]);
     }
+  passiveBox = { lo, hi };
   const c: Vec3 = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
   // on top: as far along W as the model reaches
   const W = passive.frame.W;
@@ -160,6 +192,13 @@ function showPassive(base: BaseMesh) {
   for (let i = 0; i < P.length; i += 3) top = Math.max(top, (P[i] - c[0]) * W[0] + (P[i + 1] - c[1]) * W[1] + (P[i + 2] - c[2]) * W[2]);
   gv.anchor = add(c, scale(W, Math.max(0, top)));
   gv.version++;
+}
+
+/** The base's undercut triangles, lifted a hair along their normals (so they show over the scan). */
+function undercutMesh(base: BaseMesh, tris: Uint8Array): TriMesh | null {
+  const idx: number[] = [];
+  for (let t = 0; t < tris.length; t++) if (tris[t]) idx.push(base.idx[t * 3], base.idx[t * 3 + 1], base.idx[t * 3 + 2]);
+  return idx.length ? liftAlongNormals({ pos: base.pos, idx: Uint32Array.from(idx) }, 0.03) : null;
 }
 
 function liftAlongNormals(m: TriMesh, d: number): TriMesh {
@@ -195,11 +234,13 @@ function liftAlongNormals(m: TriMesh, d: number): TriMesh {
 
 function clearPassive() {
   passive = null;
+  passiveBox = null;
   passiveKey = '';
   built = null;
+  design = null;
   buildKey = inputsKey = '';
   const gv = app.guideView;
-  gv.passive = gv.undercuts = gv.guide = null;
+  gv.passive = gv.undercuts = gv.guide = gv.contact = gv.windows = null;
   gv.anchor = null;
   gv.version++;
 }
@@ -266,25 +307,22 @@ export function pickPassive(o: Vec3, d: Vec3): Vec3 | null {
   return null;
 }
 
-/** What the guide is made of, ready for the worker (null: nothing to build yet). */
-interface BuildInput {
-  spec: GuideSpec;
-  /** tubes that reach into the passive model (the guide is cut there): name, how deep (mm) */
-  intrusions: { name: string; depth: number }[];
-}
+/** (u, v) of a world point in the passive model's frame. */
+const uvOf = (p: Vec3): [number, number] => {
+  const q = toFrame(passive!.frame, p);
+  return [q[0], q[1]];
+};
 
-function buildInput(plan: GuidePlan, pm: PassiveResult): BuildInput | null {
-  if (!plan.type) return null;
+/** The tubes of the guide's members as housings (world), and the tubes that reach into the passive model. */
+function housingsOf(plan: GuidePlan, pm: PassiveResult): { housings: HousingInput[]; intrusions: { name: string; depth: number }[] } {
   const fr = pm.frame, Hp = pm.Hp;
-  const tubes: CylSpec[] = [], bores: BoreSpec[] = [], access: BoreSpec[] = [];
-  const intrusions: BuildInput['intrusions'] = [];
+  const housings: HousingInput[] = [];
+  const intrusions: { name: string; depth: number }[] = [];
   for (const imp of guideMembers(app, plan)) {
     const e = tubeEnds(imp);
     const t = imp.tube;
     if (!e || !t) continue;
-    tubes.push({ a: e.bottom, d: e.up, h: t.height, r: t.outer / 2 });
-    bores.push({ a: e.bottom, d: e.up, r: t.inner / 2, key: seatKey(t.sleeve?.id, t.inner) });
-    access.push({ a: e.top, d: e.up, r: t.outer / 2 });
+    housings.push({ a: e.bottom, d: e.up, h: t.height, r: t.outer / 2, inner: t.inner / 2, key: seatKey(t.sleeve?.id, t.inner) });
     // its bottom rim against the passive model
     let deep = 0;
     const ax = normalize(cross(e.up, Math.abs(e.up[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0]));
@@ -296,33 +334,68 @@ function buildInput(plan: GuidePlan, pm: PassiveResult): BuildInput | null {
       const H = terrainAt(Hp, q[0], q[1]);
       if (H !== NONE) deep = Math.max(deep, H - q[2]);
     }
-    if (deep > 0.05) intrusions.push({ name: imp.name, depth: deep });
+    if (deep > 0.05) intrusions.push({ name: imp.pin ? imp.name : `Implant ${imp.name}`, depth: deep });
   }
-  const spec: GuideSpec = { kind: plan.type, h: plan.h, margin: null, thickness: plan.thickness, pads: [], areas: [], padThickness: plan.pad.thickness, bars: [], tubes, bores, access, strokes: [] };
-  if (plan.type === 'frame') {
-    spec.pads = plan.contacts.map((c) => ({ c: padNode(c, fr, Hp, 0), r: plan.pad.radius }));
-    spec.areas = plan.areas.filter((a) => a.length >= 3).map((a) => a.map((p) => toFrame(fr, p).slice(0, 2) as [number, number]));
-    const nodes: FrameNode[] = [
-      ...tubes.map((t, i) => ({ kind: 'tube' as const, index: i, p: add(t.a, scale(t.d, t.h / 2)) })),
-      ...plan.contacts.map((c, i) => ({ kind: 'pad' as const, index: i, p: padNode(c, fr, Hp, plan.pad.thickness) })),
-    ];
-    spec.areas.forEach((a, i) => {
-      const p = areaNode(a, fr, Hp, plan.pad.thickness);
-      if (p) nodes.push({ kind: 'area', index: i, p });
-    });
-    spec.bars = autoBars(nodes, plan.bar.radius, fr, Hp).map((b) => ({ pts: b.pts, r: plan.bar.radius }));
+  return { housings, intrusions };
+}
+
+/** The design's input for the engine (in the passive model's frame). */
+function designInput(plan: GuidePlan, pm: PassiveResult): DesignInput {
+  const fr = pm.frame;
+  const uv = (p: Vec3): [number, number] => {
+    const q = toFrame(fr, p);
+    return [q[0], q[1]];
+  };
+  return {
+    kind: plan.type ?? 'frame',
+    h: plan.h,
+    fr,
+    Hp: pm.Hp,
+    arch: null,
+    housings: housingsOf(plan, pm).housings,
+    wall: plan.wall,
+    teeth: plan.teeth.map((t) => {
+      const [u, v] = uv(t.p);
+      return { u, v, depth: t.depth };
+    }),
+    paint: plan.paint.map((s) => ({ pts: s.pts.map(uv), r: s.r, erase: s.erase })),
+    contactThickness: plan.contactThickness,
+    bar: plan.bar,
+    crossBars: plan.crossBars.map((b) => b.map(uv)),
+    margin: plan.margin.map((p) => toFrame(fr, p) as MarginPoint),
+    thickness: plan.thickness,
+    windows: plan.windows.map(uv),
+    strokes: plan.strokes.map((st) => ({ mode: st.mode, pts: st.pts, r: st.r })),
+  };
+}
+
+/** The design as last worked out (what the engine made of the plan), and its overlays. */
+interface Design {
+  key: string;
+  spec: GuideSpec | null;
+  info: DesignInfo | null;
+  intrusions: { name: string; depth: number }[];
+}
+let design: Design | null = null;
+
+/** Work the design out from the plan (on the page: quick), its contact surfaces and windows on show. */
+function updateDesign(plan: GuidePlan, pm: PassiveResult): Design {
+  const key = JSON.stringify([pm.key, inputsKeyOf(plan)]);
+  if (design?.key === key) return design;
+  const { intrusions } = housingsOf(plan, pm);
+  let spec: GuideSpec | null = null, info: DesignInfo | null = null;
+  if (plan.type) {
+    const r = designGuide(designInput(plan, pm));
+    info = r.info;
+    const has = r.spec.tubes.length || r.spec.contact || (r.spec.margin && r.spec.margin.length >= 3);
+    spec = has ? r.spec : null;
   }
-  // finishing: bars by hand (over the passive model, as the automatic ones), freeform strokes
-  for (const [a, b] of plan.bars) spec.bars.push({ pts: barOver(a, b, plan.bar.radius, fr, Hp), r: plan.bar.radius });
-  spec.strokes = plan.strokes.map((st) => ({ mode: st.mode, pts: st.pts, r: st.r }));
-  if (plan.type === 'shell') {
-    if (plan.margin.length < 3) return null;
-    spec.margin = plan.margin.map((p) => toFrame(fr, p).slice(0, 2) as [number, number]);
-    // each tube carried down to the shell
-    spec.bars.push(...tubeSupports(tubes, fr, Hp));
-  }
-  if (!tubes.length && !spec.pads.length && !spec.areas.length && !spec.margin) return null;
-  return { spec, intrusions };
+  design = { key, spec, info, intrusions };
+  const gv = app.guideView;
+  gv.contact = info?.contact ? maskMesh(pm.Hp, pm.frame, info.contact, 0.06) : null;
+  gv.windows = info?.windows ? maskMesh(pm.Hp, pm.frame, info.windows, 0.09) : null;
+  gv.version++;
+  return design;
 }
 
 /** The guide as last built. */
@@ -335,7 +408,6 @@ export interface BuiltGuide {
   /** each piece's volume (mm³) */
   volumes: number[];
   spec: GuideSpec;
-  intrusions: BuildInput['intrusions'];
 }
 let built: BuiltGuide | null = null;
 let buildKey = '';
@@ -347,7 +419,9 @@ export const currentGuide = () => built;
 
 function inputsKeyOf(plan: GuidePlan): string {
   const tubes = guideMembers(app, plan).map((i) => [i.id, i.center, i.axis, i.length, i.tube, i.pin?.depth]);
-  return JSON.stringify([passive?.key ?? '', plan.type, plan.members, plan.contacts, plan.areas, plan.pad, plan.bar, plan.margin, plan.thickness, plan.strokes, plan.bars, tubes]);
+  const { exports: _e, ...rest } = plan;
+  void _e;
+  return JSON.stringify([passive?.key ?? '', rest, tubes]);
 }
 
 function scheduleBuild() {
@@ -363,26 +437,27 @@ async function build() {
   const gv = app.guideView;
   if (!plan || !passive) return;
   const pm = passive;
-  const inp = buildInput(plan, pm);
-  if (!inp) {
+  const d = updateDesign(plan, pm);
+  if (!d.spec) {
     built = null;
     buildKey = '';
     if (gv.guide) (gv.guide = null), gv.version++;
     app.changed();
     return;
   }
-  const key = JSON.stringify([pm.key, inp.spec]);
+  const spec = d.spec;
+  const key = JSON.stringify([pm.key, spec]);
   if (key === buildKey) return;
   buildKey = key;
   buildBusy = true;
   setBusy('Building the guide', 0);
   try {
     const r = await runGuideJob<{ pos: Float32Array; idx: Uint32Array; tag: Uint8Array; components: number; volumes: number[] }>(
-      { type: 'build', spec: inp.spec, path: pm.path, Hp: pm.Hp },
+      { type: 'build', spec, path: pm.path, Hp: pm.Hp },
       (f, stage) => setBusy(`Building the guide: ${stage.toLowerCase()}`, f),
     );
     if (key !== buildKey) return;
-    built = { key, ...r, spec: inp.spec, intrusions: inp.intrusions };
+    built = { key, ...r, spec };
     gv.guide = { pos: r.pos, idx: r.idx };
     gv.version++;
     if (message?.error) message = null;
@@ -405,46 +480,47 @@ function guideState(): { text: string; error: boolean } | null {
   if (!plan?.type || !passive) return null;
   if (!built) {
     if (buildBusy) return null;
-    return { text: plan.type === 'frame' ? 'Choose the tubes and click contact points on the teeth: the guide is built from them.' : 'Draw the margin (or start from one around the tubes): the shell is built inside it.', error: false };
+    return { text: plan.type === 'frame' ? 'Click teeth for contact surfaces (step 3): the guide is built from them and the tubes.' : 'Suggest or draw the margin (step 3): the shell is built inside it.', error: false };
   }
   const parts: string[] = [];
   let error = false;
   if (built.components === 1) parts.push(`Guide built: one piece, ${Math.round(built.idx.length / 3).toLocaleString('en')} triangles.`);
   else {
     const v = [...built.volumes].map(Math.abs).sort((a, b) => b - a);
-    parts.push(`The guide is in ${built.components} separate pieces (${v.map((x) => `${x < 10 ? x.toFixed(1) : Math.round(x)} mm³`).join(', ')}) – add contact points or bars to join them.`);
-    error = true;
-  }
-  for (const t of built.intrusions) {
-    parts.push(`The tube of ${t.name} reaches ${t.depth.toFixed(1)} mm into the passive model; the guide is cut there – raise the tube.`);
+    parts.push(`The guide is in ${built.components} separate pieces (${v.map((x) => `${x < 10 ? x.toFixed(1) : Math.round(x)} mm³`).join(', ')}) – add contact surfaces or a bar to join them.`);
     error = true;
   }
   return { text: parts.join(' '), error };
 }
 
-// ---- contacts and soft-tissue areas in 3D -----------------------------------------------------------
+// ---- tools in 3D ------------------------------------------------------------------------------------
 
-type Mode = 'contacts' | 'area' | 'margin' | 'add' | 'remove' | 'smooth' | 'bar' | null;
+type Mode = 'teeth' | 'paint' | 'erase' | 'margin' | 'crossbar' | 'windows' | 'add' | 'remove' | 'smooth' | null;
 let mode: Mode = null;
-let areaDraft: Vec3[] | null = null;
+/** a margin being drawn point by point (when there is none), a bar being routed */
+let marginDraft: Vec3[] | null = null;
+let barDraft: Vec3[] | null = null;
 let hoverPoint: Vec3 | null = null;
 
 function setMode(m: Mode) {
-  if (m !== mode) (areaDraft = null), (barStart = null), (strokeDraft = null);
+  if (m !== mode) (marginDraft = null), (barDraft = null), (strokeDraft = null), (paintDraft = null);
   mode = m;
+  if (m === 'margin' && (app.guidePlan?.margin.length ?? 0) < 3) marginDraft = [];
+  if (m === 'crossbar') barDraft = [];
   app.changed();
 }
 
-/** Finishing: the brush's radius, the stroke being drawn, the first end of a bar by hand. */
+/** Freeform: the brush's radius, the stroke being drawn; contact paint: its brush, the stroke being painted. */
 let brush = 1.5;
+let paintBrush = 1.5;
 let strokeDraft: GuideStroke | null = null;
-let barStart: Vec3 | null = null;
+let paintDraft: { pts: Vec3[]; erase: boolean } | null = null;
 const isBrush = (m: Mode): m is 'add' | 'remove' | 'smooth' => m === 'add' || m === 'remove' || m === 'smooth';
 
 /** Where the ray first meets the built guide (world), or null. */
 export function pickGuide(o: Vec3, d: Vec3): Vec3 | null {
   const g = app.guideView.guide;
-  if (!g) return null;
+  if (!g || !app.guideView.showGuide) return null;
   const P = g.pos, I = g.idx;
   let best = Infinity;
   for (let t = 0; t < I.length; t += 3) {
@@ -468,27 +544,56 @@ export function pickGuide(o: Vec3, d: Vec3): Vec3 | null {
 }
 const pickAny = (o: Vec3, d: Vec3) => pickGuide(o, d) ?? pickPassive(o, d);
 
-/** The margin while it is drawn, or one of its points being dragged. */
-let marginDrag: { i: number; p: Vec3 } | null = null;
+/** The tooth (its label) under a world point on the passive model, or −1. */
+function toothLabel(p: Vec3): number {
+  if (!passive) return -1;
+  const [u, v] = uvOf(p);
+  return toothAt(passive.Hp, teethOf(passive.Hp), u, v)?.label ?? -1;
+}
 
-/** A margin around the guide's tubes, on the passive model. */
-function autoMargin() {
+/** A plan change from a tool: undoable, the guide built again. */
+function designChange(fn: (p: GuidePlan) => void) {
+  const plan = app.guidePlan;
+  if (!plan) return;
+  fn(plan);
+  app.commitHistory();
+  scheduleBuild();
+  app.changed();
+}
+
+/** A contact surface on each tooth next to the tubes (both sides along the arch). */
+function suggestTheContacts(commit = true) {
   const plan = app.guidePlan;
   if (!plan || !passive) return;
-  const fr = passive.frame, Hp = passive.Hp;
-  const pts = guideMembers(app, plan).map((i) => toFrame(fr, tubeEnds(i)!.bottom).slice(0, 2) as [number, number]);
-  if (!pts.length) {
-    message = { text: 'The guide has no tubes yet: give implants or pins a guide tube, or draw the margin.', error: true };
+  const pm = passive;
+  const sites = housingsOf(plan, pm).housings.map((t) => housingUV(pm.frame, t));
+  if (!sites.length) {
+    message = { text: 'The guide has no tubes yet: give implants or pins a guide tube (Implants panel), or click teeth yourself.', error: true };
     return app.changed();
   }
-  const m: Vec3[] = [];
-  for (const [u, v] of marginAround(pts, 8, 40)) {
-    const H = terrainAt(Hp, u, v);
-    if (H !== NONE) m.push(fromFrame(fr, u, v, H));
+  const pts = suggestContacts(pm.Hp, archOf(pm.Hp, null), sites);
+  plan.teeth = pts.map(([u, v]) => ({ p: fromFrame(pm.frame, u, v, terrainAt(pm.Hp, u, v)), depth: plan.depth }));
+  message = pts.length ? { text: `${pts.length} contact surface${pts.length === 1 ? '' : 's'} suggested: the tooth next to each tube on both sides.`, error: false } : { text: 'No teeth found next to the tubes: paint contact surfaces on the soft tissue instead.', error: true };
+  if (commit) app.commitHistory();
+  scheduleBuild();
+  app.changed();
+}
+
+/** The suggested margin: along the arch, the set height below the cusps, the set teeth either side. */
+function suggestTheMargin(commit = true) {
+  const plan = app.guidePlan;
+  if (!plan || !passive) return;
+  const pm = passive;
+  const arch = archOf(pm.Hp, null);
+  const sites = housingsOf(plan, pm).housings.map((t) => housingUV(pm.frame, t));
+  const m = arch ? suggestMargin(arch, pm.Hp, teethOf(pm.Hp), { below: plan.suggest.below, teeth: plan.suggest.teeth, sites }) : null;
+  if (!m || m.length < 3) {
+    message = { text: 'No margin could be suggested here: draw it on the model (Edit margin).', error: true };
+    return app.changed();
   }
-  if (m.length < 3) return;
-  plan.margin = m;
-  app.commitHistory();
+  plan.margin = m.map(([u, v, w]) => fromFrame(pm.frame, u, v, w));
+  message = null;
+  if (commit) app.commitHistory();
   scheduleBuild();
   app.changed();
 }
@@ -504,38 +609,38 @@ function marginPointAt(o: Vec3, d: Vec3): number {
   return m.length >= 3 ? best : -1;
 }
 
-/** Distance from the ray to the segment ab (closest approach). */
-function raySegmentDistance(o: Vec3, d: Vec3, a: Vec3, b: Vec3): number {
-  const n = 24;
-  let best = Infinity;
-  for (let k = 0; k <= n; k++) best = Math.min(best, rayPointDistance(o, d, add(a, scale(sub(b, a), k / n))));
-  return best;
+/** The margin's line on the model between its points (world), for drawing. */
+function marginLineWorld(m: Vec3[]): Vec3[] {
+  if (!passive || m.length < 2) return m;
+  const fr = passive.frame;
+  const pts = marginLine(m.map((p) => toFrame(fr, p)), passive.Hp, 0.5).pts;
+  return pts.filter((p) => p[2] !== NONE).map(([u, v, w]) => fromFrame(fr, u, v, w));
 }
 
-function closeArea() {
+function finishDraft() {
   const plan = app.guidePlan;
-  if (plan && areaDraft && areaDraft.length >= 3) {
-    if (mode === 'margin') plan.margin = areaDraft;
-    else plan.areas.push(areaDraft);
-    app.commitHistory();
-    scheduleBuild();
+  if (plan && mode === 'margin' && marginDraft && marginDraft.length >= 3) {
+    const m = marginDraft;
+    designChange((p) => (p.margin = m));
+    marginDraft = null;
+  } else if (plan && mode === 'crossbar' && barDraft && barDraft.length >= 2) {
+    const b = barDraft;
+    designChange((p) => p.crossBars.push(b));
+    barDraft = [];
   }
-  areaDraft = null;
   app.changed();
 }
 
 function onKey(e: KeyboardEvent) {
-  if (panelOpen && mode === 'bar' && barStart && e.key === 'Escape') {
-    barStart = null;
+  if (!panelOpen) return;
+  const draft = mode === 'margin' ? marginDraft : mode === 'crossbar' ? barDraft : null;
+  if (!draft) return;
+  if (e.key === 'Enter') finishDraft();
+  else if (e.key === 'Escape') {
+    if (mode === 'margin') marginDraft = (app.guidePlan?.margin.length ?? 0) < 3 ? [] : null;
+    else barDraft = [];
     app.changed();
-    e.preventDefault();
-    e.stopPropagation();
-    return;
-  }
-  if (!panelOpen || (mode !== 'area' && mode !== 'margin') || !areaDraft) return;
-  if (e.key === 'Enter') closeArea();
-  else if (e.key === 'Escape') (areaDraft = null), app.changed();
-  else if (e.key === 'Backspace') areaDraft.pop(), app.changed();
+  } else if (e.key === 'Backspace' && draft.length) draft.pop(), app.changed();
   else return;
   e.preventDefault();
   e.stopPropagation();
@@ -543,128 +648,132 @@ function onKey(e: KeyboardEvent) {
 
 const dist3 = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** A click with a tool on: a contact added or removed, a corner of an area. */
+/** A click with a tool on. */
 function clickAt(o: Vec3, d: Vec3): boolean {
   const plan = app.guidePlan;
-  if (!plan || !mode || !panelOpen) return false;
-  if (mode === 'bar') {
-    const q = pickAny(o, d);
-    if (!q) return false;
-    if (!barStart) barStart = q;
-    else {
-      plan.bars.push([barStart, q]);
-      barStart = null;
-      app.commitHistory();
-      scheduleBuild();
+  if (!plan || !mode || !panelOpen || !passive) return false;
+  if (isBrush(mode) || mode === 'paint' || mode === 'erase') return false;
+  const p = pickPassive(o, d);
+  if (!p) return false;
+  if (mode === 'teeth' || mode === 'windows') {
+    const label = toothLabel(p);
+    const list = mode === 'teeth' ? plan.teeth.map((t) => t.p) : plan.windows;
+    // a click on a tooth that has one takes it off
+    const i = label >= 0 ? list.findIndex((q) => toothLabel(q) === label) : -1;
+    if (i >= 0) designChange((pl) => (mode === 'teeth' ? pl.teeth.splice(i, 1) : pl.windows.splice(i, 1)));
+    else if (label < 0) {
+      message = { text: mode === 'teeth' ? 'No tooth there: paint a contact surface on the soft tissue instead.' : 'Windows go over teeth: click a tooth.', error: true };
+      app.changed();
+    } else {
+      if (message?.error) message = null;
+      designChange((pl) => (mode === 'teeth' ? pl.teeth.push({ p, depth: pl.depth }) : pl.windows.push(p)));
     }
+    return true;
+  }
+  if (mode === 'crossbar' && barDraft) {
+    // a click on the last point finishes the bar
+    if (barDraft.length >= 2 && dist3(barDraft[barDraft.length - 1], p) < 1.5) return finishDraft(), true;
+    barDraft.push(p);
     app.changed();
     return true;
   }
-  if (isBrush(mode)) return false;
-  const p = pickPassive(o, d);
-  if (!p) return false;
-  if (mode === 'contacts') {
-    const i = plan.contacts.findIndex((c) => dist3(c, p) < plan.pad.radius);
-    if (i >= 0) plan.contacts.splice(i, 1);
-    else plan.contacts.push(p);
-    app.commitHistory();
-    scheduleBuild();
-  } else if (mode === 'margin' && plan.margin.length >= 3 && !areaDraft) {
+  if (mode === 'margin') {
+    if (marginDraft) {
+      if (marginDraft.length >= 3 && dist3(marginDraft[0], p) < 1.5) return finishDraft(), true;
+      marginDraft.push(p);
+      app.changed();
+      return true;
+    }
     // a click on the line puts a point there
     const m = plan.margin;
-    let best = -1, bd = 1.2;
+    let best = -1, bd = 1.5;
     for (let i = 0; i < m.length; i++) {
-      const dd = raySegmentDistance(o, d, m[i], m[(i + 1) % m.length]);
-      if (dd < bd) (bd = dd), (best = i);
+      const seg = marginLineWorld([m[i], m[(i + 1) % m.length]]);
+      for (const q of seg) {
+        const dd = rayPointDistance(o, d, q);
+        if (dd < bd) (bd = dd), (best = i);
+      }
     }
     if (best < 0) return false;
-    m.splice(best + 1, 0, p);
-    app.commitHistory();
-    scheduleBuild();
-  } else {
-    if (areaDraft && areaDraft.length >= 3 && dist3(areaDraft[0], p) < 1.5) return closeArea(), true;
-    (areaDraft ??= []).push(p);
+    designChange((pl) => pl.margin.splice(best + 1, 0, p));
+    return true;
   }
-  app.changed();
-  return true;
+  return false;
 }
+
+/** The margin's point being dragged. */
+let marginDrag: { i: number; p: Vec3 } | null = null;
 
 function drawDesign(o: CanvasRenderingContext2D, project: (w: Vec3) => [number, number] | null) {
   const plan = app.guidePlan;
   if (!plan) return;
   o.save();
-  if (strokeDraft && strokeDraft.pts.length) {
-    const q = strokeDraft.pts.map(project).filter((x): x is [number, number] => !!x);
-    o.strokeStyle = strokeDraft.mode === 'remove' ? 'rgba(255,120,110,0.7)' : strokeDraft.mode === 'smooth' ? 'rgba(160,200,255,0.7)' : 'rgba(246,238,214,0.75)';
-    o.lineCap = o.lineJoin = 'round';
-    // as wide on screen as the brush
-    const a = project(strokeDraft.pts[0]);
-    const b = project(add(strokeDraft.pts[0], scale(app.view3d.screenRight(), strokeDraft.r)));
+  o.lineCap = o.lineJoin = 'round';
+  // a stroke being drawn (freeform or contact paint), as wide on screen as its brush
+  const stroke = strokeDraft ? { pts: strokeDraft.pts, r: strokeDraft.r, color: strokeDraft.mode === 'remove' ? 'rgba(255,120,110,0.7)' : strokeDraft.mode === 'smooth' ? 'rgba(160,200,255,0.7)' : 'rgba(246,238,214,0.75)' } : paintDraft ? { pts: paintDraft.pts, r: paintBrush, color: paintDraft.erase ? 'rgba(255,120,110,0.6)' : 'rgba(92,176,255,0.65)' } : null;
+  if (stroke && stroke.pts.length) {
+    const q = stroke.pts.map(project).filter((x): x is [number, number] => !!x);
+    o.strokeStyle = stroke.color;
+    const a = project(stroke.pts[0]);
+    const b = project(add(stroke.pts[0], scale(app.view3d.screenRight(), stroke.r)));
     o.lineWidth = a && b ? Math.max(3, 2 * Math.hypot(b[0] - a[0], b[1] - a[1])) : 6;
     o.beginPath();
     q.forEach((x, i) => (i ? o.lineTo(x[0], x[1]) : o.moveTo(x[0], x[1])));
     if (q.length === 1) o.lineTo(q[0][0] + 0.1, q[0][1]);
     o.stroke();
   }
-  if (barStart) {
-    const x = project(barStart);
-    if (x) {
-      o.beginPath();
-      o.arc(x[0], x[1], 6, 0, Math.PI * 2);
-      o.fillStyle = 'rgba(246,238,214,0.95)';
-      o.fill();
-      o.font = '11px system-ui, sans-serif';
-      o.fillText('bar from here – click where it ends', x[0] + 9, x[1] - 8);
-    }
-  }
-  // the soft-tissue areas, and the one being drawn
-  const poly = (pts: Vec3[], closed: boolean, color: string, dash: number[]) => {
+  const line = (pts: Vec3[], closed: boolean, color: string, dash: number[], width = 2) => {
     const q = pts.map(project);
-    if (q.some((x) => !x)) return;
     o.setLineDash(dash);
     o.strokeStyle = color;
-    o.lineWidth = 2;
+    o.lineWidth = width;
     o.beginPath();
-    q.forEach((x, i) => (i ? o.lineTo(x![0], x![1]) : o.moveTo(x![0], x![1])));
-    if (closed) o.closePath();
+    let pen = false;
+    for (const x of q) {
+      if (!x) {
+        pen = false;
+        continue;
+      }
+      if (pen) o.lineTo(x[0], x[1]);
+      else o.moveTo(x[0], x[1]), (pen = true);
+    }
+    if (closed && q[0] && pen) o.lineTo(q[0][0], q[0][1]);
     o.stroke();
     o.setLineDash([]);
+  };
+  const dots = (pts: Vec3[], color: string, r = 3.5) => {
     o.fillStyle = color;
-    for (const x of q) {
+    for (const p of pts) {
+      const x = project(p);
+      if (!x) continue;
       o.beginPath();
-      o.arc(x![0], x![1], 3, 0, Math.PI * 2);
+      o.arc(x[0], x[1], r, 0, Math.PI * 2);
       o.fill();
+      o.lineWidth = 1.2;
+      o.strokeStyle = '#1b1b1d';
+      o.stroke();
     }
   };
-  if (plan.type === 'shell') {
+  // the shell's margin: its line on the model, its points (in the supports step, and while editing)
+  if (plan.type === 'shell' && (step === 2 || mode === 'margin')) {
     const m = marginDrag ? plan.margin.map((p, i) => (i === marginDrag!.i ? marginDrag!.p : p)) : plan.margin;
-    if (m.length >= 3) poly(m, true, mode === 'margin' ? '#ffd27a' : 'rgba(255,210,122,0.8)', []);
-    if (areaDraft?.length) poly(hoverPoint && mode === 'margin' ? [...areaDraft, hoverPoint] : areaDraft, false, '#ffd27a', [5, 4]);
-    o.restore();
-    return;
-  }
-  plan.areas.forEach((a, i) => {
-    poly(a, true, 'rgba(246,238,214,0.95)', []);
-    const c = project(a[0]);
-    if (c) {
-      o.font = '11px system-ui, sans-serif';
-      o.fillStyle = '#f6eed6';
-      o.fillText(`Area ${i + 1}`, c[0] + 6, c[1] - 6);
+    if (m.length >= 3) {
+      line(marginLineWorld([...m, m[0]]), false, mode === 'margin' ? '#ffd27a' : 'rgba(255,210,122,0.85)', [], 2.5);
+      if (mode === 'margin') dots(m, '#ffd27a');
     }
-  });
-  if (areaDraft?.length) poly(hoverPoint && mode === 'area' ? [...areaDraft, hoverPoint] : areaDraft, false, '#f6eed6', [5, 4]);
-  // the contact points
-  plan.contacts.forEach((c) => {
-    const x = project(c);
-    if (!x) return;
-    o.beginPath();
-    o.arc(x[0], x[1], 5, 0, Math.PI * 2);
-    o.fillStyle = 'rgba(246,238,214,0.95)';
-    o.fill();
-    o.lineWidth = 1.5;
-    o.strokeStyle = '#3a3426';
-    o.stroke();
-  });
+    if (marginDraft?.length) {
+      const pts = hoverPoint ? [...marginDraft, hoverPoint] : marginDraft;
+      line(marginLineWorld(pts), false, '#ffd27a', [5, 4]);
+      dots(marginDraft, '#ffd27a');
+    }
+  }
+  // bars routed by hand: their points (the bars themselves are in the guide)
+  if (step === 3) for (const b of plan.crossBars) line(b, false, 'rgba(246,238,214,0.6)', [3, 4], 1.5), dots(b, 'rgba(246,238,214,0.9)', 3);
+  if (barDraft?.length) {
+    const pts = hoverPoint ? [...barDraft, hoverPoint] : barDraft;
+    line(pts, false, '#f6eed6', [5, 4]);
+    dots(barDraft, '#f6eed6');
+  }
   o.restore();
 }
 
@@ -672,29 +781,52 @@ function drawDesign(o: CanvasRenderingContext2D, project: (w: Vec3) => [number, 
 
 const ARROW = 18; // mm from the anchor to the handle
 let dragPath: Vec3 | null = null;
+/** live undercuts while the arrow is dragged: the last direction shown, when it was worked out */
+let liveAt = 0;
+let livePath: Vec3 | null = null;
 
-function tilt(plan: GuidePlan): { tilt: number; occlusal: Vec3 } {
+function tilt(plan: GuidePlan, p = plan.path): number {
   const occ = occlusalPath(plan);
-  const p = plan.path ?? occ;
-  return { tilt: (Math.acos(Math.min(1, Math.max(-1, dot(p, occ)))) * 180) / Math.PI, occlusal: occ };
+  return (Math.acos(Math.min(1, Math.max(-1, dot(p ?? occ, occ)))) * 180) / Math.PI;
 }
 
+/** The undercuts along the path being dragged (a coarse quick look; the passive model's follow on release). */
+function liveUndercuts() {
+  if (!dragPath || !baseCache || dragPath === livePath) return;
+  const now = performance.now();
+  if (now - liveAt < 90) {
+    setTimeout(liveUndercuts, 100);
+    return;
+  }
+  const t0 = performance.now();
+  const r = quickUndercuts(baseCache.pos, baseCache.idx, dragPath);
+  livePath = dragPath;
+  app.guideView.undercuts = undercutMesh(baseCache, r.tris);
+  liveArea = r.area;
+  app.guideView.version++;
+  // (how long it took sets how often: never more than about a third of the time)
+  liveAt = performance.now() + 2 * (performance.now() - t0);
+  app.requestRender();
+}
+let liveArea: number | null = null;
+
 const tool: GuideTool = {
+  active: () => panelOpen && mode !== null,
   down(o, d) {
     const plan = app.guidePlan;
     const gv = app.guideView;
-    if (!plan?.path || !gv.anchor || !panelOpen) return false;
+    if (!plan?.path || !panelOpen) return false;
     // a point of the margin: dragged
-    if (mode === 'margin' && !areaDraft) {
+    if (mode === 'margin' && !marginDraft) {
       const i = marginPointAt(o, d);
       if (i >= 0) {
         marginDrag = { i, p: plan.margin[i] };
         return true;
       }
     }
-    const handle = add(gv.anchor, scale(plan.path, -ARROW));
-    if (rayPointDistance(o, d, handle) <= 2.2) {
+    if (step === 0 && gv.anchor && rayPointDistance(o, d, add(gv.anchor, scale(plan.path, -ARROW))) <= 2.2) {
       dragPath = plan.path;
+      livePath = plan.path;
       return true;
     }
     // a freeform stroke starts on the guide (or on the passive model, to add where there is none)
@@ -705,12 +837,26 @@ const tool: GuideTool = {
       app.requestRender();
       return true;
     }
+    // contact paint, on the model
+    if (mode === 'paint' || mode === 'erase') {
+      const p = pickPassive(o, d);
+      if (!p) return false;
+      paintDraft = { pts: [p], erase: mode === 'erase' };
+      app.requestRender();
+      return true;
+    }
     return false;
   },
   move(o, d) {
     if (strokeDraft) {
       const p = strokeDraft.mode === 'add' ? pickAny(o, d) : pickGuide(o, d);
       if (p && dist3(p, strokeDraft.pts[strokeDraft.pts.length - 1]) >= Math.max(0.2, strokeDraft.r / 3)) strokeDraft.pts.push(p);
+      app.requestRender();
+      return;
+    }
+    if (paintDraft) {
+      const p = pickPassive(o, d);
+      if (p && dist3(p, paintDraft.pts[paintDraft.pts.length - 1]) >= Math.max(0.2, paintBrush / 3)) paintDraft.pts.push(p);
       app.requestRender();
       return;
     }
@@ -734,27 +880,27 @@ const tool: GuideTool = {
     const occ = occlusalPath(app.guidePlan!);
     if (dot(W, occ) > -Math.cos(Math.PI / 4)) return;
     dragPath = scale(W, -1);
+    liveUndercuts();
     app.requestRender();
   },
   up() {
     const plan = app.guidePlan;
     if (strokeDraft) {
-      if (plan) {
-        plan.strokes.push(strokeDraft);
-        app.commitHistory();
-        scheduleBuild();
-      }
+      const s = strokeDraft;
       strokeDraft = null;
-      app.changed();
+      designChange((p) => p.strokes.push(s));
+      return;
+    }
+    if (paintDraft) {
+      const s = paintDraft;
+      paintDraft = null;
+      designChange((p) => p.paint.push({ pts: s.pts, r: paintBrush, erase: s.erase }));
       return;
     }
     if (marginDrag) {
-      if (plan && plan.margin[marginDrag.i] !== marginDrag.p) {
-        plan.margin[marginDrag.i] = marginDrag.p;
-        app.commitHistory();
-        scheduleBuild();
-      }
+      const m = marginDrag;
       marginDrag = null;
+      if (plan && plan.margin[m.i] !== m.p) designChange((p) => (p.margin[m.i] = m.p));
       app.changed();
       return;
     }
@@ -764,31 +910,29 @@ const tool: GuideTool = {
       void updatePassive();
     }
     dragPath = null;
+    livePath = null;
+    liveArea = null;
     app.changed();
   },
   click: (o, d) => clickAt(o, d),
   rightClick(o, d) {
     // a right click on a point of the margin removes it (a margin keeps three)
     const plan = app.guidePlan;
-    if (!plan || mode !== 'margin' || areaDraft || plan.margin.length <= 3) return;
+    if (!plan || mode !== 'margin' || marginDraft || plan.margin.length <= 3) return;
     const i = marginPointAt(o, d);
     if (i < 0) return;
-    plan.margin.splice(i, 1);
-    app.commitHistory();
-    scheduleBuild();
-    app.changed();
+    designChange((p) => p.margin.splice(i, 1));
   },
   hover(o, d) {
     const plan = app.guidePlan;
     const gv = app.guideView;
-    if (!plan?.path || !gv.anchor || !panelOpen) return null;
-    if (rayPointDistance(o, d, add(gv.anchor, scale(plan.path, -ARROW))) <= 2.2) return 'grab';
+    if (!plan?.path || !panelOpen) return null;
+    if (step === 0 && gv.anchor && rayPointDistance(o, d, add(gv.anchor, scale(plan.path, -ARROW))) <= 2.2) return 'grab';
     if (!mode) return null;
     if (isBrush(mode)) return (mode === 'add' ? pickAny(o, d) : pickGuide(o, d)) ? 'crosshair' : null;
-    if (mode === 'bar') return pickAny(o, d) ? 'crosshair' : null;
-    if (mode === 'margin' && !areaDraft && plan.margin.some((p) => rayPointDistance(o, d, p) < 1.2)) return 'move';
+    if (mode === 'margin' && !marginDraft && plan.margin.some((p) => rayPointDistance(o, d, p) < 1.2)) return 'move';
     const p = pickPassive(o, d);
-    if ((mode === 'area' || mode === 'margin') && areaDraft?.length) {
+    if (marginDraft?.length || barDraft?.length) {
       hoverPoint = p;
       app.requestRender();
     }
@@ -797,8 +941,9 @@ const tool: GuideTool = {
   draw(o, project) {
     const plan = app.guidePlan;
     const gv = app.guideView;
-    if (!plan?.path || !gv.anchor || !panelOpen) return;
+    if (!plan?.path || !panelOpen) return;
     drawDesign(o, project);
+    if (step !== 0 || !gv.anchor) return;
     const path = dragPath ?? plan.path;
     const a = project(gv.anchor), h = project(add(gv.anchor, scale(path, -ARROW)));
     if (!a || !h) return;
@@ -826,7 +971,8 @@ const tool: GuideTool = {
     o.stroke();
     o.font = '12px system-ui, sans-serif';
     o.fillStyle = '#cfe7ff';
-    o.fillText(`path of insertion · ${tilt({ ...plan, path }).tilt.toFixed(1)}°`, h[0] + 11, h[1] - 8);
+    const live = dragPath && liveArea !== null ? ` · ${Math.round(liveArea)} mm² undercut` : '';
+    o.fillText(`path of insertion · ${tilt(plan, path).toFixed(1)}°${live}`, h[0] + 11, h[1] - 8);
     o.restore();
   },
 };
@@ -847,6 +993,7 @@ function showProgress() {
   }
 }
 
+/** A change to what the passive model is made of: computed again. */
 function changePlan(fn: (p: GuidePlan) => void) {
   const plan = app.guidePlan;
   if (!plan) return;
@@ -868,6 +1015,8 @@ async function start(type: 'frame' | 'shell') {
   plan.type = type;
   app.guidePlan = plan;
   plan.path = occlusalPath(plan);
+  step = 0;
+  suggestWhenReady = true;
   app.commitHistory();
   app.changed();
   await suggest();
@@ -883,7 +1032,7 @@ async function suggest() {
   try {
     const r = await runGuideJob<{ path: Vec3; area: number; startArea: number }>({ type: 'suggest', pos: base.pos, idx: base.idx, start: occlusalPath(plan), region: null });
     plan.path = r.path;
-    const t = tilt(plan).tilt;
+    const t = tilt(plan);
     message = {
       text:
         r.startArea < 0.5
@@ -904,15 +1053,23 @@ async function suggest() {
 
 function bindPanel() {
   $('btn-guide-start-frame').onclick = () => void start('frame');
+  $('btn-guide-start-shell').onclick = () => void start('shell');
   $('btn-guide-export').onclick = () => exportGuide();
   $('btn-guide-calibration').onclick = () => calibration();
-  $('btn-guide-start-shell').onclick = () => void start('shell');
   $('btn-guide-delete').onclick = () => {
     app.guidePlan = null;
     clearPassive();
     app.commitHistory();
     app.changed();
   };
+  // the steps
+  $('guide-steps').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-step]');
+    if (b) goStep(Number(b.dataset.step));
+  };
+  $('btn-guide-back').onclick = () => goStep(step - 1);
+  $('btn-guide-next').onclick = () => goStep(step + 1);
+  // 1 model and path
   $<HTMLSelectElement>('guide-base').onchange = (e) => {
     const [kind, id] = (e.target as HTMLSelectElement).value.split(':');
     changePlan((p) => {
@@ -926,6 +1083,7 @@ function bindPanel() {
   };
   $<HTMLSelectElement>('guide-h').onchange = (e) => changePlan((p) => (p.h = Number((e.target as HTMLSelectElement).value)));
   $('btn-guide-suggest').onclick = () => void suggest();
+  $('btn-guide-occlusal').onclick = () => changePlan((p) => (p.path = occlusalPath(p)));
   $('btn-guide-view').onclick = () => {
     const f = app.view3d.viewDirection();
     changePlan((p) => {
@@ -938,84 +1096,105 @@ function bindPanel() {
     app.changed();
   };
   $<HTMLInputElement>('guide-show-undercuts').onchange = (e) => {
-    app.guideView.showUndercuts = (e.target as HTMLInputElement).checked;
+    showUndercuts = (e.target as HTMLInputElement).checked;
     app.changed();
   };
-  $<HTMLInputElement>('guide-show-guide').onchange = (e) => {
-    app.guideView.showGuide = (e.target as HTMLInputElement).checked;
-    app.changed();
+  // what is shown in 3D
+  const show = (id: string, set: (v: boolean) => void) => {
+    $<HTMLInputElement>(id).onchange = (e) => {
+      set((e.target as HTMLInputElement).checked);
+      app.changed();
+    };
   };
-  $<HTMLInputElement>('guide-show-cbct').onchange = (e) => {
-    app.guideView.showCbct = (e.target as HTMLInputElement).checked;
-    app.changed();
+  show('guide-show-guide', (v) => (app.guideView.showGuide = v));
+  show('guide-show-model', (v) => (app.guideView.showBase = v));
+  show('guide-show-cbct', (v) => (app.guideView.showCbct = v));
+  show('guide-show-others', (v) => (app.guideView.showOthers = v));
+  // numbers that are part of the design: each change builds the guide again
+  const num = (id: string, lo: number, hi: number, set: (p: GuidePlan, v: number) => void) => {
+    $<HTMLInputElement>(id).onchange = (e) => {
+      const v = Number((e.target as HTMLInputElement).value);
+      if (Number.isFinite(v) && v > 0) designChange((p) => set(p, Math.max(lo, Math.min(hi, v))));
+    };
   };
-  $<HTMLInputElement>('guide-show-others').onchange = (e) => {
-    app.guideView.showOthers = (e.target as HTMLInputElement).checked;
-    app.changed();
-  };
-  // the design: members, contacts, areas, sizes – each change builds the guide again
-  const design = (fn: (p: GuidePlan) => void) => {
-    const plan = app.guidePlan;
-    if (!plan) return;
-    fn(plan);
-    app.commitHistory();
-    scheduleBuild();
-    app.changed();
-  };
+  // 2 tubes
   $('guide-members').onchange = (e) => {
     const box = e.target as HTMLInputElement;
     const id = Number(box.dataset.id);
-    design((p) => {
+    designChange((p) => {
       const now = guideMembers(app, p).map((i) => i.id);
       p.members = box.checked ? [...new Set([...now, id])] : now.filter((x) => x !== id);
     });
   };
-  $('btn-guide-contacts').onclick = () => setMode(mode === 'contacts' ? null : 'contacts');
-  $('btn-guide-area').onclick = () => setMode(mode === 'area' ? null : 'area');
-  $('guide-areas').onclick = (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-area]');
-    if (b) design((p) => p.areas.splice(Number(b.dataset.area), 1));
-  };
-  $('guide-rest-info').onclick = (e) => {
-    if ((e.target as HTMLElement).closest('#btn-guide-clear-contacts')) design((p) => (p.contacts = []));
-  };
-  const num = (id: string, lo: number, hi: number, set: (p: GuidePlan, v: number) => void) => {
-    $<HTMLInputElement>(id).onchange = (e) => {
-      const v = Number((e.target as HTMLInputElement).value);
-      if (Number.isFinite(v) && v > 0) design((p) => set(p, Math.max(lo, Math.min(hi, v))));
-    };
-  };
-  $('guide-type-frame').onclick = () => design((p) => (p.type = 'frame'));
-  $('guide-type-shell').onclick = () => design((p) => (p.type = 'shell'));
-  $('btn-guide-margin').onclick = () => {
-    setMode(mode === 'margin' ? null : 'margin');
-    if (mode === 'margin' && (app.guidePlan?.margin.length ?? 0) < 3) areaDraft = [];
-    app.changed();
-  };
-  $('btn-guide-margin-auto').onclick = () => autoMargin();
-  $('guide-margin-info').onclick = (e) => {
-    if ((e.target as HTMLElement).closest('#btn-guide-margin-clear')) design((p) => (p.margin = []));
-  };
-  num('guide-thickness', 1, 5, (p, v) => (p.thickness = v));
-  $('guide-finish-box').querySelector('.guide-finish-tools')!.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-ftool]');
-    if (b) setMode(mode === b.dataset.ftool ? null : (b.dataset.ftool as Mode));
+  num('guide-wall', 0.6, 3, (p, v) => (p.wall = v));
+  // 3 supports
+  const toggle = (id: string, m: Mode) => ($(id).onclick = () => setMode(mode === m ? null : m));
+  toggle('btn-guide-teeth', 'teeth');
+  toggle('btn-guide-paint', 'paint');
+  toggle('btn-guide-erase', 'erase');
+  toggle('btn-guide-margin', 'margin');
+  $('btn-guide-suggest-contacts').onclick = () => suggestTheContacts();
+  $('btn-guide-margin-suggest').onclick = () => suggestTheMargin();
+  num('guide-depth', 0.5, 6, (p, v) => {
+    // the depth of every tooth's contact surface (and of the next click's)
+    p.depth = v;
+    p.teeth = p.teeth.map((t) => ({ ...t, depth: v }));
   });
+  num('guide-contact-t', 1, 4, (p, v) => (p.contactThickness = v));
+  $<HTMLInputElement>('guide-brush-paint').onchange = (e) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    if (Number.isFinite(v) && v > 0) paintBrush = Math.max(0.5, Math.min(4, v));
+  };
+  // the suggestion's settings suggest the margin again (one step to undo)
+  $<HTMLInputElement>('guide-below').onchange = (e) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    if (!app.guidePlan || !Number.isFinite(v) || v <= 0) return;
+    app.guidePlan.suggest.below = Math.max(1, Math.min(8, v));
+    suggestTheMargin();
+  };
+  $<HTMLSelectElement>('guide-cover').onchange = (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    if (!app.guidePlan) return;
+    app.guidePlan.suggest.teeth = v === 'all' ? 'all' : Number(v);
+    suggestTheMargin();
+  };
+  $('guide-contact-info').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-clear]');
+    if (b?.dataset.clear === 'teeth') designChange((p) => (p.teeth = []));
+    if (b?.dataset.clear === 'paint') designChange((p) => (p.paint = []));
+  };
+  $('guide-margin-info').onclick = (e) => {
+    if ((e.target as HTMLElement).closest('button[data-clear]')) {
+      designChange((p) => (p.margin = []));
+      if (mode === 'margin') marginDraft = [];
+    }
+  };
+  // 4 build
+  num('guide-thickness', 1, 5, (p, v) => (p.thickness = v));
+  num('guide-bar-w', 2, 8, (p, v) => (p.bar = { ...p.bar, width: v }));
+  num('guide-bar-h', 1.5, 5, (p, v) => (p.bar = { ...p.bar, height: v }));
+  toggle('btn-guide-crossbar', 'crossbar');
+  $('guide-crossbars').onclick = (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bar]');
+    if (b) designChange((p) => p.crossBars.splice(Number(b.dataset.bar), 1));
+  };
+  // 5 finishing
+  toggle('btn-guide-windows', 'windows');
+  $('guide-window-info').onclick = (e) => {
+    if ((e.target as HTMLElement).closest('button[data-clear]')) designChange((p) => (p.windows = []));
+  };
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#panel-guide button[data-ftool]')) b.onclick = () => setMode(mode === b.dataset.ftool ? null : (b.dataset.ftool as Mode));
   $<HTMLInputElement>('guide-brush').onchange = (e) => {
     const v = Number((e.target as HTMLInputElement).value);
     if (Number.isFinite(v) && v > 0) brush = Math.max(0.5, Math.min(4, v));
   };
-  $('guide-bars').onclick = (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-bar]');
-    if (b) design((p) => p.bars.splice(Number(b.dataset.bar), 1));
-  };
   $('guide-finish-info').onclick = (e) => {
-    if ((e.target as HTMLElement).closest('#btn-guide-strokes-clear')) design((p) => (p.strokes = []));
+    if ((e.target as HTMLElement).closest('button[data-clear]')) designChange((p) => (p.strokes = []));
   };
-  num('guide-pad-d', 2, 10, (p, v) => (p.pad.radius = v / 2));
-  num('guide-pad-t', 0.8, 4, (p, v) => (p.pad.thickness = v));
-  num('guide-bar-d', 1.5, 5, (p, v) => (p.bar.radius = v / 2));
 }
+
+/** the "Undercuts" box (they are shown in the first step only) */
+let showUndercuts = true;
 
 /** Set up once (the module has loaded). */
 export function initDesigner(a: App) {
@@ -1024,10 +1203,15 @@ export function initDesigner(a: App) {
   window.addEventListener('keydown', onKey, true);
   app.guideDesigner = { pick: pickPassive, guide: () => built, passive: () => passive };
   app.onGuideRestored = () => {
-    if (app.guidePlan) void updatePassive();
-    else clearPassive();
+    if (app.guidePlan) {
+      upgradeGuidePlan(app.guidePlan);
+      void updatePassive();
+    } else clearPassive();
   };
-  if (app.guidePlan) void updatePassive();
+  if (app.guidePlan) {
+    upgradeGuidePlan(app.guidePlan);
+    void updatePassive();
+  }
 }
 
 // ---- export --------------------------------------------------------------------------------------
@@ -1063,8 +1247,8 @@ const exportSource: ExportSource = {
     const plan = app.guidePlan;
     if (!plan || !passive || !built || busy || buildBusy) return null;
     // only the guide as it is now (not one built before the last change)
-    const inp = buildInput(plan, passive);
-    if (!inp || JSON.stringify([passive.key, inp.spec]) !== built.key) return null;
+    const d = updateDesign(plan, passive);
+    if (!d.spec || JSON.stringify([passive.key, d.spec]) !== built.key) return null;
     return { spec: built.spec, path: passive.path, Hp: passive.Hp, components: built.components };
   },
   record(r) {
@@ -1082,9 +1266,27 @@ export const exportGuide = () => showGuideExport(app, exportHooks, exportSource)
 /** A calibration piece: for this seat, or chosen in the dialog (the guide's seats first). */
 export const calibration = (seat?: CalibrationSeat) => showCalibration(app, exportHooks, { seat, seats: seatKinds() });
 
+// ---- the panel's refresh ----------------------------------------------------------------------------
+
+const esc = (t: string) => t.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
+function setHtml(id: string, html: string) {
+  const el = $(id);
+  if (el.innerHTML !== html) el.innerHTML = html;
+}
+const field = (id: string, v: number) => {
+  const el = $<HTMLInputElement>(id);
+  if (document.activeElement !== el) el.value = String(+v.toFixed(2));
+};
+
 /** The app's refresh: the panel's fields, its tools in 3D while it is open. */
 export function refreshDesigner(open: boolean) {
   panelOpen = open;
+  // the workspace opens framed on the model (once each time it opens: the user's view is kept after that)
+  if (!app.guideWorkspace) framed = false;
+  else if (!framed && passiveBox) {
+    framed = true;
+    app.view3d.fitBox(passiveBox.lo, passiveBox.hi, jawOf(app.guidePlan!) === 'upper');
+  }
   app.guideTool = open ? tool : null;
   const plan = app.guidePlan;
   $('guide-start').classList.toggle('hidden', !!plan);
@@ -1096,106 +1298,156 @@ export function refreshDesigner(open: boolean) {
     const k = b.kind === 'scan' ? (s?.transform ? `scan${s.id}|${s.transform.join(',')}|${s.mesh.pos.length}` : '') : `seg${b.id}|${app.seg.version}`;
     if (passive && baseCache && k !== baseCache.key && !busy) void updatePassive();
   }
+  if (!open && mode) (mode = null), (marginDraft = barDraft = null);
   if (!plan) return;
+  const gv = app.guideView;
+  // the undercuts in the first step only (in the others they would hide the contact surfaces)
+  const uc = showUndercuts && step === 0 && open;
+  if (gv.showUndercuts !== uc) (gv.showUndercuts = uc), app.requestRender();
+  $('guide-body').classList.toggle('kind-frame', plan.type !== 'shell');
+  // the steps
+  const done = [!!passive, guideMembers(app, plan).length > 0, plan.type === 'shell' ? plan.margin.length >= 3 : plan.teeth.length + plan.paint.length > 0, !!built, plan.windows.length + plan.strokes.length > 0, !!plan.exports?.length];
+  for (const b of $('guide-steps').querySelectorAll<HTMLButtonElement>('button[data-step]')) {
+    const s = Number(b.dataset.step);
+    b.classList.toggle('active', s === step);
+    b.classList.toggle('done', done[s] && s !== step);
+    if (s === 2) b.lastChild!.textContent = plan.type === 'shell' ? 'Margin' : 'Supports';
+  }
+  for (const el of $('guide-body').querySelectorAll<HTMLElement>('.guide-step')) el.classList.toggle('on', Number(el.dataset.step) === step);
+  $('guide-step-title').textContent = stepTitle(step, plan);
+  $('guide-step-count').textContent = `Step ${step + 1} of ${STEPS}`;
+  $<HTMLButtonElement>('btn-guide-back').disabled = step === 0;
+  $<HTMLButtonElement>('btn-guide-next').disabled = step === STEPS - 1;
+  // step 1
   const sel = $<HTMLSelectElement>('guide-base');
   const html = baseChoices(app)
     .map((c) => `<option value="${c.kind}:${c.id}">${c.name.replace(/[<>&]/g, '')}</option>`)
     .join('');
   if (sel.innerHTML !== html) sel.innerHTML = html;
   if (plan.base) sel.value = `${plan.base.kind}:${plan.base.id}`;
-  const off = $<HTMLInputElement>('guide-offset');
-  if (document.activeElement !== off) off.value = String(plan.offset);
+  field('guide-offset', plan.offset);
   $<HTMLSelectElement>('guide-h').value = String(plan.h);
-  $('guide-path-info').textContent = plan.path ? `– ${tilt(plan).tilt.toFixed(1)}° from the occlusal direction` : '';
+  $('guide-path-info').textContent = plan.path ? `– ${tilt(plan).toFixed(1)}° from the occlusal direction` : '';
   $('guide-undercut-area').textContent = passive ? (passive.undercutArea >= 0.5 ? `${Math.round(passive.undercutArea)} mm² of undercut blocked out along the path.` : 'No undercut along the path.') : '';
-  $<HTMLInputElement>('guide-show-passive').checked = app.guideView.showPassive;
-  $<HTMLInputElement>('guide-show-undercuts').checked = app.guideView.showUndercuts;
+  $<HTMLInputElement>('guide-show-passive').checked = gv.showPassive;
+  $<HTMLInputElement>('guide-show-undercuts').checked = showUndercuts;
+  // what is shown
+  $<HTMLInputElement>('guide-show-guide').checked = gv.showGuide;
+  $<HTMLInputElement>('guide-show-model').checked = gv.showBase;
+  $<HTMLInputElement>('guide-show-cbct').checked = app.cbct3dShown();
+  $<HTMLInputElement>('guide-show-others').checked = gv.showOthers;
+  // the design as the engine sees it (the overlays follow it)
+  const d = passive ? updateDesign(plan, passive) : null;
+  refreshTubes(plan, d);
+  refreshSupports(plan, d);
+  refreshBuild(plan, d);
+  refreshFinish(plan, d);
+  refreshExport(plan);
   const st = $('guide-status');
-  st.textContent = message?.text ?? (passive ? 'Passive model ready.' : '');
+  st.textContent = message?.text ?? '';
   st.classList.toggle('error-text', !!message?.error);
+  const gs = guideState();
+  const bs = $('guide-build-status');
+  bs.textContent = step >= 3 ? (gs?.text ?? '') : '';
+  bs.classList.toggle('error-text', !!gs?.error);
   showProgress();
-  refreshDesign(plan);
   // the tubes moved, or something else the guide is made of changed (undo, a project): built again
   if (passive && inputsKeyOf(plan) !== inputsKey) scheduleBuild();
 }
 
-const esc = (t: string) => t.replace(/[<>&"]/g, (c) => `&#${c.charCodeAt(0)};`);
-function setHtml(id: string, html: string) {
-  const el = $(id);
-  if (el.innerHTML !== html) el.innerHTML = html;
-}
-
-/** The design part of the panel (the frame guide's members, contacts, areas and sizes). */
-function refreshDesign(plan: GuidePlan) {
-  const frame = plan.type === 'frame';
-  $('guide-frame-box').classList.toggle('hidden', !frame);
-  $('guide-shell-box').classList.toggle('hidden', plan.type !== 'shell');
-  $('guide-type-frame').classList.toggle('active', frame);
-  $('guide-type-shell').classList.toggle('active', plan.type === 'shell');
-  // (a tool of the other type is put away)
-  if ((frame && mode === 'margin') || (!frame && (mode === 'contacts' || mode === 'area'))) (mode = null), (areaDraft = null);
-  $('btn-guide-margin').classList.toggle('active', mode === 'margin');
-  $('btn-guide-margin').textContent = plan.margin.length >= 3 ? 'Edit margin' : 'Draw margin';
-  const mh = $('guide-margin-hint');
-  mh.textContent =
-    mode !== 'margin'
-      ? ''
-      : areaDraft
-        ? 'Click round the teeth and gum in 3D; click the first point again or press Enter to close the margin, Backspace takes the last point back, Esc cancels.'
-        : 'Drag a point to move it, click the line to add a point, right-click a point to remove it.';
-  mh.classList.toggle('hidden', mode !== 'margin');
-  setHtml('guide-margin-info', plan.margin.length >= 3 ? `Margin: ${plan.margin.length} points <button id="btn-guide-margin-clear" class="link-btn" title="Remove the margin (Ctrl+Z brings it back)">Remove</button>` : 'No margin yet.');
-  const th = $<HTMLInputElement>('guide-thickness');
-  if (document.activeElement !== th) th.value = String(plan.thickness);
-  if (!panelOpen && mode) mode = null, (areaDraft = null);
+function refreshTubes(plan: GuidePlan, d: Design | null) {
   const members = new Set(guideMembers(app, plan).map((i) => i.id));
   const withTube = app.implants.filter((i) => i.tube);
   setHtml(
     'guide-members',
     withTube.length
       ? withTube
-          .map((i) => `<label class="check small"><input type="checkbox" data-id="${i.id}"${members.has(i.id) ? ' checked' : ''} /> <span class="swatch" style="background:${i.pin ? '#b48cff' : '#ff925c'}"></span>${esc(i.pin ? i.name : `Implant ${i.name}`)} <span class="muted">– tube Ø${i.tube!.inner}/${i.tube!.outer}</span></label>`)
+          .map((i) => `<label class="check small"><input type="checkbox" data-id="${i.id}"${members.has(i.id) ? ' checked' : ''} /> <span class="swatch" style="background:${i.pin ? '#b48cff' : '#ff925c'}"></span>${esc(i.pin ? i.name : `Implant ${i.name}`)} <span class="muted">– tube Ø${i.tube!.inner}/${i.tube!.outer}, ${i.tube!.height} mm</span></label>`)
           .join('')
       : '<span class="muted small">No guide tubes yet: give implants or pins a tube (Implants panel → Guide tube).</span>',
   );
-  $('btn-guide-contacts').classList.toggle('active', mode === 'contacts');
-  $('btn-guide-area').classList.toggle('active', mode === 'area');
+  field('guide-wall', plan.wall);
+  const notes = (d?.intrusions ?? []).map((t) => `<div class="error-text">The tube of ${esc(t.name)} reaches ${t.depth.toFixed(1)} mm into the passive model: the guide is cut there – raise the tube.</div>`);
+  setHtml('guide-tube-notes', notes.join(''));
+}
+
+function refreshSupports(plan: GuidePlan, d: Design | null) {
+  const frame = plan.type !== 'shell';
+  $('guide-frame-supports').classList.toggle('hidden', !frame);
+  $('guide-shell-supports').classList.toggle('hidden', frame);
+  for (const [id, m] of [['btn-guide-teeth', 'teeth'], ['btn-guide-paint', 'paint'], ['btn-guide-erase', 'erase'], ['btn-guide-margin', 'margin'], ['btn-guide-crossbar', 'crossbar'], ['btn-guide-windows', 'windows']] as const) $(id).classList.toggle('active', mode === m);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#panel-guide button[data-ftool]')) b.classList.toggle('active', mode === b.dataset.ftool);
+  field('guide-depth', plan.depth);
+  field('guide-contact-t', plan.contactThickness);
+  field('guide-below', plan.suggest.below);
+  $<HTMLSelectElement>('guide-cover').value = String(plan.suggest.teeth);
+  const missed = d?.info?.missedTeeth.length ?? 0;
+  const nt = plan.teeth.length, np = plan.paint.filter((p) => !p.erase).length;
+  setHtml(
+    'guide-contact-info',
+    (nt ? `${nt} tooth contact surface${nt === 1 ? '' : 's'} <button data-clear="teeth" class="link-btn" title="Take every tooth's contact surface off (Ctrl+Z brings them back)">Remove</button>` : 'No teeth clicked yet.') +
+      (plan.paint.length ? `<br>${np} painted stroke${np === 1 ? '' : 's'}${plan.paint.length > np ? `, ${plan.paint.length - np} rubbed out` : ''} <button data-clear="paint" class="link-btn" title="Remove the paint (Ctrl+Z brings it back)">Remove</button>` : '') +
+      (missed ? `<br><span class="error-text">${missed} click${missed === 1 ? '' : 's'} found no tooth.</span>` : ''),
+  );
+  setHtml('guide-margin-info', plan.margin.length >= 3 ? `Margin: ${plan.margin.length} points on the model <button data-clear="margin" class="link-btn" title="Remove the margin (Ctrl+Z brings it back)">Remove</button>` : 'No margin yet: suggest one, or click round the teeth with Edit margin.');
   const hint = $('guide-tool-hint');
   hint.textContent =
-    mode === 'contacts'
-      ? 'Click the teeth in 3D where the guide rests; click a pad again to remove it. Dragging still turns the view.'
-      : mode === 'area'
-        ? 'Click around the area in 3D; click the first point again or press Enter to close it, Backspace takes the last point back, Esc cancels.'
-        : '';
-  hint.classList.toggle('hidden', !mode);
-  const n = plan.contacts.length;
-  setHtml('guide-rest-info', n ? `${n} contact point${n === 1 ? '' : 's'} <button id="btn-guide-clear-contacts" class="link-btn" title="Remove all contact points (Ctrl+Z brings them back)">Remove all</button>` : 'No contact points yet.');
-  setHtml('guide-areas', plan.areas.map((a, i) => `<li><span>Soft-tissue area ${i + 1} <span class="muted">· ${a.length} points</span></span><button data-area="${i}" title="Remove this area">✕</button></li>`).join(''));
-  const field = (id: string, v: number) => {
-    const el = $<HTMLInputElement>(id);
-    if (document.activeElement !== el) el.value = String(+v.toFixed(2));
-  };
-  field('guide-pad-d', plan.pad.radius * 2);
-  field('guide-pad-t', plan.pad.thickness);
-  field('guide-bar-d', plan.bar.radius * 2);
-  for (const b of $('guide-finish-box').querySelectorAll<HTMLButtonElement>('button[data-ftool]')) b.classList.toggle('active', mode === b.dataset.ftool);
+    mode === 'teeth'
+      ? `Click a tooth in 3D: its contact surface covers the top and wraps over the cusps ${plan.depth} mm down (never below its widest part along the path). Click it again to take it off.`
+      : mode === 'paint' || mode === 'erase'
+        ? `Drag over the model in 3D to ${mode === 'paint' ? 'paint contact surface (teeth or soft tissue)' : 'rub painted contact surface out'}. A drag that starts off the model turns the view.`
+        : mode === 'margin'
+          ? marginDraft
+            ? 'Click points round the teeth on the model; click the first point again or press Enter to close the margin. Backspace takes the last point back, Esc starts again.'
+            : 'Drag a point to move it, click the line to add a point, right-click a point to remove it. The line follows the model between the points.'
+          : '';
+  hint.classList.toggle('hidden', !hint.textContent);
+}
+
+function refreshBuild(plan: GuidePlan, d: Design | null) {
+  field('guide-thickness', plan.thickness);
+  field('guide-bar-w', plan.bar.width);
+  field('guide-bar-h', plan.bar.height);
+  setHtml('guide-crossbars', plan.crossBars.map((b, i) => `<li><span>Bar by hand ${i + 1} <span class="muted">· ${b.length} points</span></span><button data-bar="${i}" title="Remove this bar">✕</button></li>`).join(''));
+  const hint = $('guide-build-hint');
+  hint.textContent = mode === 'crossbar' ? 'Click points on the model where the bar runs (across the arch for a cross-arch bar); click the last point again, or press Enter, to finish. Esc starts again.' : '';
+  hint.classList.toggle('hidden', !hint.textContent);
+  const info = d?.info;
+  const notes: string[] = [];
+  if (info && plan.type === 'frame') {
+    const name = (i: number) => {
+      const m = guideMembers(app, plan)[i];
+      return m ? esc(m.pin ? m.name : `Implant ${m.name}`) : `tube ${i + 1}`;
+    };
+    const nc = info.connectors.filter((c) => c.from >= 0).length;
+    if (info.nodes.length) notes.push(`<div class="muted">${nc} bar${nc === 1 ? '' : 's'} along the arch join ${info.nodes.length} parts in order.</div>`);
+    for (const i of info.loose) notes.push(`<div class="error-text">The housing of ${name(i)} is not joined to anything: add a contact surface next to it.</div>`);
+    for (const i of info.oneSided) notes.push(`<div class="muted">The housing of ${name(i)} is held from one side only (the end of the frame): a contact surface beyond it braces it.</div>`);
+  }
+  setHtml('guide-design-notes', notes.join(''));
+}
+
+function refreshFinish(plan: GuidePlan, d: Design | null) {
+  const nw = plan.windows.length, missed = d?.info?.missedWindows.length ?? 0;
+  setHtml('guide-window-info', (nw ? `${nw} inspection window${nw === 1 ? '' : 's'} <button data-clear="windows" class="link-btn" title="Close every window (Ctrl+Z brings them back)">Remove</button>` : 'No inspection windows.') + (missed ? ` <span class="error-text">${missed} not over a tooth.</span>` : ''));
   const fh = $('guide-finish-hint');
-  fh.textContent = isBrush(mode)
-    ? `Drag over the guide in 3D to ${mode === 'add' ? 'add material (also on the model where there is no guide yet)' : mode === 'remove' ? 'take material away – tubes, bores and the drill’s way in stay' : 'smooth it'}. A drag that starts off the guide turns the view.`
-    : mode === 'bar'
-      ? barStart
-        ? 'Click where the bar ends (Esc cancels).'
-        : 'Click where a bar starts, then where it ends: it runs over the passive model.'
-      : '';
+  fh.textContent =
+    mode === 'windows'
+      ? 'Click a tooth in 3D: an opening over its top, to see that the guide is seated. Housings and the bars that hold them are never cut. Click it again to close it.'
+      : isBrush(mode)
+        ? `Drag over the guide in 3D to ${mode === 'add' ? 'add material (also on the model where there is no guide yet)' : mode === 'remove' ? 'take material away – tubes, bores and the drill’s way in stay' : 'smooth it'}. A drag that starts off the guide turns the view.`
+        : '';
   fh.classList.toggle('hidden', !fh.textContent);
   const ns = plan.strokes.length;
-  setHtml('guide-finish-info', ns ? `${ns} freeform edit${ns === 1 ? '' : 's'} (Ctrl+Z takes the last back) <button id="btn-guide-strokes-clear" class="link-btn" title="Remove every freeform edit">Remove all</button>` : 'No freeform edits.');
-  setHtml('guide-bars', plan.bars.map((b, i) => `<li><span>Bar by hand ${i + 1} <span class="muted">· ${dist3(b[0], b[1]).toFixed(1)} mm</span></span><button data-bar="${i}" title="Remove this bar">✕</button></li>`).join(''));
-  $<HTMLInputElement>('guide-show-guide').checked = app.guideView.showGuide;
-  $<HTMLInputElement>('guide-show-cbct').checked = app.cbct3dShown();
-  $<HTMLInputElement>('guide-show-others').checked = app.guideView.showOthers;
-  const gs = guideState();
-  const bs = $('guide-build-status');
-  bs.textContent = gs?.text ?? '';
-  bs.classList.toggle('error-text', !!gs?.error);
+  setHtml('guide-finish-info', ns ? `${ns} freeform edit${ns === 1 ? '' : 's'} (Ctrl+Z takes the last back) <button data-clear="strokes" class="link-btn" title="Remove every freeform edit">Remove all</button>` : 'No freeform edits.');
+}
+
+function refreshExport(plan: GuidePlan) {
+  const seats = seatKinds();
+  const rows = [
+    `<div>${plan.type === 'shell' ? 'Shell guide' : 'Frame guide'} · ${guideMembers(app, plan).length} tube${guideMembers(app, plan).length === 1 ? '' : 's'} · ${seats.length} kind${seats.length === 1 ? '' : 's'} of seat</div>`,
+    built ? `<div class="muted">${built.components === 1 ? 'One piece' : `${built.components} pieces`}, ${Math.round(built.idx.length / 3).toLocaleString('en')} triangles.</div>` : '<div class="muted">Not built yet.</div>',
+    plan.exports?.length ? `<div class="muted">Last exported ${new Date(plan.exports[plan.exports.length - 1].date).toLocaleString()}.</div>` : '',
+  ];
+  setHtml('guide-summary', rows.join(''));
 }

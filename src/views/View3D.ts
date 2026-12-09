@@ -5,7 +5,7 @@ import { WaxTooth, toothKey, toothWorld } from '../waxup/waxup';
 import { falloff } from '../waxup/sculpt';
 import type { App } from '../app';
 import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
-import { GUIDE_COLOR, PASSIVE_COLOR, UNDERCUT_COLOR } from '../guide/guidePlan';
+import { CONTACT_COLOR, GUIDE_COLOR, PASSIVE_COLOR, UNDERCUT_COLOR, WINDOW_COLOR } from '../guide/guidePlan';
 import { partColor } from './panoImplants';
 import { NERVE_COLOR, nervePath } from '../nerve';
 import { Frame, Vec3, add, cross, dot, fromFrame, neg, normalize, reorthonormalize, rotate, scale, sub, toFrame } from '../math';
@@ -882,6 +882,21 @@ export class View3D extends View {
     this.setPreset('front');
   }
 
+  /** Frame a box (world) from the front, tilted 55° towards the occlusal side (from above for a lower jaw): the guide workspace's view of its model. */
+  fitBox(min: Vec3, max: Vec3, fromBelow = false) {
+    this.pivotFlashUntil = 0;
+    this.target = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+    const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+    this.vs.scale = (diag * 1.05) / Math.max(1, Math.min(this.w, this.h));
+    this.setPreset('front');
+    // tilted 55° towards occlusal, so both the occlusal surfaces and the buccal side show
+    const [, e2, e3] = this.app.frame;
+    const c = Math.cos((55 * Math.PI) / 180), s = (fromBelow ? -1 : 1) * Math.sin((55 * Math.PI) / 180);
+    this.fwd = normalize([c * e2[0] - s * e3[0], c * e2[1] - s * e3[1], c * e2[2] - s * e3[2]]);
+    this.up = normalize(cross(this.right, this.fwd));
+    this.app.requestRender();
+  }
+
   // ---- rotation centre ----------------------------------------------------------
 
   /** show the rotation-centre marker until then (ms) */
@@ -1153,8 +1168,9 @@ export class View3D extends View {
       this.reorienting = true;
       return true;
     }
-    // implants (body = move, C/A handles = rotate, outline = resize) unless a segmentation tool is active
-    if (!this.app.segTool && this.editor.start(p)) {
+    // implants (body = move, C/A handles = rotate, outline = resize) unless a segmentation tool or a
+    // tool of the guide's is on
+    if (!this.app.segTool && !gt?.active() && this.editor.start(p)) {
       this.editingImplant = true;
       return true;
     }
@@ -1461,7 +1477,7 @@ export class View3D extends View {
         vol.id, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
         app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.waxKey(),
         app.guideView.version, app.guideView.showPassive, app.guideView.showUndercuts, app.guideView.showGuide,
-        app.guideWorkspace, app.cbct3dShown(), app.guideView.showOthers,
+        app.guideWorkspace, app.cbct3dShown(), app.guideView.showOthers, app.guideView.showBase,
       ]);
       if (base !== this.lastKey) {
         const now = performance.now();
@@ -1698,9 +1714,13 @@ export class View3D extends View {
     const tubes = app.implants.flatMap((imp) => [app.tubeMesh(imp), app.sleeveMesh(imp)]).filter((t) => t);
     // the surgical guide designer's meshes: passive model (translucent), undercuts, the guide
     const gv = app.guideView;
+    // the "Model" switch hides everything that lies on the model: the passive model and its overlays
+    const onModel = !app.guideWorkspace || gv.showBase;
     const guideMeshes = [
-      gv.showPassive && gv.passive ? { m: gv.passive, color: PASSIVE_COLOR, opacity: 0.35 } : null,
-      gv.showUndercuts && gv.undercuts ? { m: gv.undercuts, color: UNDERCUT_COLOR, opacity: 1 } : null,
+      onModel && gv.showPassive && gv.passive ? { m: gv.passive, color: PASSIVE_COLOR, opacity: 0.35 } : null,
+      onModel && gv.showUndercuts && gv.undercuts ? { m: gv.undercuts, color: UNDERCUT_COLOR, opacity: 1 } : null,
+      onModel && gv.contact ? { m: gv.contact, color: CONTACT_COLOR, opacity: gv.showGuide && gv.guide ? 0.55 : 0.9 } : null,
+      onModel && gv.windows ? { m: gv.windows, color: WINDOW_COLOR, opacity: 0.9 } : null,
       gv.showGuide && gv.guide ? { m: gv.guide, color: GUIDE_COLOR, opacity: 0.96 } : null,
     ].filter((x) => x !== null);
     mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes, ...guideMeshes.map((g) => g.m)]));

@@ -134,8 +134,8 @@ export function refreshViewSettings() {
     if (document.activeElement !== range) range.value = String(app.vr.lo);
     if (!typing) num.value = String(Math.round(app.vr.lo));
   }
-  // the bar is for surfaces (MIP uses window / level)
-  $('v3d-thr').classList.toggle('hidden', !vol || app.vr.mode === 'mip');
+  // the bar is for surfaces (MIP uses window / level); not while the guide workspace hides the CBCT
+  $('v3d-thr').classList.toggle('hidden', !vol || app.vr.mode === 'mip' || !app.cbct3dShown());
   if (document.activeElement !== vrLo) vrLo.value = String(app.vr.lo);
   if (document.activeElement !== vrHi) vrHi.value = String(app.vr.hi);
   if (document.activeElement !== vrLoNum) vrLoNum.value = String(Math.round(app.vr.lo));

@@ -442,16 +442,24 @@
             </div>
             <div id="guide-main" class="hidden">
             <div id="guide-start">
-              <p class="muted small">Design a surgical guide around the implants' guide tubes and the anchor pins: what it sits on, the offset and the path of insertion make the passive model; then a frame or a shell guide, finishing and a print-ready export.</p>
+              <p class="muted small">Design a surgical guide round the implants' guide tubes and the anchor pins, step by step: the model and its path of insertion, the tubes, what holds the guide on the teeth, building it, finishing, export.</p>
               <div class="guide-types">
-                <button id="btn-guide-start-frame" class="guide-type-btn" title="Pads on the teeth and soft tissue, joined to the tubes by bars"><b>Frame guide</b><span>Tubes, pads on contact points and bars</span></button>
-                <button id="btn-guide-start-shell" class="guide-type-btn" title="A shell over the teeth and gum inside a margin, with the tubes in it"><b>Shell guide</b><span>A shell inside a margin, tubes merged in</span></button>
+                <button id="btn-guide-start-frame" class="guide-type-btn" title="Contact surfaces on the teeth, joined to the tubes' housings by flat bars along the arch"><b>Frame guide</b><span>Contact surfaces on the teeth, bars along the arch</span></button>
+                <button id="btn-guide-start-shell" class="guide-type-btn" title="A shell of even thickness over the teeth inside a margin, the housings merged in"><b>Shell guide</b><span>A shell inside a margin on the teeth</span></button>
               </div>
               <p id="guide-start-note" class="muted small"></p>
             </div>
             <div id="guide-body" class="hidden">
-              <details class="sub" id="guide-passive-box" open>
-                <summary>Passive model</summary>
+              <ol id="guide-steps" class="guide-steps" aria-label="Steps">
+                <li><button data-step="0" title="What the guide sits on, the offset and the path of insertion">Model</button></li>
+                <li><button data-step="1" title="The tubes and pins in the guide, their housings">Tubes</button></li>
+                <li><button data-step="2" title="What holds the guide: contact surfaces or the margin">Supports</button></li>
+                <li><button data-step="3" title="Bars, thickness, building">Build</button></li>
+                <li><button data-step="4" title="Inspection windows and freeform edits">Finish</button></li>
+                <li><button data-step="5" title="The print-ready file">Export</button></li>
+              </ol>
+              <h3 id="guide-step-title" class="guide-step-title"></h3>
+              <div class="guide-step" data-step="0">
                 <div class="tube-grid guide-grid">
                   <label for="guide-base">Sits on</label><select id="guide-base" title="An aligned intraoral scan (usually), or a segment of the CBCT"></select>
                   <label for="guide-offset" title="Clearance between the guide and the model it sits on">Offset</label><span class="num-unit"><input id="guide-offset" type="number" min="0" max="1" step="0.05" /> mm</span>
@@ -459,76 +467,96 @@
                 </div>
                 <div class="guide-path">
                   <div class="small"><b>Path of insertion</b> <span id="guide-path-info" class="muted"></span></div>
-                  <div class="row"><button id="btn-guide-suggest" title="The direction near the occlusal one that leaves the least undercut">Suggest</button><button id="btn-guide-view" title="The direction the 3D view looks along">Along the 3D view</button></div>
-                  <p class="muted small">Or drag the arrow's handle in the 3D view.</p>
+                  <div class="row"><button id="btn-guide-view" title="Turn the 3D view to look the way the guide goes on, then take that direction">From the view</button><button id="btn-guide-suggest" title="The direction near the occlusal one that leaves the least undercut">Suggest</button><button id="btn-guide-occlusal" title="Straight along the occlusal direction">Occlusal</button></div>
+                  <p class="muted small">Or drag the arrow's round handle in the 3D view: the undercuts (red) follow it as it moves.</p>
                 </div>
-                <label class="check small"><input id="guide-show-passive" type="checkbox" checked /> Show the passive model</label>
-                <label class="check small"><input id="guide-show-undercuts" type="checkbox" checked /> Show the undercuts</label>
+                <label class="check small"><input id="guide-show-passive" type="checkbox" checked /> Passive model (blocked out, offset)</label>
+                <label class="check small"><input id="guide-show-undercuts" type="checkbox" checked /> Undercuts</label>
                 <div id="guide-undercut-area" class="muted small"></div>
-              </details>
-              <div id="guide-progress-row" class="hidden"><div class="small muted" id="guide-progress-text"></div><div class="lib-progress" id="guide-progress"><div></div></div></div>
-              <div id="guide-status" class="small"></div>
-              <div id="guide-design">
-                <div class="guide-type-row small"><b>Guide</b>
-                  <div class="seg-toggle" role="group" aria-label="Type of guide"><button id="guide-type-frame" title="Pads and bars">Frame</button><button id="guide-type-shell" title="A shell inside a margin">Shell</button></div>
+              </div>
+              <div class="guide-step" data-step="1">
+                <div id="guide-members" class="guide-members"></div>
+                <div class="tube-grid guide-grid">
+                  <label for="guide-wall" title="Wall of the housing round each tube">Housing wall</label><span class="num-unit"><input id="guide-wall" type="number" min="0.6" max="3" step="0.1" /> mm</span>
                 </div>
-                <details class="sub" id="guide-shell-box" open>
-                  <summary>Shell guide</summary>
+                <p class="muted small">Every tube sits in a housing: a collar of this wall round it with a flat top, standing on the model and blended into the guide. Move or resize tubes and pins in the Implants panel.</p>
+                <div id="guide-tube-notes" class="small"></div>
+              </div>
+              <div class="guide-step" data-step="2">
+                <div id="guide-frame-supports">
                   <div class="row guide-tools">
-                    <button id="btn-guide-margin" class="grow-btn" title="Draw the margin in 3D, or edit it: drag a point, click the line to add one, right-click a point to remove it">Draw margin</button>
-                    <button id="btn-guide-margin-auto" class="grow-btn" title="A margin around the guide's tubes (8 mm round them), to edit">Around the tubes</button>
+                    <button id="btn-guide-teeth" class="grow-btn" title="Click a tooth in the 3D view: a contact surface over it (click it again to take it off)">Click teeth</button>
+                    <button id="btn-guide-paint" class="grow-btn" title="Paint a contact surface by dragging over the model (teeth or soft tissue)">Paint</button>
+                    <button id="btn-guide-erase" class="grow-btn" title="Rub out painted contact surface by dragging over it">Rub out</button>
                   </div>
-                  <p id="guide-margin-hint" class="muted small hidden"></p>
+                  <div class="tube-grid guide-grid">
+                    <label for="guide-depth" title="How far below the cusps a tooth's contact surface reaches (never below its widest part along the path)">Depth</label><span class="num-unit"><input id="guide-depth" type="number" min="0.5" max="6" step="0.5" /> mm</span>
+                    <label for="guide-contact-t" title="Thickness of the contact surfaces">Thickness</label><span class="num-unit"><input id="guide-contact-t" type="number" min="1" max="4" step="0.1" /> mm</span>
+                    <label for="guide-brush-paint" title="Radius of the paint brush">Brush</label><span class="num-unit"><input id="guide-brush-paint" type="number" min="0.5" max="4" step="0.25" value="1.5" /> mm</span>
+                  </div>
+                  <div class="row"><button id="btn-guide-suggest-contacts" title="A contact surface on the tooth next to each tube on both sides along the arch">Suggest contact surfaces</button></div>
+                  <div id="guide-contact-info" class="small muted"></div>
+                </div>
+                <div id="guide-shell-supports">
+                  <div class="tube-grid guide-grid">
+                    <label for="guide-below" title="How far below the cusps the suggested margin runs">Below the cusps</label><span class="num-unit"><input id="guide-below" type="number" min="1" max="8" step="0.5" /> mm</span>
+                    <label for="guide-cover" title="Teeth covered on each side beyond the outermost tubes">Teeth each side</label><select id="guide-cover"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="all">Whole arch</option></select>
+                  </div>
+                  <div class="row guide-tools">
+                    <button id="btn-guide-margin-suggest" class="grow-btn" title="A margin along the arch at that height below the cusps, buccal and lingual">Suggest margin</button>
+                    <button id="btn-guide-margin" class="grow-btn" title="Edit the margin on the model: drag a point, click the line to add one, right-click a point to remove it">Edit margin</button>
+                  </div>
                   <div id="guide-margin-info" class="small muted"></div>
-                  <div class="tube-grid guide-grid">
-                    <label for="guide-thickness" title="Thickness of the shell over the passive model">Thickness</label><span class="num-unit"><input id="guide-thickness" type="number" min="1" max="5" step="0.1" /> mm</span>
-                  </div>
-                  <p class="muted small">The shell covers the passive model inside the margin; the tubes are merged into it. It is built again after every change.</p>
-                </details>
-                <details class="sub" id="guide-frame-box" open>
-                  <summary>Frame guide</summary>
-                  <div class="small"><b>Tubes and pins in the guide</b></div>
-                  <div id="guide-members" class="guide-members"></div>
-                  <div class="small"><b>Where it rests</b></div>
-                  <div class="row guide-tools">
-                    <button id="btn-guide-contacts" class="grow-btn" title="Click the teeth in the 3D view where the guide rests on them: a pad there. Click a pad again to remove it.">Contact points</button>
-                    <button id="btn-guide-area" class="grow-btn" title="Click around a soft-tissue area in the 3D view; click the first point again (or Enter) to close it. Esc cancels.">Soft-tissue area</button>
-                  </div>
-                  <p id="guide-tool-hint" class="muted small hidden"></p>
-                  <div id="guide-rest-info" class="small muted"></div>
-                  <ul id="guide-areas" class="guide-list"></ul>
-                  <div class="tube-grid guide-grid">
-                    <label for="guide-pad-d" title="Diameter of a pad on a contact point">Pad Ø</label><span class="num-unit"><input id="guide-pad-d" type="number" min="2" max="10" step="0.5" /> mm</span>
-                    <label for="guide-pad-t" title="Thickness of the pads and soft-tissue areas over the passive model">Pad thickness</label><span class="num-unit"><input id="guide-pad-t" type="number" min="0.8" max="4" step="0.1" /> mm</span>
-                    <label for="guide-bar-d" title="Diameter of the bars that join tubes, pins and pads">Bar Ø</label><span class="num-unit"><input id="guide-bar-d" type="number" min="1.5" max="5" step="0.1" /> mm</span>
-                  </div>
-                  <p class="muted small">Bars join the tubes, pins, pads and areas by the shortest way that reaches them all, resting on the passive model. The guide is built again after every change.</p>
-                </details>
-                <details class="sub" id="guide-finish-box">
-                  <summary>Finishing</summary>
-                  <div class="guide-finish-tools" role="group" aria-label="Finishing tools">
-                    <button id="btn-guide-add" data-ftool="add" title="Drag over the guide in 3D to add material">Add</button>
-                    <button id="btn-guide-remove" data-ftool="remove" title="Drag over the guide in 3D to take material away (tubes, bores and the drill's way in are kept)">Remove</button>
-                    <button id="btn-guide-smooth" data-ftool="smooth" title="Drag over the guide in 3D to smooth it">Smooth</button>
-                    <button id="btn-guide-bar" data-ftool="bar" title="Click two points in 3D: a bar between them, over the passive model">Bar</button>
-                  </div>
-                  <div class="tube-grid guide-grid">
-                    <label for="guide-brush" title="Radius of the freeform tool">Brush radius</label><span class="num-unit"><input id="guide-brush" type="number" min="0.5" max="4" step="0.25" value="1.5" /> mm</span>
-                  </div>
-                  <p id="guide-finish-hint" class="muted small hidden"></p>
-                  <div id="guide-finish-info" class="small muted"></div>
-                  <ul id="guide-bars" class="guide-list"></ul>
-                </details>
-                <label class="check small"><input id="guide-show-guide" type="checkbox" checked /> Show the guide</label>
-                <label class="check small"><input id="guide-show-cbct" type="checkbox" /> Show the CBCT surface</label>
-                <label class="check small"><input id="guide-show-others" type="checkbox" /> Show the other scans and the waxup</label>
-                <div id="guide-build-status" class="small"></div>
+                </div>
+                <p id="guide-tool-hint" class="muted small hidden"></p>
+              </div>
+              <div class="guide-step" data-step="3">
+                <div class="tube-grid guide-grid">
+                  <label for="guide-thickness" class="shell-only" title="Thickness of the shell over the passive model">Shell thickness</label><span class="num-unit shell-only"><input id="guide-thickness" type="number" min="1" max="5" step="0.1" /> mm</span>
+                  <label for="guide-bar-w" title="Width of the bars">Bar width</label><span class="num-unit"><input id="guide-bar-w" type="number" min="2" max="8" step="0.5" /> mm</span>
+                  <label for="guide-bar-h" title="Height of the bars">Bar height</label><span class="num-unit"><input id="guide-bar-h" type="number" min="1.5" max="5" step="0.1" /> mm</span>
+                </div>
+                <div class="row guide-tools"><button id="btn-guide-crossbar" class="grow-btn" title="Route a bar by hand (a cross-arch bar): click points on the model, double-click or Enter to finish">Add a bar</button></div>
+                <ul id="guide-crossbars" class="guide-list"></ul>
+                <p id="guide-build-hint" class="muted small hidden"></p>
+                <div id="guide-design-notes" class="small"></div>
+              </div>
+              <div class="guide-step" data-step="4">
+                <div class="row guide-tools"><button id="btn-guide-windows" class="grow-btn" title="Click a tooth in the 3D view: an opening over it to check the seating (click it again to close it)">Inspection windows</button></div>
+                <div id="guide-window-info" class="small muted"></div>
+                <div class="guide-finish-tools" role="group" aria-label="Freeform tools">
+                  <button id="btn-guide-add" data-ftool="add" title="Drag over the guide in 3D to add material">Add</button>
+                  <button id="btn-guide-remove" data-ftool="remove" title="Drag over the guide in 3D to take material away (tubes, bores and the drill's way in are kept)">Remove</button>
+                  <button id="btn-guide-smooth" data-ftool="smooth" title="Drag over the guide in 3D to smooth it">Smooth</button>
+                </div>
+                <div class="tube-grid guide-grid">
+                  <label for="guide-brush" title="Radius of the freeform tool">Brush radius</label><span class="num-unit"><input id="guide-brush" type="number" min="0.5" max="4" step="0.25" value="1.5" /> mm</span>
+                </div>
+                <p id="guide-finish-hint" class="muted small hidden"></p>
+                <div id="guide-finish-info" class="small muted"></div>
+              </div>
+              <div class="guide-step" data-step="5">
+                <div id="guide-summary" class="small"></div>
                 <div class="row guide-export-row">
                   <button id="btn-guide-export" class="primary grow-btn" title="The guide as a watertight STL for printing, with an offset for each sleeve's seat">Export guide…</button>
                   <button id="btn-guide-calibration" class="grow-btn" title="A test print of seats at several offsets, to find how tightly a sleeve fits on your printer">Calibration piece…</button>
                 </div>
+                <div class="row"><button id="btn-guide-delete" class="danger" title="Remove the guide from the plan (Ctrl+Z brings it back)">Delete guide</button></div>
               </div>
-              <div class="row"><button id="btn-guide-delete" class="danger" title="Remove the guide from the plan (Ctrl+Z brings it back)">Delete guide</button></div>
+              <div id="guide-progress-row" class="hidden"><div class="small muted" id="guide-progress-text"></div><div class="lib-progress" id="guide-progress"><div></div></div></div>
+              <div id="guide-status" class="small"></div>
+              <div id="guide-build-status" class="small"></div>
+              <div class="guide-nav row">
+                <button id="btn-guide-back">‹ Back</button>
+                <span id="guide-step-count" class="muted small"></span>
+                <button id="btn-guide-next" class="primary">Next ›</button>
+              </div>
+              <div class="guide-shows small" role="group" aria-label="Show in 3D">
+                <label class="check"><input id="guide-show-guide" type="checkbox" checked /> Guide</label>
+                <label class="check"><input id="guide-show-model" type="checkbox" checked /> Model</label>
+                <label class="check"><input id="guide-show-cbct" type="checkbox" /> CBCT surface</label>
+                <label class="check"><input id="guide-show-others" type="checkbox" /> Other scans</label>
+              </div>
             </div>
             </div>
           </section>

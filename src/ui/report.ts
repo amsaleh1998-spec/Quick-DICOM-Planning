@@ -46,14 +46,16 @@ export function guideSections(): { title: string; rows: [string, string][] }[] {
     ['Offset (clearance)', `${g.offset.toFixed(2)} mm`],
     ['Path of insertion', tilt],
   ];
+  // (a plan saved by an earlier version is brought up to date when the designer loads; until then, what it holds)
+  const n = <T,>(a: T[] | undefined) => (a ?? []).length;
   if (g.type === 'frame')
     design.push(
-      ['Contact pads', `${g.contacts.length} (Ø ${(2 * g.pad.radius).toFixed(1)} mm, ${g.pad.thickness.toFixed(1)} mm thick)`],
-      ['Soft-tissue areas', String(g.areas.length)],
-      ['Bars', `Ø ${(2 * g.bar.radius).toFixed(1)} mm`],
+      ['Contact surfaces', `${n(g.teeth)} teeth clicked (${(g.depth ?? 3).toFixed(1)} mm below the cusps), ${n(g.paint)} painted strokes, ${(g.contactThickness ?? 2).toFixed(1)} mm thick`],
+      ['Bars', g.bar && 'width' in g.bar ? `${g.bar.width.toFixed(1)} × ${g.bar.height.toFixed(1)} mm (width × height), along the arch` : '–'],
     );
   if (g.type === 'shell') design.push(['Margin', `${g.margin.length} points`], ['Thickness', `${g.thickness.toFixed(1)} mm`]);
-  design.push(['Finishing', `${g.strokes.length} freeform strokes, ${g.bars.length} bars by hand`]);
+  design.push(['Housings', `wall ${(g.wall ?? 1.2).toFixed(1)} mm round each tube`]);
+  design.push(['Finishing', `${n(g.crossBars)} bars by hand, ${n(g.windows)} inspection windows, ${n(g.strokes)} freeform strokes`]);
   const out = [{ title: 'Design', rows: design }];
   const ex = g.exports ?? [];
   if (!ex.length) out.push({ title: 'Exports', rows: [['', 'Not exported yet.']] });

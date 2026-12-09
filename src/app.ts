@@ -101,6 +101,8 @@ export interface GuideTool {
   hover(o: Vec3, d: Vec3): string | null;
   /** draw on the 3D view's overlay (`project`: world -> view pixels) */
   draw(o: CanvasRenderingContext2D, project: (w: Vec3) => [number, number] | null): void;
+  /** a tool of the guide's is on (clicks on the model are the tool's: implants are not picked) */
+  active(): boolean;
 }
 
 export class App {
@@ -208,11 +210,12 @@ export class App {
     // (a guide on a segment is designed on the CBCT's surface itself)
     return this.guidePlan?.base?.kind === 'segment';
   }
-  /** A scan or the waxup in 3D: in the guide workspace only the scan the guide sits on, unless the others are switched on. */
+  /** A scan or the waxup in 3D: in the guide workspace the scan the guide sits on (unless hidden), the others only when switched on. */
   shownIn3d(scan: Scan | 'waxup'): boolean {
-    if (!this.guideWorkspace || this.guideView.showOthers) return true;
+    if (!this.guideWorkspace) return true;
     const b = this.guidePlan?.base;
-    return scan !== 'waxup' && b?.kind === 'scan' && b.id === scan.id;
+    if (scan !== 'waxup' && b?.kind === 'scan' && b.id === scan.id) return this.guideView.showBase;
+    return this.guideView.showOthers;
   }
   /** the guide designer's results, once it has loaded (for the export and the tests) */
   guideDesigner: { pick(o: Vec3, d: Vec3): Vec3 | null; guide(): unknown; passive(): unknown } | null = null;
