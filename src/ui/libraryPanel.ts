@@ -3,12 +3,18 @@
 // version imported later replaces it.
 
 import { $, app } from './shell';
-import { LibraryFile, implantIndex, installLibrary, installedLibrary, loadImplantIndex, readLibraryFile, removeInstalledLibrary } from '../implantLibrary';
+import { LibraryFile, allLibrarySleeves, implantIndex, installLibrary, installedLibrary, loadImplantIndex, readLibraryFile, removeInstalledLibrary } from '../implantLibrary';
 import { refreshImplantsPanel } from './implantsPanel';
 import { ask } from './dialog';
 import { retryable, withFeature } from './lazy';
+import { loadGuideDesigner } from './guideLoad';
 
 const creator = retryable(() => import('../creator/creator'));
+
+$('btn-lib-calibration').onclick = () =>
+  loadGuideDesigner()
+    .then((m) => m.calibration())
+    .catch(() => {});
 
 const box = $<HTMLDetailsElement>('lib-box');
 const status = $('lib-status');
@@ -32,6 +38,8 @@ function render() {
   btnImport.classList.toggle('primary', !lib);
   btnImport.disabled = busy !== null;
   btnRemove.classList.toggle('hidden', !lib || busy !== null);
+  // calibration pieces for the library's sleeves (implant and pin sleeves)
+  $('btn-lib-calibration').classList.toggle('hidden', !allLibrarySleeves().length);
   let text: string;
   if (busy !== null) {
     const pct = Math.round(busy * 100);

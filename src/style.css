@@ -4584,3 +4584,68 @@ details.sub[open] > summary::before {
 .guide-finish-tools button {
   padding: 4px 2px;
 }
+
+/* ---- surgical guide: export (sleeve offsets) and calibration piece ---- */
+.modal.guide-export,
+.modal.guide-cal {
+  max-width: 680px;
+}
+.gx-notice {
+  margin: 8px 0;
+}
+.gx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.gx-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.gx-table td {
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.gx-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gx-table input.gx-off {
+  width: 76px;
+  text-align: right;
+}
+.gx-table input.invalid,
+.gc-row input.invalid {
+  border-color: var(--danger);
+}
+.gx-sets,
+.gc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 4px;
+}
+.gx-sets select,
+.gx-sets input {
+  min-width: 0;
+}
+.gx-sets input[type='text'] {
+  flex: 1 1 140px;
+}
+.gc-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gc-row input[type='number'] {
+  width: 72px;
+}
+.guide-export-row {
+  margin-top: 8px;
+}

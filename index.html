@@ -383,6 +383,7 @@
                     <p class="muted small">The distance is measured from the <b id="tube-ref-word">implant platform</b> to the <b>bottom</b> of the tube – the end facing the gum.</p>
                   </div>
                   <div id="tube-sleeve-info" class="muted small hidden"></div>
+                  <button id="btn-tube-calibration" class="link-btn small" title="A test print of this tube's seat at several offsets on its diameter, to find how tightly it fits on your printer">Calibration piece for this seat…</button>
                   <div id="tube-warn" class="warn small hidden" role="status"></div>
                 </div>
               </details>
@@ -422,6 +423,7 @@
                 <button id="btn-lib-remove" class="hidden" title="Remove the implant library from this browser (plans keep their implants' models)">Remove</button>
               </div>
               <div class="row">
+                <button id="btn-lib-calibration" title="A test print of a library sleeve's seat at several offsets (on the diameter), to find how tightly it fits on your printer">Calibration piece…</button>
                 <button id="btn-lib-create" title="Build a library file from your own STL files, or edit one: implants, abutments, merging">Library creator…</button>
               </div>
               <input id="lib-input" type="file" accept=".qdplib,.zip" class="hidden" />
@@ -510,6 +512,10 @@
                 </details>
                 <label class="check small"><input id="guide-show-guide" type="checkbox" checked /> Show the guide</label>
                 <div id="guide-build-status" class="small"></div>
+                <div class="row guide-export-row">
+                  <button id="btn-guide-export" class="primary grow-btn" title="The guide as a watertight STL for printing, with an offset for each sleeve's seat">Export guide…</button>
+                  <button id="btn-guide-calibration" class="grow-btn" title="A test print of seats at several offsets, to find how tightly a sleeve fits on your printer">Calibration piece…</button>
+                </div>
               </div>
               <div class="row"><button id="btn-guide-delete" class="danger" title="Remove the guide from the plan (Ctrl+Z brings it back)">Delete guide</button></div>
             </div>
@@ -704,6 +710,7 @@
     </div>
     <div id="pop-export" class="popover menu hidden" role="menu">
       <button id="btn-export-stl" role="menuitem"><span class="mi">STL files…<span class="mi-sub">Bone, segments, implants, nerves, scans, waxup</span></span></button>
+      <button id="btn-export-guide" role="menuitem"><span class="mi">Surgical guide (STL)…<span class="mi-sub">Watertight, with a fit offset per sleeve; calibration pieces</span></span></button>
       <button id="btn-export-dicom" role="menuitem"><span class="mi">DICOM series (ZIP)…<span class="mi-sub">The CBCT volume as it is now (also after Rotate + crop), in its patient coordinates</span></span></button>
       <button id="btn-export-report" role="menuitem"><span class="mi">Planning report (PDF)…<span class="mi-sub">Overview, implant list, one page per implant</span></span></button>
       <button id="btn-export-save" role="menuitem">Project (.qdp) <span class="kbd">Ctrl+S</span></button>

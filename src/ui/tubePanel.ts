@@ -6,6 +6,7 @@ import type { Implant } from '../implant';
 import { collisionText } from '../guide/collisions';
 import { findModel } from '../implantLibrary';
 import { $, app, clampNum, escapeHtml } from './shell';
+import { loadGuideDesigner } from './guideLoad';
 
 const on = $<HTMLInputElement>('tube-on');
 const fields = $('tube-fields');
@@ -59,6 +60,16 @@ field(offset, 'offset', -10, 40);
 
 const fmt = (v: number) => String(+v.toFixed(2));
 
+// a calibration piece for this tube's seat (its sleeve's, or its bore), with this tube's wall and height
+$('btn-tube-calibration').onclick = () => {
+  const t = app.selectedImplant()?.tube;
+  if (!t) return;
+  const seat = { name: t.sleeve ? t.sleeve.name : `Bore Ø${+t.inner.toFixed(2)}`, seat: t.inner, outer: t.outer, height: t.height };
+  loadGuideDesigner()
+    .then((m) => m.calibration(seat))
+    .catch(() => {});
+};
+
 /** Show the selected implant's tube. */
 export function refreshTubeSection(sel: Implant) {
   // a pin's tube is measured from where the pin enters the bone
@@ -96,7 +107,7 @@ export function refreshTubeSection(sel: Implant) {
     offsetSel.value = String(t.offset);
   }
   sleeveInfo.classList.toggle('hidden', !sl);
-  if (sl) sleeveInfo.textContent = `Sleeve ${sl.name}: bore Ø${sl.inner}, outer Ø${sl.outer}, ${sl.height} mm high – drawn as its own part. How tightly it fits its seat is set when the guide is exported.`;
+  if (sl) sleeveInfo.textContent = `Sleeve ${sl.name}: bore Ø${sl.inner}, outer Ø${sl.outer}, ${sl.height} mm high – drawn as its own part. How tightly it fits its seat is set when the guide is exported (an offset on the seat's diameter).`;
   for (const [el, v] of [
     [inner, t.inner],
     [outer, t.outer],

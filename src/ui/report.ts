@@ -32,6 +32,45 @@ async function settle() {
 const mm = (v: number, d = 2) => `${v.toFixed(d)} mm`;
 
 /** What the report says about an implant: label / value rows in sections. */
+/** The surgical guide's part of the report: its design, and each export with its seat offsets. */
+export function guideSections(): { title: string; rows: [string, string][] }[] {
+  const g = app.guidePlan;
+  if (!g) return [];
+  const base = g.base ? (g.base.kind === 'scan' ? `Intraoral scan: ${app.scans.find((s) => s.id === g.base!.id)?.name ?? '(removed)'}` : `Segment ${g.base.id}`) : '–';
+  const tilt = g.path ? `${((Math.acos(Math.min(1, Math.abs(g.path[2]))) * 180) / Math.PI).toFixed(1)}° from the scan's z axis` : '–';
+  const design: [string, string][] = [
+    ['Type', g.type === 'shell' ? 'Shell guide' : g.type === 'frame' ? 'Frame guide' : 'Not chosen'],
+    ['Sits on', base],
+    ['Offset (clearance)', `${g.offset.toFixed(2)} mm`],
+    ['Path of insertion', tilt],
+  ];
+  if (g.type === 'frame')
+    design.push(
+      ['Contact pads', `${g.contacts.length} (Ø ${(2 * g.pad.radius).toFixed(1)} mm, ${g.pad.thickness.toFixed(1)} mm thick)`],
+      ['Soft-tissue areas', String(g.areas.length)],
+      ['Bars', `Ø ${(2 * g.bar.radius).toFixed(1)} mm`],
+    );
+  if (g.type === 'shell') design.push(['Margin', `${g.margin.length} points`], ['Thickness', `${g.thickness.toFixed(1)} mm`]);
+  design.push(['Finishing', `${g.strokes.length} freeform strokes, ${g.bars.length} bars by hand`]);
+  const out = [{ title: 'Design', rows: design }];
+  const ex = g.exports ?? [];
+  if (!ex.length) out.push({ title: 'Exports', rows: [['', 'Not exported yet.']] });
+  for (const e of ex.slice(-3).reverse())
+    out.push({
+      title: `Exported ${new Date(e.date).toLocaleString()}`,
+      rows: [
+        ['File', e.file],
+        ['Coordinates', e.coords],
+        ['Mesh', `${e.triangles.toLocaleString()} triangles, ${e.watertight ? 'watertight' : 'NOT watertight'}`],
+        ...e.seats.map(
+          (s) =>
+            [`${s.name} (${s.kind === 'bore' ? 'bore' : `${s.kind} sleeve`})`, `nominal Ø${s.nominal.toFixed(2)}, offset ${s.offset >= 0 ? '+' : '-'}${Math.abs(s.offset).toFixed(2)} mm on the diameter, exported Ø${(s.nominal + s.offset).toFixed(2)} mm`] as [string, string],
+        ),
+      ],
+    });
+  return out;
+}
+
 export function implantSections(imp: Implant): { title: string; rows: [string, string][] }[] {
   const out: { title: string; rows: [string, string][] }[] = [];
   const model = imp.lib ? findModel(imp.lib.id) : null;
@@ -279,6 +318,13 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     frame(pdf, 'Implant list');
     implantTable(pdf);
   });
+  // the surgical guide: its design and the offsets it was exported with
+  const guide = guideSections();
+  if (guide.length)
+    pages.push((pdf) => {
+      frame(pdf, 'Surgical guide');
+      guidePage(pdf, guide);
+    });
   // one page per implant
   for (const s of shots)
     pages.push((pdf) => {
@@ -395,6 +441,34 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     const k = Math.min(w / c.width, h / c.height);
     const iw = c.width * k, ih = c.height * k;
     pdf.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+  }
+
+  function guidePage(pdf: JsPdf, sections: { title: string; rows: [string, string][] }[]) {
+    let y = BAND.y + BAND.h + 8;
+    const x0 = PAGE.m + 4;
+    for (const sec of sections) {
+      if (y > FOOT_Y - 14) break;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.setTextColor(...INK);
+      pdf.text(sec.title, x0, y);
+      y += 5.5;
+      pdf.setFontSize(9);
+      for (const [k, v] of sec.rows) {
+        if (y > FOOT_Y - 4) break;
+        pdf.setFont('helvetica', 'normal');
+        pdf.setTextColor(...MUTED);
+        textAny(pdf, k, x0 + 2, y);
+        pdf.setTextColor(...INK);
+        const lines = pdf.splitTextToSize(v, 175) as string[];
+        lines.forEach((l, i) => textAny(pdf, l, x0 + 95, y + i * 4.4));
+        y += 4.4 * Math.max(1, lines.length) + 0.8;
+      }
+      y += 4;
+    }
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(...MUTED);
+    pdf.text('Seat offsets are on the diameter and change only the exported guide; the plan keeps the nominal sleeves.', x0, Math.min(y + 2, FOOT_Y - 3));
   }
 
   function implantTable(pdf: JsPdf) {

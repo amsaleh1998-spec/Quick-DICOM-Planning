@@ -20,6 +20,7 @@ import type { PanelId } from './rail';
 import { HELPER_LOG, OS_MAC, showHelperHelp } from './install';
 import { PROJECT_MIME, canWrite, deliverFile, exportHooks, writeFile } from './save';
 import { showExportStl } from '../exportStl';
+import { loadGuideDesigner } from './guideLoad';
 import { importScans } from './scansPanel';
 import { launchingService } from '../ai/desktopAi';
 import { importLibraryFile } from './libraryPanel';
@@ -387,6 +388,13 @@ $('btn-export-save-as').onclick = () => {
   void saveProject(true);
 };
 $('btn-export-stl').onclick = () => showExportStl(app, exportHooks);
+$('btn-export-guide').onclick = () => {
+  closePopovers();
+  if (!app.guidePlan) return setStatus('Design a surgical guide first (② Plan → Guide panel).', true);
+  loadGuideDesigner()
+    .then((m) => m.exportGuide())
+    .catch(() => {});
+};
 $('btn-export-dicom').onclick = () => {
   closePopovers();
   void exportDicom();

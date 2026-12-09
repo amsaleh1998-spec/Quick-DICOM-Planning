@@ -38,6 +38,19 @@ export interface GuidePlan {
   /** finishing: freeform strokes and bars added by hand */
   strokes: GuideStroke[];
   bars: [Vec3, Vec3][];
+  /** the guide's exports, latest last (what was exported with which seat offsets – for the report) */
+  exports?: GuideExportRecord[];
+}
+
+/** A guide exported for printing: when, which file, and the offset of each kind of seat. */
+export interface GuideExportRecord {
+  date: string;
+  file: string;
+  coords: string;
+  /** offsets on the diameter, mm */
+  seats: { name: string; kind: 'implant' | 'pin' | 'bore'; nominal: number; offset: number }[];
+  triangles: number;
+  watertight: boolean;
 }
 
 export function newGuidePlan(): GuidePlan {

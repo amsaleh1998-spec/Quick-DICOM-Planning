@@ -661,6 +661,53 @@ download) and enlarges the 3D view; its tools work there. Start a **frame guide*
   in two, the panel says so and lists the pieces.
 - Strokes and bars are saved with the project, and each one is undone and redone with Ctrl+Z / Ctrl+Y.
 
+### Export for printing (Export → Surgical guide (STL), or Guide panel → Export guide)
+
+- The guide as one **watertight STL** (every edge between exactly two triangles, all facing out – checked
+  on the file as another program reads it), in the CBCT's DICOM patient coordinates (LPS) or an aligned
+  scan's file coordinates, in a ZIP with a note.
+- **Sleeve fit**: every kind of seat in the guide is listed – each implant sleeve and pin sleeve of the
+  library, and each custom tube's bore (by its Ø) – with its own **offset in mm, on the diameter**: the
+  seat is exported at its nominal Ø **+ the offset** (0.10 makes a Ø 5.80 seat Ø 5.90; a custom bore's
+  offset is 0 at first). The same meaning is used everywhere, the calibration piece included. Offsets
+  from −0.5 to +0.5 mm.
+- The offset changes **only the exported mesh**: the guide is built again for the file with the seats
+  widened or narrowed; the plan keeps the nominal sleeve.
+- **Remembered in this browser**: the last offset of each sleeve, and **named sets** of offsets (one per
+  printer and resin, say) – chosen, saved and deleted in the dialog. Nothing is uploaded.
+- **Recorded**: the offsets are in the STL's file name (e.g. `…_surgical-guide_Guided-5.0+0.10_Pin-sleeve-2.0+0.05.stl`),
+  in the note in the ZIP, in the plan (saved with the project) and in the planning report's *Surgical
+  guide* page. The STL's header and the note carry the demonstration-only notice.
+
+### Calibration piece (sleeve export dialog, Guide panel, Implants → Implant library, or a tube's panel)
+
+- A plate of seats with **the same geometry as the guide's** – the tube's height and wall, the bore through
+  it, the tube's top as the sleeve's stop – one seat per offset, **from −0.10 to +0.20 mm in 0.05 steps**
+  at first (range and step can be changed; up to 16 seats, 4 a row).
+- Each offset raised beside its seat (3.2 mm digits standing 0.45 mm proud), the sleeve's name and a
+  **TOP** arrow on the plate: lay the side marked TOP as a guide's top is laid.
+- For an implant sleeve or a pin sleeve of the library, a seat of the guide, or a custom tube's bore (its
+  Ø, the tube's outer Ø and height).
+- A watertight STL with short instructions in a ZIP: **print it exactly as you print guides**, push the
+  sleeve into each seat, and use the smallest offset whose seat takes it fully, straight and firmly.
+- Built by the guide's own engine, so its seats are made exactly as the guide's are.
+
+### Accuracy (measured by the tests on the exported files)
+
+The guide is a distance field on a grid aligned with the passive model, built in an order that keeps the
+rules by construction (tubes after every edit, then the passive model taken away, then the bores and
+drill channels); its mesh is then **snapped exactly** onto the passive model, the bores and the drill
+channels, so their accuracy does not depend on the grid. Fitting a cylinder to the surface points of
+each seat in the STL file as read back:
+
+| | Required | Measured |
+|---|---|---|
+| Seat / bore Ø (nominal + offset) | within 0.02 mm | within 0.000001 mm |
+| Axis position | within 0.02 mm | within 0.000001 mm |
+| Axis direction | within 0.1° | within 0.00001° |
+| Fitting surface on the passive model | within 0.05 mm | within 0.000001 mm |
+| Calibration piece seats (7 offsets) | within 0.02 mm | within 0.000001 mm |
+
 ## Planning report (Export → Planning report (PDF))
 
 A PDF summary of the plan (for demonstration and teaching – every page carries the notice that it is not for clinical use),
@@ -673,6 +720,9 @@ A4 landscape, with the patient data and the scan in every header:
   inclination, abutment axis, angles to its neighbours, distance to the nerves with a warning under 2 mm) next to
   the three cross-sections, the axial and tangential slices, the 3D view and the panoramic, each enlarged while it
   is captured and cut around the implant.
+
+- **Surgical guide** (when the plan has one): its type, what it sits on, offset and path of insertion,
+  its design, and its last exports – file, coordinates and each sleeve's offset on the diameter.
 
 Hidden implants are left out. There is no drill protocol or article numbers (the app has no sleeve / drill data).
 
@@ -1015,7 +1065,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/ui/viewSettings.ts`, `settings.ts`, `patient.ts` | Settings inside the 3D / panoramic views, the ⚙ Settings popover (input, SpaceMouse), the patient chip |
 | `src/implantLibrary.ts`, `src/libraryFormat.ts`, `src/ui/libraryPanel.ts`, `src/views/implantSections.ts`, `src/views/panoImplants.ts` | Implant library: file format (shared by the three writers), catalogue, system meshes, sizes, abutments, import into the browser and versions; library implants and abutments in the slices and the panoramic |
 | `src/creator/`, `src/libraryMesh.ts` | Library creator: its library model (open, merge, write), UI, and mesh work in workers (STL, reduction, axis detection, corrections, units) |
-| `src/guide/`, `src/ui/guideLoad.ts`, `src/ui/tubePanel.ts`, `src/ui/pinPanel.ts` | Surgical guide: tubes and their collisions, anchor pins and their warnings, the guide's plan, the designer (loaded with the Guide panel), its worker and the geometry engine (`engine/`: terrain of the passive model along the path, distance field of the guide, meshing) |
+| `src/guide/`, `src/ui/guideLoad.ts`, `src/ui/tubePanel.ts`, `src/ui/pinPanel.ts` | Surgical guide: tubes and their collisions, anchor pins and their warnings, the guide's plan, the designer (loaded with the Guide panel), its worker and the geometry engine (`engine/`: terrain of the passive model along the path, distance field of the guide, meshing, frame bars, shell supports, export with seat offsets, the calibration piece and its stroke font), the export dialog and the offsets kept in the browser |
 | `src/waxup/` | Waxup: tooth library loader (BodyParts3D crowns, CC BY-SA 2.1 JP), model (arch placement, mirror), chain (contacts, tube, chain / single / tube, pins, setup in contact), sculpting, panel state and setup |
 | `src/views/waxupEdit.ts`, `src/views/waxContours.ts` | Waxup editing with the mouse in every view, tooth outlines in the slices |
 | `src/history.ts`, `src/planHistory.ts` | Undo / redo: one history of the plan, split into channels (implants, curves, segments, nerves, scans, rulers) |

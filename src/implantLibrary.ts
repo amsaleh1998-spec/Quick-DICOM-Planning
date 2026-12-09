@@ -301,6 +301,16 @@ export function anySleeve(id: string): LibSleeve | null {
   return p ? { name: p.pin.sleeve.name, sizes: null, inner: p.pin.sleeve.inner, outer: p.pin.sleeve.outer, height: p.pin.sleeve.height, offsets: p.pin.sleeve.offsets } : null;
 }
 
+/** Every sleeve of the library: the systems' (for implants) and the anchor pins' (calibration pieces). */
+export function allLibrarySleeves(): { id: string; label: string; kind: 'implant' | 'pin'; inner: number; outer: number; height: number }[] {
+  const out: { id: string; label: string; kind: 'implant' | 'pin'; inner: number; outer: number; height: number }[] = [];
+  for (const brand of index?.brands ?? [])
+    for (const system of brand.systems)
+      for (const v of system.sleeves ?? []) out.push({ id: sleeveId(brand.name, system.name, v.name), label: `${brand.name} ${system.name}: ${v.name}`, kind: 'implant', inner: v.inner, outer: v.outer, height: v.height });
+  for (const p of libraryPins()) out.push({ id: pinSleeveId(p.id), label: `${p.brand} pin ${p.pin.name}: ${p.pin.sleeve.name}`, kind: 'pin', inner: p.pin.sleeve.inner, outer: p.pin.sleeve.outer, height: p.pin.sleeve.height });
+  return out;
+}
+
 /** The library sleeves that fit an implant model (its system's, for all its sizes or its own). */
 export function sleevesFor(modelIdOf: string): { id: string; sleeve: LibSleeve }[] {
   const f = findModel(modelIdOf);

@@ -14,6 +14,10 @@ import { BoreSpec, CylSpec, GuideSpec, orientOutward } from './engine/field';
 import { NONE, Terrain, fromFrame, terrainAt, toFrame } from './engine/terrain';
 import { FrameNode, areaNode, autoBars, barOver, padNode } from './engine/frame';
 import { marginAround, tubeSupports } from './engine/shell';
+import { seatKey } from './engine/export';
+import { ExportSource, SeatKind, showCalibration, showGuideExport } from './exportDialog';
+import type { CalibrationSeat } from './engine/calibration';
+import { exportHooks } from '../ui/save';
 import { Implant, tubeEnds } from '../implant';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -279,7 +283,7 @@ function buildInput(plan: GuidePlan, pm: PassiveResult): BuildInput | null {
     const t = imp.tube;
     if (!e || !t) continue;
     tubes.push({ a: e.bottom, d: e.up, h: t.height, r: t.outer / 2 });
-    bores.push({ a: e.bottom, d: e.up, r: t.inner / 2 });
+    bores.push({ a: e.bottom, d: e.up, r: t.inner / 2, key: seatKey(t.sleeve?.id, t.inner) });
     access.push({ a: e.top, d: e.up, r: t.outer / 2 });
     // its bottom rim against the passive model
     let deep = 0;
@@ -900,6 +904,8 @@ async function suggest() {
 
 function bindPanel() {
   $('btn-guide-start-frame').onclick = () => void start('frame');
+  $('btn-guide-export').onclick = () => exportGuide();
+  $('btn-guide-calibration').onclick = () => calibration();
   $('btn-guide-start-shell').onclick = () => void start('shell');
   $('btn-guide-delete').onclick = () => {
     app.guidePlan = null;
@@ -1015,6 +1021,58 @@ export function initDesigner(a: App) {
   };
   if (app.guidePlan) void updatePassive();
 }
+
+// ---- export --------------------------------------------------------------------------------------
+
+/** The kinds of seat in the guide: one per library sleeve, one per custom bore Ø. */
+function seatKinds(): SeatKind[] {
+  const plan = app.guidePlan;
+  if (!plan) return [];
+  const out = new Map<string, SeatKind>();
+  for (const imp of guideMembers(app, plan)) {
+    const t = imp.tube!;
+    const key = seatKey(t.sleeve?.id, t.inner);
+    const k = out.get(key);
+    if (k) k.users.push(imp.name);
+    else
+      out.set(key, {
+        key,
+        name: t.sleeve ? t.sleeve.name : `Bore Ø${+t.inner.toFixed(2)}`,
+        kind: t.sleeve ? (imp.pin ? 'pin' : 'implant') : 'bore',
+        nominal: t.inner,
+        outer: t.outer,
+        height: t.height,
+        users: [imp.name],
+      });
+  }
+  return [...out.values()];
+}
+
+const exportSource: ExportSource = {
+  seats: seatKinds,
+  busy: () => !!busy || buildBusy,
+  current() {
+    const plan = app.guidePlan;
+    if (!plan || !passive || !built || busy || buildBusy) return null;
+    // only the guide as it is now (not one built before the last change)
+    const inp = buildInput(plan, passive);
+    if (!inp || JSON.stringify([passive.key, inp.spec]) !== built.key) return null;
+    return { spec: built.spec, path: passive.path, Hp: passive.Hp, components: built.components };
+  },
+  record(r) {
+    const plan = app.guidePlan;
+    if (!plan) return;
+    plan.exports = [...(plan.exports ?? []), r].slice(-10);
+    app.commitHistory();
+    app.changed();
+  },
+};
+
+/** Export the guide for printing (the dialog with the seats' offsets). */
+export const exportGuide = () => showGuideExport(app, exportHooks, exportSource);
+
+/** A calibration piece: for this seat, or chosen in the dialog (the guide's seats first). */
+export const calibration = (seat?: CalibrationSeat) => showCalibration(app, exportHooks, { seat, seats: seatKinds() });
 
 /** The app's refresh: the panel's fields, its tools in 3D while it is open. */
 export function refreshDesigner(open: boolean) {

@@ -31,6 +31,8 @@ export interface BoreSpec {
   a: Vec3;
   d: Vec3;
   r: number;
+  /** what seat it is (a library sleeve's, or a custom bore of its Ø): its export offset is looked up by this */
+  key?: string;
 }
 /** A bar: a tube of radius `r` along a polyline. */
 export interface BarSpec {
@@ -487,15 +489,17 @@ export function pieces(pos: Float32Array, idx: Uint32Array, nv: number): { id: n
  */
 export function orientOutward(pos: Float32Array, idx: Uint32Array): number {
   const nt = idx.length / 3;
-  const key = (a: number, b: number) => (a < b ? a * 4294967296 + b : b * 4294967296 + a);
-  const edges = new Map<number, number[]>();
-  for (let t = 0; t < nt; t++)
-    for (let j = 0; j < 3; j++) {
-      const k = key(idx[t * 3 + j], idx[t * 3 + ((j + 1) % 3)]);
-      const l = edges.get(k);
-      if (l) l.push(t);
-      else edges.set(k, [t]);
-    }
+  // the triangles at each vertex (compressed rows): an edge's triangles are those at one end that
+  // also hold the other
+  let nv = 0;
+  for (let i = 0; i < idx.length; i++) if (idx[i] >= nv) nv = idx[i] + 1;
+  const start = new Int32Array(nv + 1);
+  for (let i = 0; i < idx.length; i++) start[idx[i] + 1]++;
+  for (let v = 0; v < nv; v++) start[v + 1] += start[v];
+  const fill = start.slice(0, nv);
+  const at = new Int32Array(idx.length);
+  for (let i = 0; i < idx.length; i++) at[fill[idx[i]]++] = (i / 3) | 0;
+  const holds = (t: number, v: number) => idx[t * 3] === v || idx[t * 3 + 1] === v || idx[t * 3 + 2] === v;
   const has = (t: number, a: number, b: number) => {
     for (let j = 0; j < 3; j++) if (idx[t * 3 + j] === a && idx[t * 3 + ((j + 1) % 3)] === b) return true;
     return false;
@@ -517,8 +521,9 @@ export function orientOutward(pos: Float32Array, idx: Uint32Array): number {
       const t = tris[q];
       for (let j = 0; j < 3; j++) {
         const a = idx[t * 3 + j], b = idx[t * 3 + ((j + 1) % 3)];
-        for (const n of edges.get(key(a, b))!) {
-          if (n === t || comp[n] >= 0) continue;
+        for (let e = start[a]; e < start[a + 1]; e++) {
+          const n = at[e];
+          if (n === t || comp[n] >= 0 || !holds(n, b)) continue;
           // consistent: the neighbour runs this edge b -> a
           if (has(n, a, b)) {
             flip(n);

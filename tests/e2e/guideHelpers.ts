@@ -1,7 +1,8 @@
 // Shared steps of the surgical guide's browser tests: a plan with an implant and a pin with guide
 // tubes on a made-up scan; 3D screen points; the guide's state.
 import { type Page } from '@playwright/test';
-import { clickView, expect, openDemo, syntheticLowerScan } from './fixtures';
+import { constants as zlibConstants, inflateSync } from 'node:zlib';
+import { clickView, expect, importTestLibrary, openDemo, syntheticLowerScan } from './fixtures';
 
 export async function plan(page: Page) {
   await openDemo(page);
@@ -20,6 +21,34 @@ export async function plan(page: Page) {
   await expect(page.locator('#tube-on-label')).toHaveText('Guide tube on this pin');
   await page.check('#tube-on');
   await expect.poll(() => page.evaluate(() => window.app.implants.filter((i: { tube?: unknown }) => i.tube).length)).toBe(2);
+  await syntheticLowerScan(page);
+}
+
+/** An implant with a tube around a library sleeve, a library pin with its sleeve's tube, a made-up scan. */
+export async function planWithSleeves(page: Page) {
+  await openDemo(page);
+  await importTestLibrary(page);
+  await page.keyboard.press('2');
+  for (const [x, y] of [[0.22, 0.72], [0.27, 0.45], [0.38, 0.3], [0.5, 0.26], [0.62, 0.3], [0.73, 0.45], [0.78, 0.72]]) await clickView(page, 'planAxial', x, y);
+  await page.keyboard.press('Enter');
+  await page.click('#btn-add-lower');
+  await clickView(page, 'pano', 0.45, 0.55);
+  await expect.poll(() => page.evaluate(() => window.app.implants.length)).toBe(1);
+  await page.selectOption('#imp-brand', 'Testco');
+  await page.selectOption('#imp-system', 'Taper TX');
+  await page.selectOption('#imp-size', '4.5 × 10 mm');
+  await page.locator('#tube-box > summary').click();
+  await page.check('#tube-on');
+  await expect.poll(() => page.locator('#tube-kind option').allTextContents()).toContain('Guided 5.0');
+  await page.selectOption('#tube-kind', { label: 'Guided 5.0' });
+  await page.click('#btn-add-pin');
+  await clickView(page, 'pano', 0.6, 0.5);
+  await expect.poll(() => page.evaluate(() => window.app.implants.length)).toBe(2);
+  await expect(page.locator('#tube-on-label')).toHaveText('Guide tube on this pin');
+  await page.check('#tube-on');
+  await expect.poll(() => page.locator('#pin-kind option').allTextContents()).toContain('Fixation 2.0 (Ø2 × 20)');
+  await page.selectOption('#pin-kind', { label: 'Fixation 2.0 (Ø2 × 20)' });
+  await expect.poll(() => page.evaluate(() => window.app.implants.map((i: { tube?: { sleeve?: { name: string } } }) => i.tube?.sleeve?.name))).toEqual(['Guided 5.0', 'Pin sleeve 2.0']);
   await syntheticLowerScan(page);
 }
 
@@ -96,3 +125,23 @@ export const measureGuide = (page: Page) =>
       }
     return { entered, inBore, components: g.components, vertices: P.length / 3 };
   });
+
+/** The text of a PDF (its deflated streams, inflated). */
+export function pdfText(buf: Buffer): string {
+  const s = buf.toString('latin1');
+  let out = '';
+  const re = /stream\r?\n/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s))) {
+    const start = m.index + m[0].length;
+    const end = s.indexOf('endstream', start);
+    if (end < 0) break;
+    try {
+      out += inflateSync(buf.subarray(start, end), { finishFlush: zlibConstants.Z_SYNC_FLUSH }).toString('latin1');
+    } catch {
+      /* not deflated (images …) */
+    }
+    re.lastIndex = end + 'endstream'.length;
+  }
+  return out;
+}
