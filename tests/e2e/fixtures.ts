@@ -203,3 +203,17 @@ export async function syntheticLowerScan(page: Page): Promise<number> {
     return id;
   });
 }
+
+/**
+ * Open the Guide panel, unlocked: the module is behind a password while it is under development
+ * (unlocked, it stays so until the tab is closed – also across reloads).
+ */
+export async function openGuide(page: Page) {
+  await page.click('button[data-panel="guide"]');
+  await expect(page.locator('#panel-guide')).toBeVisible();
+  if (await page.locator('#guide-lock').isVisible()) {
+    await page.fill('#guide-lock-pw', '2255');
+    await page.press('#guide-lock-pw', 'Enter');
+  }
+  await expect(page.locator('#guide-main')).toBeVisible();
+}

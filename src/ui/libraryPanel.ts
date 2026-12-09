@@ -8,6 +8,7 @@ import { refreshImplantsPanel } from './implantsPanel';
 import { ask } from './dialog';
 import { retryable, withFeature } from './lazy';
 import { loadGuideDesigner } from './guideLoad';
+import { guideUnlocked } from './guideLock';
 
 const creator = retryable(() => import('../creator/creator'));
 
@@ -38,8 +39,8 @@ function render() {
   btnImport.classList.toggle('primary', !lib);
   btnImport.disabled = busy !== null;
   btnRemove.classList.toggle('hidden', !lib || busy !== null);
-  // calibration pieces for the library's sleeves (implant and pin sleeves)
-  $('btn-lib-calibration').classList.toggle('hidden', !allLibrarySleeves().length);
+  // calibration pieces for the library's sleeves (implant and pin sleeves) – part of the guide module
+  $('btn-lib-calibration').classList.toggle('hidden', !allLibrarySleeves().length || !guideUnlocked());
   let text: string;
   if (busy !== null) {
     const pct = Math.round(busy * 100);

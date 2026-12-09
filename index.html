@@ -432,6 +432,15 @@
 
           <section id="panel-guide" class="panel" data-panel="guide">
             <div class="ph"><h2>Surgical guide</h2></div>
+            <div id="guide-lock" class="guide-lock">
+              <p class="guide-lock-title">This module is under development</p>
+              <form id="guide-lock-form" class="row" autocomplete="off">
+                <input id="guide-lock-pw" type="password" inputmode="numeric" placeholder="Password" aria-label="Password" />
+                <button type="submit" id="btn-guide-unlock" class="primary">Unlock</button>
+              </form>
+              <p id="guide-lock-error" class="error-text small hidden" role="alert">Wrong password – the module stays locked.</p>
+            </div>
+            <div id="guide-main" class="hidden">
             <div id="guide-start">
               <p class="muted small">Design a surgical guide around the implants' guide tubes and the anchor pins: what it sits on, the offset and the path of insertion make the passive model; then a frame or a shell guide, finishing and a print-ready export.</p>
               <div class="guide-types">
@@ -518,6 +527,7 @@
                 </div>
               </div>
               <div class="row"><button id="btn-guide-delete" class="danger" title="Remove the guide from the plan (Ctrl+Z brings it back)">Delete guide</button></div>
+            </div>
             </div>
           </section>
 

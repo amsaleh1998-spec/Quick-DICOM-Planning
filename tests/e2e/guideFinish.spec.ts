@@ -2,7 +2,7 @@
 // with a brush, a bar added between two clicked points. The guide stays one piece, never enters the
 // passive model and keeps its bores clear (measured on the built mesh); undo; the project.
 import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, openGuide, test } from './fixtures';
 import { buildStatus, crownTops, guideVersion, measureGuide, plan, screenOf } from './guideHelpers';
 
 test.beforeEach(async ({ page }) => {
@@ -27,7 +27,7 @@ async function drag(page: Page, w: number[], dx: number) {
 test('finishing: add, remove, smooth, a bar by hand – one piece, out of the passive model, bores clear; undo; project', async ({ page }) => {
   test.setTimeout(400_000);
   await plan(page);
-  await page.click('button[data-panel="guide"]');
+  await openGuide(page);
   await page.click('#btn-guide-start-frame');
   await expect.poll(() => page.evaluate(() => !!window.app.guideView.passive), { timeout: 60_000 }).toBe(true);
   await page.evaluate(() => {

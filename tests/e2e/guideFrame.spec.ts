@@ -1,7 +1,7 @@
 // Surgical guide, stage 5: a frame guide on a (made-up) aligned scan. Tubes and a pin's tube are in
 // it; contact points are clicked on the teeth in 3D and a soft-tissue area is drawn; bars join them
 // over the passive model; the guide is one piece, built again after every change, undone, saved.
-import { expect, test } from './fixtures';
+import { expect, openGuide, test } from './fixtures';
 import { buildStatus, crownTops, guideVersion, plan, screenOf } from './guideHelpers';
 
 test.beforeEach(async ({ page }) => {
@@ -11,7 +11,7 @@ test.beforeEach(async ({ page }) => {
 test('frame guide: tubes, contact points and an area in 3D, bars, one piece, undo, project', async ({ page }) => {
   test.setTimeout(300_000);
   await plan(page);
-  await page.click('button[data-panel="guide"]');
+  await openGuide(page);
   await page.click('#btn-guide-start-frame');
   await expect.poll(() => page.evaluate(() => !!window.app.guideView.passive), { timeout: 60_000 }).toBe(true);
   await expect(page.locator('#guide-frame-box')).toBeVisible();

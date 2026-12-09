@@ -4649,3 +4649,19 @@ details.sub[open] > summary::before {
 .guide-export-row {
   margin-top: 8px;
 }
+
+/* the guide module's lock screen (under development) */
+.guide-lock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 4px;
+}
+.guide-lock-title {
+  margin: 0;
+  font-weight: 600;
+}
+.guide-lock form input {
+  flex: 1;
+  min-width: 0;
+}

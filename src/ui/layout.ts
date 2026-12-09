@@ -1,6 +1,7 @@
 // The two layouts (① Reorient, ② Plan), the mode tabs and the panel rail.
 
 import { loadGuideDesigner } from './guideLoad';
+import { guideUnlocked } from './guideLock';
 import type { Mode } from '../app';
 import { flipFrom } from './motion';
 import { Rail } from './rail';
@@ -108,6 +109,8 @@ rail.onChange = () => {
   if (guideOn !== guideWasOn) {
     guideWasOn = guideOn;
     if (guideOn) {
+      // (locked while under development: the lock screen's password field takes the keys)
+      if (!guideUnlocked()) setTimeout(() => $('guide-lock-pw').focus(), 0);
       loadGuideDesigner().catch(() => {});
       if (app.segTool) app.setSegTool(null);
       if (app.ruler) app.setRuler(false);

@@ -2,7 +2,7 @@
 // started. A margin is suggested around the tubes, drawn by hand, edited in 3D (a point dragged,
 // added on the line, removed with a right click); the shell's thickness; undo; the project.
 import { type Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, openGuide, test } from './fixtures';
 import { buildStatus, guideVersion, plan, screenOf } from './guideHelpers';
 
 test.beforeEach(async ({ page }) => {
@@ -15,7 +15,7 @@ const settled = (page: Page) => expect(page.locator('#guide-progress-row')).toBe
 test('shell guide: chosen at the start, margin around the tubes, drawn and edited in 3D, thickness, undo, project', async ({ page }) => {
   test.setTimeout(300_000);
   await plan(page);
-  await page.click('button[data-panel="guide"]');
+  await openGuide(page);
   await expect(page.locator('#btn-guide-start-frame')).toBeVisible();
   await page.click('#btn-guide-start-shell');
   await expect.poll(() => page.evaluate(() => !!window.app.guideView.passive), { timeout: 60_000 }).toBe(true);

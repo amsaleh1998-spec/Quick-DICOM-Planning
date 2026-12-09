@@ -11,6 +11,7 @@ import type { View } from '../views/View';
 import { deliverFile } from './save';
 import { setMode } from './layout';
 import { app, hideLoading, setStatus, showLoading } from './shell';
+import { guideUnlocked } from './guideLock';
 
 const PAGE = { w: 297, h: 210, m: 7 };
 const BAND = { y: 34, h: 9 };
@@ -35,7 +36,8 @@ const mm = (v: number, d = 2) => `${v.toFixed(d)} mm`;
 /** The surgical guide's part of the report: its design, and each export with its seat offsets. */
 export function guideSections(): { title: string; rows: [string, string][] }[] {
   const g = app.guidePlan;
-  if (!g) return [];
+  // (the guide module is locked while it is under development: its plan is not reported)
+  if (!g || !guideUnlocked()) return [];
   const base = g.base ? (g.base.kind === 'scan' ? `Intraoral scan: ${app.scans.find((s) => s.id === g.base!.id)?.name ?? '(removed)'}` : `Segment ${g.base.id}`) : '–';
   const tilt = g.path ? `${((Math.acos(Math.min(1, Math.abs(g.path[2]))) * 180) / Math.PI).toFixed(1)}° from the scan's z axis` : '–';
   const design: [string, string][] = [

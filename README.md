@@ -542,6 +542,15 @@ A surgical guide is designed in the app in stages: guide tubes on the implants, 
 pins of an implant library, the passive model the guide sits on, the guide itself (a frame or a shell),
 finishing, and a print-ready export.
 
+> **The guide designer is locked while it is under development.** Opening the Guide panel shows a lock
+> screen (*This module is under development*) with a password field; the password is `2255`. A wrong
+> password says so and the panel stays locked; once unlocked it stays unlocked until the browser tab is
+> closed. While locked, nothing of the designer is reachable – not the panel, not the guide export
+> (Export menu), not the calibration pieces (Implant library, Guide tube) – and its code is not loaded. A
+> project holding a saved guide still opens: its guide is kept in the file untouched and is neither shown
+> nor built until the module is unlocked. Guide tubes, sleeves and anchor pins (Implants panel, the
+> library) are not locked. This is a simple gate for an unfinished module, not security.
+
 ### Guide tubes (② Plan → Implants panel → Guide tube)
 
 - **A tube per implant**: *Guide tube on this implant* puts the cylinder that leads the drill on the

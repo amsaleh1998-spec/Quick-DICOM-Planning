@@ -2,7 +2,7 @@
 // lower jaw; its passive model and undercuts are made in a worker and shown in 3D; the offset rebuilds
 // it; a path of insertion is suggested and changed by dragging its arrow in 3D; undo and the project.
 import { type Page } from '@playwright/test';
-import { clickView, expect, openDemo, syntheticLowerScan, test } from './fixtures';
+import { clickView, expect, openDemo, openGuide, syntheticLowerScan, test } from './fixtures';
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => ((window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined));
@@ -34,7 +34,7 @@ test('guide: passive model on a scan, offset, suggested path, 3D arrow, undo, pr
   await curveAndImplant(page);
   const scanId = await syntheticLowerScan(page);
 
-  await page.click('button[data-panel="guide"]');
+  await openGuide(page);
   await expect(page.locator('#panel-guide')).toBeVisible();
   await expect(page.locator('#btn-guide-start-frame')).toBeVisible();
   await page.click('#btn-guide-start-frame');
@@ -130,7 +130,7 @@ test('guide: passive model on a scan, offset, suggested path, 3D arrow, undo, pr
 
 test('guide: without a scan or segment, it says what to do first', async ({ page }) => {
   await openDemo(page);
-  await page.click('button[data-panel="guide"]');
+  await openGuide(page);
   await page.click('#btn-guide-start-frame');
   await expect(page.locator('#guide-start-note')).toContainText('align an intraoral scan');
   expect(await page.evaluate(() => window.app.guidePlan)).toBeNull();

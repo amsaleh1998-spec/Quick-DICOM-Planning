@@ -5,7 +5,7 @@
 // from the file: watertight, its seat on the planned axis at nominal + offset.
 import { type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { expect, test } from './fixtures';
+import { expect, openGuide, test } from './fixtures';
 import { buildStatus, pdfText, planWithSleeves } from './guideHelpers';
 import { readZip } from '../../src/zip';
 import { readStl } from '../../src/meshio';
@@ -37,6 +37,9 @@ function measure(pos: Float32Array, a: Vec3, d: Vec3, r: number, t0: number, t1:
 test('guide export: calibration piece from the library, offsets per sleeve, recorded and remembered, measured from the files', async ({ page }) => {
   test.setTimeout(420_000);
   await planWithSleeves(page);
+  // (the guide module is unlocked first: its calibration pieces are part of it)
+  await openGuide(page);
+  await page.click('button[data-panel="implants"]');
 
   // ---- a calibration piece for a library sleeve, from the library
   await page.evaluate(() => ((document.getElementById('lib-box') as HTMLDetailsElement).open = true));
@@ -77,7 +80,7 @@ test('guide export: calibration piece from the library, offsets per sleeve, reco
   }
 
   // ---- the guide
-  await page.click('button[data-panel="guide"]');
+  await openGuide(page);
   await page.click('#btn-guide-start-frame');
   await expect(buildStatus(page)).toContainText('one piece', { timeout: 120_000 });
   await page.click('#btn-export-menu');
