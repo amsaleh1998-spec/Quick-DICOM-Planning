@@ -166,4 +166,18 @@ export function suggestPath(pos: Float32Array, idx: Uint32Array, start: Vec3, re
   return { path: best.path, area: best.area, startArea };
 }
 
+/**
+ * The undercuts along a path, quickly (while the path is dragged): the base's triangles under the
+ * surface a coarse (0.4 mm) grid sees along it, facing away from the guide. The passive model's own
+ * undercuts replace these once it is made.
+ */
+export function quickUndercuts(pos: Float32Array, idx: Uint32Array, path: Vec3, h = 0.4): { tris: Uint8Array; area: number } {
+  const fr = pathFrame(normalize(path));
+  const b = boxOf(fr, pos, null, 2);
+  const H = rasterize(emptyTerrain(b.u0, b.v0, b.u1, b.v1, h), pos, idx, fr);
+  const tris = new Uint8Array(idx.length / 3);
+  const area = undercutArea(pos, idx, undercutDepth(H, pos, fr), fr.W, tris);
+  return { tris, area };
+}
+
 export { NONE };

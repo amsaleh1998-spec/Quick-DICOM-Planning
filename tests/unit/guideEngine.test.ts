@@ -101,16 +101,17 @@ describe('a shell guide', () => {
   const tilt = (10 * Math.PI) / 180;
   const d: Vec3 = [Math.sin(tilt), 0, Math.cos(tilt)];
   const a: Vec3 = [8, 0, 3];
-  const margin: [number, number][] = [
+  const margin: [number, number, number][] = [
     [-9, -7],
     [12, -7],
     [12, 7],
     [-9, 7],
-  ].map(([x, y]) => toFrame(fr, [x, y, 0]).slice(0, 2) as [number, number]);
+  // (no level of their own: the shell's border is at the model's height there)
+  ].map(([x, y]): [number, number, number] => [...(toFrame(fr, [x, y, 0]).slice(0, 2) as [number, number]), Number.NaN]);
   it('fits the passive model, never enters it, keeps a true bore, one closed piece', async () => {
     const t0 = performance.now();
     const g = await buildGuide(
-      { kind: 'shell', h, margin, thickness: 2, pads: [], areas: [], padThickness: 1, bars: [], tubes: [{ a, d, h: 5, r: 2.5 }], bores: [{ a, d, r: 1.1 }], strokes: [] },
+      { kind: 'shell', h, contact: null, contactThickness: 0, margin, thickness: 2, bars: [], windows: null, tubes: [{ a, d, h: 5, r: 2.5 }], bores: [{ a, d, r: 1.1 }], strokes: [] },
       fr,
       P,
     );

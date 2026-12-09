@@ -111,6 +111,7 @@ export function cover(t: Terrain, pos: ArrayLike<number>, idx: ArrayLike<number>
     Wc[i] = q[2];
   }
   const deficit = new Float32Array((nu - 1) * (nv - 1));
+  const cellMax = new Float32Array((nu - 1) * (nv - 1)).fill(NONE);
   const sample = (x: number, y: number, w: number) => {
     const i = Math.floor(x), j = Math.floor(y);
     if (i < 0 || j < 0 || i >= nu - 1 || j >= nv - 1) return;
@@ -121,6 +122,7 @@ export function cover(t: Terrain, pos: ArrayLike<number>, idx: ArrayLike<number>
     const lin = a * (1 - fx) * (1 - fy) + b * fx * (1 - fy) + c * (1 - fx) * fy + d * fx * fy;
     const k = i + j * (nu - 1);
     if (w - lin > deficit[k]) deficit[k] = w - lin;
+    if (w > cellMax[k]) cellMax[k] = w;
   };
   for (let k = 0; k < idx.length; k += 3) {
     const a = idx[k], b = idx[k + 1], c = idx[k + 2];
@@ -133,17 +135,26 @@ export function cover(t: Terrain, pos: ArrayLike<number>, idx: ArrayLike<number>
         sample(l1 * U[a] + l2 * U[b] + l3 * U[c], l1 * V[a] + l2 * V[b] + l3 * V[c], l1 * Wc[a] + l2 * Wc[b] + l3 * Wc[c]);
       }
   }
-  // each node: the largest lift of the cells around it
+  // each node: the largest lift of the cells around it. A cell a steep wall runs through (the
+  // surface rises well above the bilinear terrain: a tooth's side, seen along the path) has its four
+  // corners raised to its highest point instead – so the wall stands a cell's width out, evenly all
+  // round, rather than as a comb of nodes lifted by different amounts
   const lift = new Float32Array(nu * nv);
+  const raise = new Float32Array(nu * nv).fill(NONE);
+  const WALL = 0.15;
   let most = 0;
   for (let j = 0; j < nv - 1; j++)
     for (let i = 0; i < nu - 1; i++) {
-      const d = deficit[i + j * (nu - 1)];
+      const k = i + j * (nu - 1);
+      const d = deficit[k];
       if (d <= 0) continue;
       most = Math.max(most, d);
-      for (const o of [i + j * nu, i + 1 + j * nu, i + (j + 1) * nu, i + 1 + (j + 1) * nu]) if (d > lift[o]) lift[o] = d;
+      const corners = [i + j * nu, i + 1 + j * nu, i + (j + 1) * nu, i + 1 + (j + 1) * nu];
+      if (d > WALL) {
+        for (const o of corners) if (cellMax[k] > raise[o]) raise[o] = cellMax[k];
+      } else for (const o of corners) if (d > lift[o]) lift[o] = d;
     }
-  for (let o = 0; o < H.length; o++) if (H[o] !== NONE) H[o] += lift[o];
+  for (let o = 0; o < H.length; o++) if (H[o] !== NONE) H[o] = Math.max(H[o] + lift[o], raise[o]);
   return most;
 }
 
@@ -258,3 +269,28 @@ export function terrainMesh(t: Terrain, f: PathFrame): { pos: Float32Array; idx:
   return { pos: Float32Array.from(pos), idx: Uint32Array.from(idx) };
 }
 
+/** The cells of the terrain whose four corners are in `mask`, as a mesh (world), lifted `lift` mm towards the guide. */
+export function maskMesh(t: Terrain, f: PathFrame, mask: Uint8Array, lift = 0.05): { pos: Float32Array; idx: Uint32Array } | null {
+  const { nu, nv, h, H, u0, v0 } = t;
+  const map = new Int32Array(nu * nv).fill(-1);
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const vert = (i: number, j: number) => {
+    const o = i + j * nu;
+    if (map[o] < 0) {
+      map[o] = pos.length / 3;
+      const p = fromFrame(f, u0 + i * h, v0 + j * h, H[o] + lift);
+      pos.push(p[0], p[1], p[2]);
+    }
+    return map[o];
+  };
+  for (let j = 0; j < nv - 1; j++)
+    for (let i = 0; i < nu - 1; i++) {
+      const o = i + j * nu;
+      if (!mask[o] || !mask[o + 1] || !mask[o + nu] || !mask[o + nu + 1]) continue;
+      if (H[o] === NONE || H[o + 1] === NONE || H[o + nu] === NONE || H[o + nu + 1] === NONE) continue;
+      const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1);
+      idx.push(a, b, d, a, d, c);
+    }
+  return idx.length ? { pos: Float32Array.from(pos), idx: Uint32Array.from(idx) } : null;
+}

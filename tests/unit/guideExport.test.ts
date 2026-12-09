@@ -2,16 +2,17 @@
 // exactly that offset; the exported STL is watertight, and measured back from the file its bores are
 // true cylinders on the planned axes. The calibration piece: one seat per offset, each measuring the
 // nominal Ø + its labelled offset, watertight.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { Vec3 } from '../../src/math';
-import { BoreSpec, CylSpec, GuideSpec, buildGuide } from '../../src/guide/engine/field';
-import { FrameNode, autoBars, padNode } from '../../src/guide/engine/frame';
+import { BoreSpec, GuideSpec, buildGuide } from '../../src/guide/engine/field';
+import { designGuide } from '../../src/guide/engine/design';
+import type { PathFrame, Terrain } from '../../src/guide/engine/terrain';
 import { checkEdges, offsetText, printReady, soupOf, withSeatOffsets } from '../../src/guide/engine/export';
 import { SUGGESTED_RANGE, calibrationLayout, offsetRange } from '../../src/guide/engine/calibration';
 import { fontText, textStrokes, textWidth } from '../../src/guide/engine/font';
 import { stlBytes } from '../../src/stl';
 import { readStl } from '../../src/meshio';
-import { passiveOf } from './guideScene';
+import { jawDesign, jawScene, pinTube } from './guideJaw';
 import { affDir, affPoint, angleDeg, fitCylinder, lineDistance, pointsOn } from './measure';
 
 /** A made-up "DICOM" placement: mirrored in x and y (as LPS is to a RAS-like world), turned 20° and moved. */
@@ -94,41 +95,18 @@ describe('print-ready meshes', () => {
 
 describe('guide export with sleeve offsets', () => {
   const h = 0.2;
-  const { fr, Hp } = passiveOf(h);
-  const t1 = (10 * Math.PI) / 180;
-  const tubes: CylSpec[] = [
-    { a: [8, 0, 3], d: [Math.sin(t1), 0, Math.cos(t1)], h: 5, r: 2.5 },
-    { a: [-18, 0, 3], d: [0, 0, 1], h: 5, r: 3 },
-  ];
-  // a custom tube's bore (Ø 2.2) and a made-up library sleeve's seat (Ø 4.0)
-  const bores: BoreSpec[] = [
-    { a: tubes[0].a, d: tubes[0].d, r: 1.1, key: 'bore:2.2' },
-    { a: tubes[1].a, d: tubes[1].d, r: 2.0, key: 'sleeve:Made-up / sleeve: S4' },
-  ];
-  const access: BoreSpec[] = tubes.map((t) => ({ a: [0, 1, 2].map((k) => t.a[k] + t.d[k] * t.h) as Vec3, d: t.d, r: t.r }));
-  const contacts: Vec3[] = [
-    [0, 0, 6.5],
-    [-9, 2, 6.5],
-  ];
-  const nodes: FrameNode[] = [
-    ...tubes.map((t, i) => ({ kind: 'tube' as const, index: i, p: [0, 1, 2].map((k) => t.a[k] + (t.d[k] * t.h) / 2) as Vec3 })),
-    ...contacts.map((c, i) => ({ kind: 'pad' as const, index: i, p: padNode(c, fr, Hp, 1.5) })),
-  ];
-  const spec: GuideSpec = {
-    kind: 'frame',
-    h,
-    margin: null,
-    thickness: 0,
-    pads: contacts.map((c) => ({ c: padNode(c, fr, Hp, 0), r: 2.5 })),
-    areas: [],
-    padThickness: 1.5,
-    bars: autoBars(nodes, 1.2, fr, Hp).map((b) => ({ pts: b.pts, r: 1.2 })),
-    tubes,
-    bores,
-    access,
-    strokes: [],
-  };
-
+  // the demo jaw: a frame guide with the tube over the gap (a made-up library sleeve's seat, Ø 4.0)
+  // and an anchor pin's tube on the buccal side (a custom bore, Ø 2.2), tilted
+  let spec: GuideSpec, fr: PathFrame, Hp: Terrain, bores: BoreSpec[];
+  beforeAll(async () => {
+    const s = await jawScene();
+    fr = s.fr;
+    Hp = s.Hp;
+    const tube = { ...s.tube, key: 'sleeve:Made-up / sleeve: S4' };
+    const pin = pinTube(s);
+    spec = designGuide(jawDesign(s, 'frame', { housings: [pin, tube] })).spec;
+    bores = spec.bores;
+  });
   it('an offset changes only that sleeve’s seats, by exactly the offset (on the diameter)', async () => {
     const off = 0.15;
     const nominal = await buildGuide(spec, fr, Hp);
@@ -164,7 +142,10 @@ describe('guide export with sleeve offsets', () => {
       }
       return out;
     };
-    const aN = away(nominal.pos), aW = away(wide.pos);
+    // (compared as built, before the mesh is reduced: the reduction then runs on each as a whole)
+    const rawN = await buildGuide({ ...spec, reduce: null }, fr, Hp);
+    const rawW = await buildGuide({ ...withSeatOffsets(spec, { 'sleeve:Made-up / sleeve: S4': off }), reduce: null }, fr, Hp);
+    const aN = away(rawN.pos), aW = away(rawW.pos);
     expect(aW.length).toBe(aN.length);
     const cell = new Map<string, Vec3[]>();
     const ck = (p: Vec3) => p.map((x) => Math.round(x * 100)).join(',');
@@ -192,7 +173,7 @@ describe('guide export with sleeve offsets', () => {
       { ...bores[0], r: 1.1 + 0.025 },
       { ...bores[1], r: 2.0 - 0.025 },
     ];
-    const m = measureBores(back.pos, want, 0.3, 4.7);
+    const m = measureBores(back.pos, want, 0.3, 3.7);
     for (const b of m) {
       expect(b.n).toBeGreaterThan(100);
       expect(b.dErr).toBeLessThan(0.02);
