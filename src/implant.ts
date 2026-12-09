@@ -48,6 +48,20 @@ export interface GuideTube {
 export const TUBE_DEFAULT: GuideTube = { inner: 2.2, outer: 5, height: 5, offset: 5 };
 
 /**
+ * An anchor (fixation) pin: an `Implant` with this set – placed freely by position and direction,
+ * its diameter and length those of the implant, its depth how far it goes into the bone. Its guide
+ * tube's distance is measured from where it enters the bone (not from a platform).
+ */
+export interface AnchorPin {
+  /** from where it enters the bone to its tip, mm */
+  depth: number;
+  /** a pin of the implant library (with its sleeve); null: custom */
+  lib?: { id: string; name: string } | null;
+}
+
+export const PIN_DEFAULT = { diameter: 1.5, length: 15, depth: 8 };
+
+/**
  * Where a library abutment sits (computed by the app from the library): its mesh frame in the world,
  * height and radius (for picking and as its outline), and its prosthetic axis.
  */
@@ -100,6 +114,8 @@ export interface Implant {
   lib?: ImplantModel | null;
   /** the guide tube on its axis (surgical guide); null = none */
   tube?: GuideTube | null;
+  /** an anchor pin, not an implant (surgical guide) */
+  pin?: AnchorPin | null;
   /** hide only the guide tube */
   tubeHidden?: boolean;
   /** hide only its sleeve */
@@ -249,9 +265,10 @@ export function implantParts(imp: Implant, abutmentDir: Vec3 | null, lib: LibAbu
   // the guide tube: on the implant axis, its bottom `offset` above the platform (drawn from its mesh;
   // this outline is for picking)
   const tube = imp.tube;
-  if (tube && !imp.tubeHidden) parts.push({ ...cone(addScaled(platformOf(imp), up, tube.offset), up, tube.height, tube.outer / 2, tube.outer / 2, 'tube', imp), rIn: tube.inner / 2 });
+  const ref = tubeReference(imp);
+  if (tube && !imp.tubeHidden) parts.push({ ...cone(addScaled(ref, up, tube.offset), up, tube.height, tube.outer / 2, tube.outer / 2, 'tube', imp), rIn: tube.inner / 2 });
   const sl = tube?.sleeve;
-  if (tube && sl && !imp.sleeveHidden) parts.push({ ...cone(addScaled(platformOf(imp), up, tube.offset), up, sl.height, sl.outer / 2, sl.outer / 2, 'sleeve', imp), rIn: sl.inner / 2 });
+  if (tube && sl && !imp.sleeveHidden) parts.push({ ...cone(addScaled(ref, up, tube.offset), up, sl.height, sl.outer / 2, sl.outer / 2, 'sleeve', imp), rIn: sl.inner / 2 });
   if (imp.showProstheticAxis) {
     // prosthetic axis: Ø3, 15 mm from the top of the MUA (or from the implant platform)
     const pr = PROSTHETIC_AXIS_DIAMETER / 2;
@@ -265,6 +282,9 @@ export const IMPLANT_SELECTED_COLOR: [number, number, number] = [255, 184, 28];
 export const ABUTMENT_COLOR: [number, number, number] = [140, 180, 230];
 export const ABUTMENT_SELECTED_COLOR: [number, number, number] = [200, 225, 255];
 export const PROSTHETIC_COLOR: [number, number, number] = [232, 121, 249];
+/** anchor pins */
+export const PIN_COLOR: [number, number, number] = [176, 156, 255];
+export const PIN_SELECTED_COLOR: [number, number, number] = [222, 212, 255];
 export const TUBE_COLOR: [number, number, number] = [255, 146, 92];
 export const TUBE_SELECTED_COLOR: [number, number, number] = [255, 200, 166];
 /** metal guide sleeves */
@@ -275,11 +295,19 @@ export const SLEEVE_TUBE_WALL = 1.2;
 /** collisions are outlined in this colour */
 export const COLLISION_COLOR: [number, number, number] = [255, 64, 64];
 
+/** Where a pin enters the bone: `depth` back from its tip. */
+export function pinEntry(imp: Implant): Vec3 {
+  return addScaled(apexOf(imp), imp.axis, -(imp.pin?.depth ?? imp.length));
+}
+
+/** What a guide tube's distance is measured from: an implant's platform, a pin's entry point. */
+export const tubeReference = (imp: Implant): Vec3 => (imp.pin ? pinEntry(imp) : platformOf(imp));
+
 /** Where a guide tube lies: its bottom centre and its coronal direction. */
 export function tubeEnds(imp: Implant): { bottom: Vec3; top: Vec3; up: Vec3 } | null {
   const t = imp.tube;
   if (!t) return null;
   const up = neg(imp.axis);
-  const bottom = addScaled(platformOf(imp), up, t.offset);
+  const bottom = addScaled(tubeReference(imp), up, t.offset);
   return { bottom, top: addScaled(bottom, up, t.height), up };
 }

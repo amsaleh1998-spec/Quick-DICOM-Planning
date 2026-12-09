@@ -1,6 +1,6 @@
 import { ArchCurve } from './curve';
-import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, SLEEVE_TUBE_WALL, TUBE_DEFAULT, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
-import { LibMesh, MeshFrame, abutmentsFor, findAbutment, findModel, findSleeve, libraryShape, meshInFrame, meshOf, meshRadius, sleevesFor } from './implantLibrary';
+import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, PIN_DEFAULT, SLEEVE_TUBE_WALL, TUBE_DEFAULT, apexOf, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
+import { LibMesh, MeshFrame, abutmentsFor, anySleeve, findAbutment, findModel, findPin, findSleeve, libraryShape, meshInFrame, meshOf, meshRadius, pinSleeveId, sleevesFor } from './implantLibrary';
 import {
   Frame,
   Vec2,
@@ -25,6 +25,7 @@ import {
 import { Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
 import { TubeCollision, tubeCollisions } from './guide/collisions';
+import { PinWarning, pinWarnings } from './guide/pins';
 import { TriMesh, basisOf, hollowCylinder } from './guide/tubeMesh';
 import { CropSpec } from './render';
 import { AiLayer, Cut, SEGMENT_PRESETS, Segment, Segmentation, segmentInSlices } from './segment';
@@ -129,6 +130,8 @@ export class App {
   currentPanel: () => string | null = () => null;
   /** implant placement in progress (which jaw) */
   placing: Jaw | null = null;
+  /** what is being placed: an implant, or an anchor pin */
+  placingPin = false;
   /** Set when a press lands on an implant (a click elsewhere deselects it). */
   implantPressed = false;
   /** Show the Implants panel (set by the interface; after a click on an implant). */
@@ -828,8 +831,9 @@ export class App {
     return { pivot, axis, h: normalize(add(scale(T, Math.cos(a)), scale(N, Math.sin(a)))) };
   }
 
-  startPlacing(jaw: Jaw) {
+  startPlacing(jaw: Jaw, pin = false) {
     this.placing = jaw;
+    this.placingPin = pin;
     this.ruler = false;
     this.drawing = null;
     this.segTool = null;
@@ -844,6 +848,7 @@ export class App {
 
   /** Place a new implant of the jaw being placed with its centre at w. */
   placeImplantAt(w: Vec3) {
+    if (this.placingPin) return this.placePinAt(w);
     const jaw = this.placing ?? 'lower';
     const apical = this.apicalDirection(jaw);
     const ref = this.selectedImplant();
@@ -869,6 +874,71 @@ export class App {
     this.placing = null;
     this.tangAngle = 0;
     this.selectImplant(imp.id, true);
+  }
+
+  /** Place a new anchor pin of the jaw being placed, entering the bone at w (custom; the last library pin chosen). */
+  placePinAt(w: Vec3) {
+    const jaw = this.placing ?? 'lower';
+    const axis = normalize(this.apicalDirection(jaw));
+    const { diameter, length, depth } = PIN_DEFAULT;
+    // entering at w, `depth` deep: its centre is that far along, less half its length
+    const pin = createImplant(addScaled(w, axis, depth - length / 2), axis, diameter, length);
+    pin.pin = { depth, lib: null };
+    pin.name = `Pin ${this.implants.filter((i) => i.pin).length + 1}`;
+    pin.showProstheticAxis = false;
+    this.implants.push(pin);
+    this.placing = null;
+    this.placingPin = false;
+    if (this.lastPin && findPin(this.lastPin)) this.setPinLib(pin, this.lastPin);
+    this.selectImplant(pin.id, true);
+  }
+  /** the library pin chosen last: new pins get it */
+  lastPin: string | null = null;
+
+  /**
+   * Make a pin a library pin (its diameter and length, its tube built around its sleeve) or custom
+   * again (null: it keeps its size; its tube becomes a custom one). The point where it enters the
+   * bone stays where it is.
+   */
+  setPinLib(pin: Implant, id: string | null) {
+    if (!pin.pin) return;
+    const entry = addScaled(apexOf(pin), pin.axis, -pin.pin.depth);
+    if (id === null) {
+      pin.pin = { ...pin.pin, lib: null };
+      if (pin.tube?.sleeve) this.setTubeSleeve(pin, null);
+    } else {
+      const f = findPin(id);
+      if (!f) return;
+      pin.diameter = f.pin.diameter;
+      pin.apicalDiameter = null;
+      pin.length = f.pin.length;
+      const depth = Math.min(pin.pin.depth, f.pin.length);
+      pin.pin = { depth, lib: { id, name: f.pin.name } };
+      pin.center = addScaled(entry, pin.axis, depth - f.pin.length / 2);
+      if (!pin.tube) pin.tube = { ...TUBE_DEFAULT };
+      this.setTubeSleeve(pin, pinSleeveId(id));
+    }
+    this.lastPin = id;
+    this.changed();
+  }
+
+  /** Change how deep a pin goes into the bone (its entry point moves, its tip stays). */
+  setPinDepth(pin: Implant, depth: number) {
+    if (!pin.pin) return;
+    pin.pin = { ...pin.pin, depth: Math.max(0.5, Math.min(depth, pin.length)) };
+    this.changed();
+  }
+
+  private pinWarnCache = new Map<number, { key: string; list: PinWarning[] }>();
+  /** What an anchor pin comes too close to: a nerve, a tooth root, an implant. */
+  pinWarnings(pin: Implant): PinWarning[] {
+    if (!pin.pin) return [];
+    const key = this.implantsKey() + this.segKey();
+    const c = this.pinWarnCache.get(pin.id);
+    if (c && c.key === key) return c.list;
+    const list = pinWarnings(this, pin);
+    this.pinWarnCache.set(pin.id, { key, list });
+    return list;
   }
 
   /**
@@ -1188,7 +1258,7 @@ export class App {
       t.height = Math.max(0.5, Math.min(t.height, 30));
       t.offset = Math.max(-10, Math.min(t.offset, 40));
       imp.tube = t;
-      this.lastTube = { ...t };
+      if (!imp.pin) this.lastTube = { ...t };
     }
     this.changed();
   }
@@ -1197,6 +1267,12 @@ export class App {
 
   /** The library sleeves that fit an implant (its model's; none for a generic implant). */
   sleeveChoices(imp: Implant) {
+    if (imp.pin) {
+      // a library pin: its own sleeve
+      const id = imp.pin.lib ? pinSleeveId(imp.pin.lib.id) : null;
+      const sleeve = id ? anySleeve(id) : null;
+      return id && sleeve ? [{ id, sleeve }] : [];
+    }
     return imp.lib ? sleevesFor(imp.lib.id) : [];
   }
 
@@ -1212,9 +1288,8 @@ export class App {
       const sl = imp.tube.sleeve;
       imp.tube = { inner: sl.inner, outer: imp.tube.outer, height: imp.tube.height, offset: imp.tube.offset, sleeve: null };
     } else {
-      const f = findSleeve(id);
-      if (!f) return;
-      const v = f.sleeve;
+      const v = anySleeve(id);
+      if (!v) return;
       const offsets = v.offsets.length ? v.offsets : [cur.offset];
       const offset = offsets.reduce((a, b) => (Math.abs(b - cur.offset) < Math.abs(a - cur.offset) ? b : a));
       imp.tube = {
@@ -1225,20 +1300,20 @@ export class App {
         sleeve: { id, name: v.name, inner: v.inner, outer: v.outer, height: v.height },
       };
     }
-    this.lastTube = { ...imp.tube };
+    if (!imp.pin) this.lastTube = { ...imp.tube };
     this.changed();
   }
 
   /** The platform distances an implant's sleeve allows (none: a custom tube, or not in the library). */
   sleeveOffsets(imp: Implant): number[] {
     const id = imp.tube?.sleeve?.id;
-    return id ? (findSleeve(id)?.sleeve.offsets ?? []) : [];
+    return id ? (anySleeve(id)?.offsets ?? []) : [];
   }
 
   /** A library sleeve its implant's (new) model does not fit: the tube becomes a custom one of the same place. */
   private keepFittingSleeve(imp: Implant) {
     const sl = imp.tube?.sleeve;
-    if (!sl || !findSleeve(sl.id)) return; // (not in the catalogue: kept as it is)
+    if (!sl || !findSleeve(sl.id) || imp.pin) return; // (not in the catalogue, or a pin's: kept as it is)
     if (!imp.lib || !sleevesFor(imp.lib.id).some((c) => c.id === sl.id)) this.setTubeSleeve(imp, null);
   }
 
@@ -1352,7 +1427,7 @@ export class App {
       for (let j = i + 1; j < this.implants.length; j++) {
         const a = this.implants[i];
         const b = this.implants[j];
-        if (this.implantJaw(a) !== this.implantJaw(b)) continue;
+        if (a.pin || b.pin || this.implantJaw(a) !== this.implantJaw(b)) continue;
         const hasAb = !!(a.abutment || b.abutment);
         out.push({
           a,

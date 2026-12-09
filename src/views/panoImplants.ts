@@ -7,7 +7,7 @@
 
 import type { App } from '../app';
 import type { ArchCurve } from '../curve';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Frame, Vec3, addScaled, cross, normalize, scale as scaleV } from '../math';
 import { segmentLoops } from './implantSections';
@@ -28,6 +28,7 @@ export interface Solid {
 /** Colour of a part, as the slices draw it. */
 export function partColor(app: App, part: Cylinder): RGB {
   const sel = part.implant.id === app.selectedId;
+  if (part.kind === 'implant' && part.implant.pin) return sel ? PIN_SELECTED_COLOR : PIN_COLOR;
   if (part.kind === 'implant') return sel ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
   if (part.kind === 'prosthetic') return PROSTHETIC_COLOR;
   if (part.kind === 'tube') return sel ? TUBE_SELECTED_COLOR : TUBE_COLOR;

@@ -22,6 +22,7 @@ import { hollowCylinder } from '../guide/tubeMesh';
 import {
   CAbutment,
   CLibrary,
+  CPin,
   CSleeve,
   CRange,
   CSize,
@@ -38,6 +39,7 @@ import {
   mergeLibrary,
   move,
   newLibrary,
+  newPin,
   newSleeve,
   nextVersion,
   problems,
@@ -61,11 +63,13 @@ type Sel =
   | { kind: 'size'; r: CRange; s: CSystem; z: CSize }
   | { kind: 'abutment'; r: CRange; s: CSystem; a: CAbutment }
   | { kind: 'sleeve'; r: CRange; s: CSystem; v: CSleeve }
+  | { kind: 'pin'; r: CRange; p: CPin }
   | null;
 
 const IMPLANT_RGB: [number, number, number] = [196, 198, 204]; // titanium
 const ABUTMENT_RGB: [number, number, number] = [140, 180, 230];
 const SLEEVE_RGB: [number, number, number] = [188, 196, 210];
+const PIN_RGB: [number, number, number] = [176, 156, 255];
 const LIB_FILE_TYPE = { description: 'Implant library', accept: { 'application/octet-stream': ['.qdplib'] } };
 const VIEW_DIR: Vec3 = [0.55, 1, -0.32];
 const UP: Vec3 = [0, 0, 1];
@@ -132,6 +136,7 @@ class Creator {
             <button data-a="folder" title="Add a folder laid out as <Range>/Implants/<System>/<d x L mm>.stl, <Range>/Abutments/<System>/<name>.stl and <Range>/Sleeves/<System>/<name>.json">Add folder…</button>
             <button data-a="abutments" title="Add abutments (STL, in the frame of their implants' files) to the selected system">Add abutments…</button>
             <button data-a="sleeve" title="Add a guide sleeve (the metal insert of a surgical guide) to the selected system">Add sleeve</button>
+            <button data-a="pin" title="Add an anchor (fixation) pin, with its sleeve, to the selected range">Add pin</button>
         </div>
         <div class="lc-body">
           <aside class="lc-tree" aria-label="Library contents"></aside>
@@ -240,6 +245,15 @@ class Creator {
         this.fields.querySelector<HTMLInputElement>('input[data-f="name"]')?.select();
         return;
       }
+      case 'pin': {
+        const r = this.sel?.r ?? this.lib.ranges[0] ?? rangeNamed(this.lib, 'New range');
+        const p = newPin(freeIn('Anchor pin', r.pins.map((x) => x.name)));
+        r.pins.push(p);
+        this.sel = { kind: 'pin', r, p };
+        this.changed();
+        this.fields.querySelector<HTMLInputElement>('input[data-f="name"]')?.select();
+        return;
+      }
       case 'save':
         await this.save();
         return;
@@ -333,10 +347,10 @@ class Creator {
       const decide = async (c: Conflict): Promise<Resolution> => {
         if (all) return all;
         if (cancelled) return 'keep';
-        const what = c.kind === 'size' ? `the implant ${c.name}` : c.kind === 'sleeve' ? `the sleeve “${c.name}”` : `the abutment “${c.name}”`;
+        const what = c.kind === 'size' ? `the implant ${c.name}` : c.kind === 'sleeve' ? `the sleeve “${c.name}”` : c.kind === 'pin' ? `the anchor pin “${c.name}”` : `the abutment “${c.name}”`;
         const r = await choose<Resolution>({
-          title: c.kind === 'size' ? 'The same implant size' : c.kind === 'sleeve' ? 'The same sleeve' : 'The same abutment',
-          text: `${c.range} / ${c.system}: both libraries hold ${what}. Keep the one here, replace it with the one from “${f.name}”, or keep both (the new one under another name)?`,
+          title: c.kind === 'size' ? 'The same implant size' : c.kind === 'sleeve' ? 'The same sleeve' : c.kind === 'pin' ? 'The same anchor pin' : 'The same abutment',
+          text: `${c.range}${c.system ? ` / ${c.system}` : ''}: both libraries hold ${what}. Keep the one here, replace it with the one from “${f.name}”, or keep both (the new one under another name)?`,
           options: [
             { value: 'keep', label: 'Keep this one' },
             { value: 'both', label: 'Keep both' },
@@ -379,7 +393,7 @@ class Creator {
 
   private currentSystem(): { r: CRange; s: CSystem } | null {
     const v = this.sel;
-    return v && v.kind !== 'range' ? { r: v.r, s: v.s } : null;
+    return v && v.kind !== 'range' && v.kind !== 'pin' ? { r: v.r, s: v.s } : null;
   }
 
   async addFiles(files: File[], role: 'auto' | 'implant' | 'abutment') {
@@ -387,9 +401,32 @@ class Creator {
     const pathOf = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
     const inSleeves = (f: File) => role === 'auto' && pathOf(f).split(/[\\/]/).includes('Sleeves');
     const sleeveFiles = files.filter(inSleeves);
-    files = files.filter((f) => !inSleeves(f));
+    // anchor pins: <Range>/Pins/<name>.json
+    const inPins = (f: File) => role === 'auto' && pathOf(f).split(/[\\/]/).includes('Pins') && /\.json$/i.test(f.name);
+    const pinFiles = files.filter(inPins);
+    files = files.filter((f) => !inSleeves(f) && !inPins(f));
     let sleevesAdded = 0;
-    if (files.length && (files.some((f) => /\.stl$/i.test(f.name)) || !sleeveFiles.length)) await this.addFiles2(files, role);
+    if (files.length && (files.some((f) => /\.stl$/i.test(f.name)) || (!sleeveFiles.length && !pinFiles.length))) await this.addFiles2(files, role);
+    for (const f of pinFiles) {
+      try {
+        const parts = pathOf(f).split(/[\\/]/).filter(Boolean);
+        const at = parts.lastIndexOf('Pins');
+        const r = at > 0 ? rangeNamed(this.lib, clean(parts[at - 1])) : this.target().r;
+        const j = JSON.parse(await f.text()) as { diameter: number; length: number; sleeve: { name?: string; inner: number; outer: number; height: number; offsets?: number[] } };
+        const p: CPin = {
+          ...newPin(clean(f.name.replace(/\.json$/i, ''))),
+          diameter: +j.diameter,
+          length: +j.length,
+          sleeve: { name: j.sleeve.name ?? 'Sleeve', inner: +j.sleeve.inner, outer: +j.sleeve.outer, height: +j.sleeve.height, offsets: (j.sleeve.offsets ?? []).map(Number).sort((a, b) => a - b) },
+          source: pathOf(f),
+        };
+        r.pins.push(p);
+        sleevesAdded++;
+        this.sel = { kind: 'pin', r, p };
+      } catch (e) {
+        this.note(`${f.name}: ${(e as Error).message}`, true);
+      }
+    }
     for (const f of sleeveFiles.filter((f) => /\.json$/i.test(f.name))) {
       try {
         const p = parseSleevePath(pathOf(f));
@@ -600,8 +637,8 @@ class Creator {
   private renderChrome() {
     const c = countOf(this.lib);
     this.summary.textContent =
-      c.sizes || c.abutments || c.sleeves
-        ? `${c.systems} system${c.systems === 1 ? '' : 's'} · ${c.sizes} implant${c.sizes === 1 ? '' : 's'} · ${c.abutments} abutment${c.abutments === 1 ? '' : 's'}${c.sleeves ? ` · ${c.sleeves} sleeve${c.sleeves === 1 ? '' : 's'}` : ''}${this.dirty ? ' · not saved' : ''}`
+      c.sizes || c.abutments || c.sleeves || c.pins
+        ? `${c.systems} system${c.systems === 1 ? '' : 's'} · ${c.sizes} implant${c.sizes === 1 ? '' : 's'} · ${c.abutments} abutment${c.abutments === 1 ? '' : 's'}${c.sleeves ? ` · ${c.sleeves} sleeve${c.sleeves === 1 ? '' : 's'}` : ''}${c.pins ? ` · ${c.pins} pin${c.pins === 1 ? '' : 's'}` : ''}${this.dirty ? ' · not saved' : ''}`
         : '';
     this.m.querySelector<HTMLElement>('#lc-title')!.textContent = `Implant library creator – ${this.origin}${this.dirty ? ' •' : ''}`;
     this.m.querySelector<HTMLButtonElement>('[data-a="installed"]')!.disabled = !installedLibrary();
@@ -612,7 +649,7 @@ class Creator {
   private isSel(x: unknown) {
     const v = this.sel;
     if (!v) return false;
-    return (v.kind === 'range' && v.r === x) || (v.kind === 'system' && v.s === x) || (v.kind === 'size' && v.z === x) || (v.kind === 'abutment' && v.a === x) || (v.kind === 'sleeve' && v.v === x);
+    return (v.kind === 'range' && v.r === x) || (v.kind === 'system' && v.s === x) || (v.kind === 'size' && v.z === x) || (v.kind === 'abutment' && v.a === x) || (v.kind === 'sleeve' && v.v === x) || (v.kind === 'pin' && v.p === x);
   }
 
   private renderTree() {
@@ -628,6 +665,9 @@ class Creator {
       `<span class="lc-tools"><button data-t="up" data-k="${k}" title="Move up" ${canUp ? '' : 'disabled'}>↑</button><button data-t="down" data-k="${k}" title="Move down" ${canDown ? '' : 'disabled'}>↓</button><button data-t="del" data-k="${k}" title="Delete">×</button></span>`;
     this.lib.ranges.forEach((r, ri) => {
       rows.push(`<div class="lc-row lc-r ${this.isSel(r) ? 'sel' : ''}" data-k="r${r.uid}"><span class="lc-name">${escapeHtml(r.name || '(no name)')}</span>${tools(`r${r.uid}`, ri > 0, ri < this.lib.ranges.length - 1)}</div>`);
+      r.pins.forEach((p, pi) => {
+        rows.push(`<div class="lc-row lc-s lc-p ${this.isSel(p) ? 'sel' : ''}" data-k="p${p.uid}"><span class="lc-kind lc-kind-pin">PIN</span><span class="lc-name">${escapeHtml(p.name || '(no name)')}</span>${tools(`p${p.uid}`, pi > 0, pi < r.pins.length - 1)}</div>`);
+      });
       r.systems.forEach((s, si) => {
         rows.push(`<div class="lc-row lc-s ${this.isSel(s) ? 'sel' : ''}" data-k="s${s.uid}"><span class="lc-name">${escapeHtml(s.name || '(no name)')}</span>${tools(`s${s.uid}`, si > 0, si < r.systems.length - 1)}</div>`);
         s.sizes.forEach((z, zi) => {
@@ -657,7 +697,7 @@ class Creator {
       (b) =>
         (b.onclick = () => {
           if (b.dataset.e === 'range') {
-            const r: CRange = { uid: uid(), name: freeIn('New range', this.lib.ranges.map((x) => x.name)), systems: [] };
+            const r: CRange = { uid: uid(), name: freeIn('New range', this.lib.ranges.map((x) => x.name)), systems: [], pins: [] };
             this.lib.ranges.push(r);
             this.sel = { kind: 'range', r };
           } else {
@@ -677,6 +717,7 @@ class Creator {
     const id = Number(k.slice(1));
     for (const r of this.lib.ranges) {
       if (k[0] === 'r' && r.uid === id) return { kind: 'range', r };
+      for (const p of r.pins) if (k[0] === 'p' && p.uid === id) return { kind: 'pin', r, p };
       for (const s of r.systems) {
         if (k[0] === 's' && s.uid === id) return { kind: 'system', r, s };
         for (const z of s.sizes) if (k[0] === 'z' && z.uid === id) return { kind: 'size', r, s, z };
@@ -690,8 +731,9 @@ class Creator {
   private async treeTool(t: string, k: string) {
     const v = this.find(k);
     if (!v) return;
-    const list: unknown[] = v.kind === 'range' ? this.lib.ranges : v.kind === 'system' ? v.r.systems : v.kind === 'size' ? v.s.sizes : v.kind === 'sleeve' ? v.s.sleeves : v.s.abutments;
-    const item = v.kind === 'range' ? v.r : v.kind === 'system' ? v.s : v.kind === 'size' ? v.z : v.kind === 'sleeve' ? v.v : v.a;
+    const list: unknown[] =
+      v.kind === 'range' ? this.lib.ranges : v.kind === 'pin' ? v.r.pins : v.kind === 'system' ? v.r.systems : v.kind === 'size' ? v.s.sizes : v.kind === 'sleeve' ? v.s.sleeves : v.s.abutments;
+    const item = v.kind === 'range' ? v.r : v.kind === 'pin' ? v.p : v.kind === 'system' ? v.s : v.kind === 'size' ? v.z : v.kind === 'sleeve' ? v.v : v.a;
     if (t === 'up' || t === 'down') {
       move(list, item, t === 'up' ? -1 : 1);
       this.sel = v;
@@ -706,7 +748,7 @@ class Creator {
     }
     if (v.kind === 'size') removeSize(v.s, v.z);
     else list.splice(list.indexOf(item), 1);
-    this.sel = v.kind === 'range' ? null : v.kind === 'system' ? { kind: 'range', r: v.r } : { kind: 'system', r: v.r, s: v.s };
+    this.sel = v.kind === 'range' ? null : v.kind === 'system' || v.kind === 'pin' ? { kind: 'range', r: v.r } : { kind: 'system', r: v.r, s: v.s };
     this.changed();
   }
 
@@ -756,11 +798,20 @@ class Creator {
         </table>
         ${Math.abs(m.len - z.L) > 0.6 && z.L > 0 ? `<p class="lc-warn small">The measured length differs from the nominal ${fmt(z.L)} mm – check the axis, the flip and the platform level.</p>` : ''}
         <p class="small muted lc-source" title="${escapeHtml(z.source)}">${escapeHtml(shortPath(z.source))} · ${z.triangles ? `${z.triangles.toLocaleString()} → ` : ''}${tris.toLocaleString()} triangles</p>`;
+    } else if (v.kind === 'pin') {
+      const p = v.p;
+      html = `<h3>Anchor pin</h3>${text('Name', 'name', p.name)}
+        <div class="lc-pair">${number('Diameter', 'pin-d', p.diameter, 'mm', 0.1)}${number('Length', 'pin-l', p.length, 'mm', 0.5)}</div>
+        <h4>Its sleeve</h4>
+        ${text('Name', 'pin-sl-name', p.sleeve.name)}
+        <div class="lc-trio">${number('Bore Ø, mm', 'pin-sl-inner', p.sleeve.inner, 'mm', 0.05)}${number('Outer Ø, mm', 'pin-sl-outer', p.sleeve.outer, 'mm', 0.05)}${number('Height, mm', 'pin-sl-height', p.sleeve.height, 'mm', 0.5)}</div>
+        ${text('Distances', 'pin-sl-offsets', p.sleeve.offsets.join(', '), 'e.g. 2, 3, 4')}
+        <p class="small muted">Measured along the pin from where it enters the bone to the sleeve’s <b>bottom</b> (mm, comma-separated). Pins belong to a range, not a system: planning offers them for any implant.</p>`;
     } else if (v.kind === 'sleeve') {
       const sv = v.v, s = v.s;
       const shown = this.sleeveShownOn(sv, s);
       html = `<h3>Guide sleeve</h3>${text('Name', 'name', sv.name)}
-        <div class="lc-trio">${number('Bore Ø', 'sl-inner', sv.inner, 'mm', 0.05)}${number('Outer Ø', 'sl-outer', sv.outer, 'mm', 0.05)}${number('Height', 'sl-height', sv.height, 'mm', 0.5)}</div>
+        <div class="lc-trio">${number('Bore Ø, mm', 'sl-inner', sv.inner, 'mm', 0.05)}${number('Outer Ø, mm', 'sl-outer', sv.outer, 'mm', 0.05)}${number('Height, mm', 'sl-height', sv.height, 'mm', 0.5)}</div>
         ${text('Platform distances', 'sl-offsets', sv.offsets.join(', '), 'e.g. 2, 4, 6')}
         <p class="small muted">Measured along the implant axis from the implant platform to the sleeve’s <b>bottom</b> (mm, comma-separated) – the positions planning offers.</p>
         <h4>Fits</h4>
@@ -794,7 +845,7 @@ class Creator {
         <p class="small muted">${a.frame === 'file' ? 'In the frame of its implants’ files: it takes the corrections of the implant it is shown on, and sits on its platform.' : 'In the library frame (from a library file).'} Check that it sits in the connection.</p>
         <h4>Prosthetic axis</h4>
         <p class="small muted">Where the screw channel opens, and its direction – ${a.axis ? 'set by hand' : 'derived from the abutment’s top face'}.</p>
-        <div class="lc-trio">${number('x', 'px', ax.p[0], 'mm', 0.1)}${number('y', 'py', ax.p[1], 'mm', 0.1)}${number('z', 'pz', ax.p[2], 'mm', 0.1)}</div>
+        <div class="lc-trio">${number('x, mm', 'px', ax.p[0], 'mm', 0.1)}${number('y, mm', 'py', ax.p[1], 'mm', 0.1)}${number('z, mm', 'pz', ax.p[2], 'mm', 0.1)}</div>
         <div class="lc-pair">${number('Tilt', 'tilt', tilt, '°', 1)}${number('Towards', 'towards', towards, '°', 5, 'Direction of the tilt around the implant axis (0° = +x)')}</div>
         <div class="lc-btns"><button data-b="derive" ${a.axis ? '' : 'disabled'}>Derive from the mesh</button></div>
         <p class="small muted">Top: ${fmt(e.top)} mm above the platform.${a.angle !== null && Math.abs(a.angle - tilt) > 2 ? ` <span class="lc-warn-inline">The axis is tilted ${fmt(tilt, 1)}°, its angulation says ${fmt(a.angle, 1)}°.</span>` : ''}</p>
@@ -887,6 +938,24 @@ class Creator {
       on('axis', 'change', (el) => ((z.corr = { ...z.corr, axis: el.value as AxisChoice }), (z.axisNote = undefined), this.changed()));
       on('flip', 'change', (el) => ((z.corr = { ...z.corr, flip: el.checked }), (z.axisNote = undefined), this.changed()));
       on('platform', 'change', (el) => ((z.corr = { ...z.corr, platform: val(el) ?? 0 }), this.changed()));
+    }
+    if (v.kind === 'pin') {
+      const p = v.p;
+      on('name', 'input', (el) => ((p.name = el.value), typed()));
+      on('pin-d', 'change', (el) => ((p.diameter = val(el) ?? p.diameter), this.changed()));
+      on('pin-l', 'change', (el) => ((p.length = val(el) ?? p.length), this.changed()));
+      on('pin-sl-name', 'input', (el) => ((p.sleeve.name = el.value), typed()));
+      on('pin-sl-inner', 'change', (el) => ((p.sleeve.inner = val(el) ?? p.sleeve.inner), this.changed()));
+      on('pin-sl-outer', 'change', (el) => ((p.sleeve.outer = val(el) ?? p.sleeve.outer), this.changed()));
+      on('pin-sl-height', 'change', (el) => ((p.sleeve.height = val(el) ?? p.sleeve.height), this.changed()));
+      on('pin-sl-offsets', 'change', (el) => {
+        p.sleeve.offsets = el.value
+          .split(/[,;\s]+/)
+          .map((x) => Number(x.replace(',', '.')))
+          .filter((x) => Number.isFinite(x))
+          .sort((a, b) => a - b);
+        this.changed();
+      });
     }
     if (v.kind === 'sleeve') {
       const sv = v.v, s = v.s;
@@ -1000,6 +1069,19 @@ class Creator {
       lines.push({ seg: Float32Array.from([...ax.p, ax.p[0] + (ax.d[0] / n) * 12, ax.p[1] + (ax.d[1] / n) * 12, ax.p[2] + (ax.d[2] / n) * 12]), color: '#e879f9' });
       key = v.a;
       legend = `<span class="lg-pros"></span> prosthetic axis <span class="lg-axis"></span> implant axis <span class="lg-plat"></span> platform${z ? ` · on ${escapeHtml(labelOf(z))}` : ' · no implant to show it on'}`;
+    } else if (v?.kind === 'pin') {
+      // the pin (its tip down), its sleeve at its first distance above where it enters the bone (z = 0)
+      const p = v.p;
+      const depth = Math.min(p.length, 8);
+      const pinM = hollowCylinder([0, 0, -depth], [0, 0, 1], p.length, 0, p.diameter / 2, 48);
+      add(p, pinM.pos, pinM, PIN_RGB);
+      const off = p.sleeve.offsets[0] ?? 0;
+      const sm = hollowCylinder([0, 0, off], [0, 0, 1], p.sleeve.height, p.sleeve.inner / 2, p.sleeve.outer / 2, 48);
+      add(p.sleeve, sm.pos, sm, SLEEVE_RGB, 0.9);
+      ring(0, p.diameter / 2 + 0.6, '#ffb81c');
+      axisLine(-depth - 2, p.length - depth + 2);
+      key = p;
+      legend = `<span class="lg-plat"></span> where it enters the bone (shown ${fmt(depth)} mm deep) · sleeve ${fmt(off)} mm above it`;
     } else if (v?.kind === 'sleeve') {
       // on an implant it fits, at its first platform distance (its bottom there)
       const z = this.sleeveShownOn(v.v, v.s);
@@ -1026,7 +1108,7 @@ class Creator {
     } else legend = v ? 'Select an implant or an abutment to see it.' : '';
     this.viewer.lines = lines;
     // framed anew when another item is shown, or its corrections change
-    const sig = v?.kind === 'size' ? JSON.stringify(v.z.corr) : v?.kind === 'abutment' ? String(v.a.ref) : v?.kind === 'sleeve' ? JSON.stringify([v.v.inner, v.v.outer, v.v.height, v.v.offsets, !!v.v.mesh]) : '';
+    const sig = v?.kind === 'size' ? JSON.stringify(v.z.corr) : v?.kind === 'abutment' ? String(v.a.ref) : v?.kind === 'sleeve' ? JSON.stringify([v.v.inner, v.v.outer, v.v.height, v.v.offsets, !!v.v.mesh]) : v?.kind === 'pin' ? JSON.stringify([v.p.diameter, v.p.length, v.p.sleeve]) : '';
     const fit = !Array.isArray(this.lastShown) || this.lastShown[0] !== key || this.lastShown[1] !== sig;
     this.lastShown = [key, sig];
     this.viewer.setMeshes(meshes, false);

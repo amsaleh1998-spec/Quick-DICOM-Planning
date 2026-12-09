@@ -97,6 +97,7 @@ describe('merge', () => {
     const decide = async (c: Conflict): Promise<Resolution> => {
       asked.push(c);
       if (c.kind === 'abutment') return 'both';
+      if (c.kind !== 'size') return 'keep';
       sizeN++;
       if (c.system !== sysO.name) return 'keep';
       return sizeN === 1 ? 'replace' : sizeN === 2 ? 'both' : 'keep';
@@ -129,7 +130,7 @@ describe('merge', () => {
     const before = countOf(lib);
     const n = await mergeLibrary(lib, other, async () => 'keep');
     expect(countOf(lib)).toEqual(before);
-    expect(n.kept).toBe(before.sizes + before.abutments + before.sleeves);
+    expect(n.kept).toBe(before.sizes + before.abutments + before.sleeves + before.pins);
   });
 });
 
@@ -193,5 +194,25 @@ describe('sleeves in the creator', () => {
     await mergeLibrary(lib, other, async (c) => (asked.push(`${c.kind}:${c.name}`), c.kind === 'sleeve' ? 'both' : 'keep'));
     expect(asked.filter((x) => x.startsWith('sleeve:'))).toEqual(['sleeve:Pilot 2.3', 'sleeve:Guided 5.0']);
     expect(lib.ranges[0].systems.find((s) => s.sleeves.length)!.sleeves.map((v) => v.name)).toEqual(['Pilot 2.3', 'Guided 5.0', 'Pilot 2.3 (2)', 'Guided 5.0 (2)']);
+  });
+});
+
+describe('anchor pins in the creator', () => {
+  it('open, edit, save; checked; merged', async () => {
+    const lib = await open(makeTestImplantLibrary());
+    const r = lib.ranges[0];
+    expect(r.pins.map((p) => [p.name, p.sleeve.offsets])).toEqual([
+      ['Fixation 1.5', [2, 3, 4]],
+      ['Fixation 2.0', [3, 5]],
+    ]);
+    r.pins[0].length = 12;
+    const again = await open(await save(lib, 3));
+    expect(again.ranges[0].pins[0].length).toBe(12);
+    r.pins[1].sleeve.inner = 1;
+    expect(problems(lib).some((x) => /its sleeve needs a bore at least the pin's diameter/.test(x))).toBe(true);
+    const other = await open(makeTestImplantLibrary());
+    const asked: string[] = [];
+    await mergeLibrary(again, other, async (c) => (asked.push(`${c.kind}:${c.name}`), 'keep'));
+    expect(asked.filter((x) => x.startsWith('pin:'))).toEqual(['pin:Fixation 1.5', 'pin:Fixation 2.0']);
   });
 });

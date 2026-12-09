@@ -93,7 +93,7 @@ describe('implant library format', () => {
 
   it('round trip: what the app writes reads back the same', async () => {
     const original = await contents(makeTestImplantLibrary({ library: 4 }));
-    const ranges = [{ name: 'Testco', systems: original.systems }];
+    const ranges = [{ name: 'Testco', systems: original.systems, pins: original.index.brands[0].pins }];
     const { entries } = await libraryEntries(5, ranges);
     const bytes = new Uint8Array(await (await writeZip(entries)).arrayBuffer());
     const again = await contents(bytes);
@@ -125,6 +125,12 @@ describe('implant library format', () => {
     expect(v2.systems.every((s) => !s.sleeves?.length)).toBe(true);
     expect(v3.systems[0].sleeves!.length).toBe(2);
     expect(v3.index.brands[0].systems[0].sleeves!.map((v) => v.name)).toEqual(['Pilot 2.3', 'Guided 5.0']);
+    // and anchor pins per range, with their sleeves
+    expect(v3.index.brands[0].pins!.map((p) => [p.name, p.diameter, p.sleeve.inner])).toEqual([
+      ['Fixation 1.5', 1.5, 1.55],
+      ['Fixation 2.0', 2, 2.05],
+    ]);
+    expect(v2.index.brands[0].pins).toBeUndefined();
   });
 
   it('measures like the generator (and the script) does', async () => {
@@ -180,6 +186,7 @@ describe.runIf(hasNumpy)('scripts/make-implant-library.py', () => {
     const enc = (o: unknown) => new TextEncoder().encode(JSON.stringify(o));
     files.push({ path: 'Testco/Sleeves/Taper TX/Pilot 2.3.json', bytes: enc({ inner: 2.3, outer: 4, height: 5, offsets: [6, 2, 4] }) });
     files.push({ path: 'Testco/Sleeves/Taper TX/RC/Guided 5.0.json', bytes: enc({ inner: 5, outer: 5.8, height: 5, offsets: [4, 6] }) });
+    files.push({ path: 'Testco/Pins/Fixation 1.5.json', bytes: enc({ diameter: 1.5, length: 15, sleeve: { name: 'Pin sleeve 1.5', inner: 1.55, outer: 3, height: 5, offsets: [4, 2, 3] } }) });
     const shape = sleeveMesh(5, 5.8, 5);
     files.push({ path: 'Testco/Sleeves/Taper TX/RC/Guided 5.0.stl', bytes: stl(flat(shape.pos), shape.idx.flat()) });
     for (const f of files) {
@@ -212,7 +219,7 @@ describe.runIf(hasNumpy)('scripts/make-implant-library.py', () => {
     expect(py.index.version).toBe(3);
     // the sleeves, read as the creator reads them (path and JSON)
     const sleeves: SleeveEntry[] = files
-      .filter((f) => f.path.endsWith('.json'))
+      .filter((f) => f.path.endsWith('.json') && f.path.includes('/Sleeves/'))
       .map((f) => {
         const p = parseSleevePath(f.path);
         const j = JSON.parse(new TextDecoder().decode(f.bytes));
@@ -227,6 +234,7 @@ describe.runIf(hasNumpy)('scripts/make-implant-library.py', () => {
         };
       });
     expect([...pySys.sleeves!].sort((a, b) => a.name.localeCompare(b.name))).toEqual(sleeves.sort((a, b) => a.name.localeCompare(b.name)));
+    expect(py.index.brands[0].pins).toEqual([{ name: 'Fixation 1.5', diameter: 1.5, length: 15, sleeve: { name: 'Pin sleeve 1.5', inner: 1.55, outer: 3, height: 5, offsets: [2, 3, 4] } }]);
     expect(py.index.library).toBe(3);
     expect(pySys.name).toBe('Taper TX');
     expect(pySys.sizes.map((s) => s.label)).toEqual(sizes.map((s) => s.entry.label));

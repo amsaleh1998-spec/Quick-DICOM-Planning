@@ -4,6 +4,9 @@ export function makeTestImplantLibrary(opts?: { library?: number; format?: 1 | 2
 /** The test library's guide sleeves (Testco / Taper TX). */
 export const TEST_SLEEVES: { name: string; inner: number; outer: number; height: number; offsets: number[]; sizes: string[] | null; shape: boolean }[];
 
+/** The test library's anchor pins (Testco), with their sleeves. */
+export const TEST_PINS: { name: string; diameter: number; length: number; sleeve: { name: string; inner: number; outer: number; height: number; offsets: number[] } }[];
+
 /** A made-up sleeve shape in its own frame (axis z, bottom at z = 0), with a collar on top. */
 export function sleeveMesh(inner: number, outer: number, height: number): { pos: number[][]; idx: number[][] };
 

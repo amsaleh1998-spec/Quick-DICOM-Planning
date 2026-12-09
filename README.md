@@ -494,6 +494,9 @@ your own responsibility: you need the right to use them.
   prosthetic axis – derived from the mesh (the centre of its flat top face, along its normal), shown in magenta, and
   editable (start x / y / z, tilt and its direction; *Derive from the mesh* goes back). The preview shows it on an
   implant it fits (*Shown on*), so a bad seating shows before saving.
+- **Anchor pins** (*Add pin*, or a folder's `<Range>/Pins/<name>.json`): per range – diameter, length and
+  the sleeve that guides each (name, bore / outer Ø, height, the distances it allows, from where the
+  pin enters the bone). Planning offers them for any pin.
 - **Guide sleeves** (*Add sleeve*, or a folder's `<Range>/Sleeves/<System>/[<prefix>/]<name>.json`): the metal
   inserts of a surgical guide, per system: bore and outer Ø, height, the **platform distances** they
   allow (from the implant platform to the sleeve's bottom), the sizes they fit (all, or the ones
@@ -515,8 +518,9 @@ your own responsibility: you need the right to use them.
   angulation, gingival height, height and prosthetic axis; files of format version 1 (implants only) import
   unchanged, and a file of a newer format asks to update the app. **Format version 3** adds guide
   sleeves per system: name, the sizes they fit (or all), bore / outer Ø, height, the platform distances
-  they allow and, when there is one, their shape (`shape: true`; the mesh in the system file).
-  Version 1 and 2 files import unchanged.
+  they allow and, when there is one, their shape (`shape: true`; the mesh in the system file); and
+  anchor pins per range (in `index.json`: diameter, length and their sleeve). Version 1 and 2 files
+  import unchanged.
 - The library creator, `scripts/make-implant-library.py` and the tests' `scripts/make-test-implant-library.mjs` write
   the same format; a unit test builds the same library with the script and with the app's writer and compares them
   (it needs Python with numpy, and runs in CI).
@@ -525,7 +529,8 @@ your own responsibility: you need the right to use them.
   `<folder>/<Range>/Abutments/<System>/[<prefix>/]<name>.stl` (in the frame of the system's implant files; moved to
   the platform of the first size they fit) and, for guide sleeves,
   `<folder>/<Range>/Sleeves/<System>/[<prefix>/]<name>.json` – `{"inner": 5, "outer": 5.8, "height": 5, "offsets": [4, 6]}` –
-  with its shape as `<name>.stl` beside it when there is one. Meshes are decimated to at most 5,000 triangles and the platform / apex /
+  with its shape as `<name>.stl` beside it when there is one; anchor pins as `<folder>/<Range>/Pins/<name>.json` –
+  `{"diameter": 1.5, "length": 15, "sleeve": {"name": "Pin sleeve", "inner": 1.55, "outer": 3, "height": 5, "offsets": [2, 3, 4]}}`. Meshes are decimated to at most 5,000 triangles and the platform / apex /
   connection measured on the mesh, as the creator does. Each build is the next version (one more than `--previous` or
   the output file, or `--library-version N`). `.gitignore` keeps `*.qdplib` out of the repository.
 - The tests use a small made-up library (*Testco*, `scripts/make-test-implant-library.mjs`), and made-up STL files for
@@ -564,6 +569,23 @@ finishing, and a print-ready export.
   aligned intraoral scan), or into a **neighbouring tooth** – a teeth segment (the automatic
   segmentation's teeth, or a segment named tooth / teeth) or a wax-up tooth other than the implant's
   own.
+
+### Anchor pins (② Plan → Implants panel → + Anchor pin)
+
+- **Placed freely**: *+ Anchor pin*, then click where the pin enters the bone (in the jaw of the selected
+  implant, or the lower jaw); move and tilt it like an implant. Its **depth in bone** – from where it
+  enters to its tip – is set in its panel (the tip stays where it is). Pins are named *Pin 1, 2 …*,
+  marked *PIN* in the list, drawn in their own colour (violet) everywhere implants are, listed apart
+  under **Objects → Anchor pins**, left out of the implant angles, exported as STL (*Anchor pin …*)
+  and listed in the report (type, size, depth, tube, what they come close to).
+- **Custom or from the library**: a custom pin has its own diameter and length (Ø 1.5 × 15 mm, 8 mm
+  deep at first) and, ticked under *Guide tube*, a custom tube – a bore for the pin (its Ø + 0.1 mm),
+  measured from **where the pin enters the bone** to the tube's bottom (*Entry → bottom*). A pin of the
+  implant library takes its diameter and length, and its tube is built around **its sleeve** (seat,
+  height and the distances the sleeve allows).
+- **Flagged** (⚠ in the list, said in its panel and in the report) when it comes within 2 mm of a traced
+  nerve, within 1 mm of an implant, or within 1 mm of a tooth root (a teeth segment).
+- Saved with the project and part of undo / redo, as implants are.
 
 ## Planning report (Export → Planning report (PDF))
 

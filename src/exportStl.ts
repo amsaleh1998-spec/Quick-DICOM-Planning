@@ -196,8 +196,8 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
       const dims = `Ø${imp.diameter.toFixed(1)}${imp.apicalDiameter != null ? `/${imp.apicalDiameter.toFixed(1)}` : ''} × ${imp.length.toFixed(1)} mm`;
       items.push({
         key: `imp${imp.id}`,
-        label: `${nm} (${dims})`,
-        name: nm,
+        label: imp.pin ? `Anchor pin ${nm} (${imp.pin.lib ? `${imp.pin.lib.name}, ` : ''}${dims}, ${imp.pin.depth} mm in bone)` : `${nm} (${dims})`,
+        name: imp.pin ? `${nm}_anchor_pin` : nm,
         checked: !imp.hidden,
         build: async () => implantSolid(app, imp, 'implant'),
       });
@@ -241,7 +241,7 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
           },
         });
     }
-    groups.push({ title: app.implants.some((i) => i.tube) ? 'Implants, abutments & guide tubes' : 'Implants & abutments', items });
+    groups.push({ title: app.implants.some((i) => i.tube || i.pin) ? 'Implants, abutments, anchor pins & guide tubes' : 'Implants & abutments', items });
   }
   const placedScans = app.scans.filter((sc) => sc.transform);
   if (placedScans.length)

@@ -13,7 +13,7 @@
 // system's implants.
 
 import { Vec3, cross, normalize, perpendicular, scale } from './math';
-import { AbutmentEntry, FORMAT_VERSION, LIBRARY_FORMAT, SleeveEntry, decodeSystem } from './libraryFormat';
+import { AbutmentEntry, FORMAT_VERSION, LIBRARY_FORMAT, PinEntry, SleeveEntry, decodeSystem } from './libraryFormat';
 import { isZip, readZip } from './zip';
 
 export interface LibSize {
@@ -47,6 +47,8 @@ export interface LibSystem {
 export interface LibBrand {
   name: string;
   systems: LibSystem[];
+  /** format version 3: anchor pins with their sleeves */
+  pins?: PinEntry[];
 }
 export interface ImplantIndex {
   /** library version: goes up with every update of the library */
@@ -279,6 +281,24 @@ export function findSleeve(id: string): { brand: LibBrand; system: LibSystem; sl
     for (const system of brand.systems)
       for (const sleeve of system.sleeves ?? []) if (sleeveId(brand.name, system.name, sleeve.name) === id) return { brand, system, sleeve };
   return null;
+}
+
+/** A pin's id: "Range / pin: name"; its sleeve's: "Range / pin: name / sleeve". */
+export const pinId = (brand: string, name: string) => `${brand} / pin: ${name}`;
+export const pinSleeveId = (pin: string) => `${pin} / sleeve`;
+
+/** The library's anchor pins. */
+export function libraryPins(): { id: string; brand: string; pin: PinEntry }[] {
+  return (index?.brands ?? []).flatMap((b) => (b.pins ?? []).map((pin) => ({ id: pinId(b.name, pin.name), brand: b.name, pin })));
+}
+export const findPin = (id: string) => libraryPins().find((p) => p.id === id) ?? null;
+
+/** Any sleeve by id: a system's, or an anchor pin's (as a sleeve fitting that pin). */
+export function anySleeve(id: string): LibSleeve | null {
+  const s = findSleeve(id);
+  if (s) return s.sleeve;
+  const p = libraryPins().find((x) => pinSleeveId(x.id) === id);
+  return p ? { name: p.pin.sleeve.name, sizes: null, inner: p.pin.sleeve.inner, outer: p.pin.sleeve.outer, height: p.pin.sleeve.height, offsets: p.pin.sleeve.offsets } : null;
 }
 
 /** The library sleeves that fit an implant model (its system's, for all its sizes or its own). */

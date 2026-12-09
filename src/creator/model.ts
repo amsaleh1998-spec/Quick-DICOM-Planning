@@ -10,6 +10,7 @@
 
 import {
   AbutmentEntry,
+  PinEntry,
   SleeveEntry,
   ImplantMeasure,
   PlainMesh,
@@ -89,11 +90,40 @@ export interface CSystem {
   sleeves: CSleeve[];
 }
 
+/** An anchor pin of a range, with the sleeve that guides it. */
+export interface CPin {
+  uid: number;
+  name: string;
+  diameter: number;
+  length: number;
+  sleeve: { name: string; inner: number; outer: number; height: number; offsets: number[] };
+  source: string;
+}
+
 export interface CRange {
   uid: number;
   name: string;
   systems: CSystem[];
+  /** anchor pins (format 3) */
+  pins: CPin[];
 }
+
+/** A new pin with sensible starting values (Ø 1.5 × 15 mm, its sleeve a 5 mm tube). */
+export const newPin = (name: string): CPin => ({
+  uid: uid(),
+  name,
+  diameter: 1.5,
+  length: 15,
+  sleeve: { name: 'Pin sleeve', inner: 1.55, outer: 3, height: 5, offsets: [2, 3, 4] },
+  source: '',
+});
+
+export const pinEntry = (p: CPin): PinEntry => ({
+  name: p.name.trim(),
+  diameter: p.diameter,
+  length: p.length,
+  sleeve: { ...p.sleeve, name: p.sleeve.name.trim(), offsets: [...p.sleeve.offsets].sort((a, b) => a - b) },
+});
 
 export interface CLibrary {
   ranges: CRange[];
@@ -193,10 +223,17 @@ export const newSleeve = (name: string): CSleeve => ({ uid: uid(), name, fits: n
 export function problems(lib: CLibrary): string[] {
   const out: string[] = [];
   const dup = (names: string[]) => names.filter((n, i) => names.indexOf(n) !== i);
-  if (!lib.ranges.some((r) => r.systems.some((s) => s.sizes.length))) out.push('The library has no implants yet.');
+  if (!lib.ranges.some((r) => r.systems.some((s) => s.sizes.length) || r.pins.length)) out.push('The library has no implants yet.');
   for (const n of dup(lib.ranges.map((r) => r.name.trim()))) out.push(`Two ranges are called “${n}”.`);
   for (const r of lib.ranges) {
     if (!r.name.trim()) out.push('A range has no name.');
+    for (const n of dup(r.pins.map((p) => p.name.trim()))) out.push(`${r.name}: two pins are called “${n}”.`);
+    for (const p of r.pins) {
+      if (!p.name.trim()) out.push(`${r.name}: a pin has no name.`);
+      if (!(p.diameter > 0 && p.length > 0)) out.push(`${r.name} / ${p.name}: a pin needs a diameter and a length.`);
+      const v = p.sleeve;
+      if (!(v.inner >= p.diameter && v.outer > v.inner && v.height > 0)) out.push(`${r.name} / ${p.name}: its sleeve needs a bore at least the pin's diameter, narrower than its outside, and a height.`);
+    }
     for (const n of dup(r.systems.map((s) => s.name.trim()))) out.push(`${r.name}: two systems are called “${n}”.`);
     for (const s of r.systems) {
       const where = `${r.name} / ${s.name}`;
@@ -224,9 +261,10 @@ export function problems(lib: CLibrary): string[] {
 // ---- writing ---------------------------------------------------------------------------------
 
 /** The library's systems as the file writer takes them. */
-export function contents(lib: CLibrary): { name: string; systems: SystemContent[] }[] {
+export function contents(lib: CLibrary): { name: string; systems: SystemContent[]; pins: PinEntry[] }[] {
   return lib.ranges.map((r) => ({
     name: r.name.trim(),
+    pins: r.pins.map(pinEntry),
     systems: r.systems
       .filter((s) => s.sizes.length)
       .map((s) => ({
@@ -248,10 +286,19 @@ export const nextVersion = (lib: CLibrary, installed: number | null) => Math.max
 // ---- reading ---------------------------------------------------------------------------------
 
 /** A library file's contents (its index and files, as src/implantLibrary.ts reads them) to edit. */
-export async function fromLibraryFile(index: { library?: number; brands: { name: string; systems: { name: string; file: string }[] }[] }, files: Map<string, Uint8Array>, source: string): Promise<CLibrary> {
+export async function fromLibraryFile(
+  index: { library?: number; brands: { name: string; systems: { name: string; file: string }[]; pins?: PinEntry[] }[] },
+  files: Map<string, Uint8Array>,
+  source: string,
+): Promise<CLibrary> {
   const lib: CLibrary = { ranges: [], base: index.library ?? 1 };
   for (const b of index.brands) {
-    const range: CRange = { uid: uid(), name: b.name, systems: [] };
+    const range: CRange = {
+      uid: uid(),
+      name: b.name,
+      systems: [],
+      pins: (b.pins ?? []).map((p) => ({ uid: uid(), name: p.name, diameter: p.diameter, length: p.length, sleeve: { ...p.sleeve, offsets: [...(p.sleeve.offsets ?? [])] }, source })),
+    };
     for (const s of b.systems) {
       const raw = await inflateSystem(files.get(s.file)!);
       const dec = decodeSystem(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer);
@@ -307,7 +354,7 @@ export async function fromLibraryFile(index: { library?: number; brands: { name:
 
 export type Resolution = 'keep' | 'replace' | 'both';
 export interface Conflict {
-  kind: 'size' | 'abutment' | 'sleeve';
+  kind: 'size' | 'abutment' | 'sleeve' | 'pin';
   range: string;
   system: string;
   /** the size's label / the abutment's name */
@@ -335,8 +382,25 @@ export async function mergeLibrary(lib: CLibrary, incoming: CLibrary, decide: (c
     let r = lib.ranges.find((x) => x.name.trim() === ir.name.trim());
     if (!r) {
       lib.ranges.push(ir);
-      n.added += ir.systems.reduce((k, s) => k + s.sizes.length + s.abutments.length + s.sleeves.length, 0);
+      n.added += ir.systems.reduce((k, s) => k + s.sizes.length + s.abutments.length + s.sleeves.length, 0) + ir.pins.length;
       continue;
+    }
+    for (const ip of ir.pins) {
+      const same = r.pins.find((x) => x.name.trim() === ip.name.trim());
+      if (!same) {
+        r.pins.push(ip);
+        n.added++;
+        continue;
+      }
+      const how = await decide({ kind: 'pin', range: r.name, system: '', name: ip.name });
+      if (how === 'keep') n.kept++;
+      else if (how === 'replace') {
+        Object.assign(same, { ...ip, uid: same.uid });
+        n.replaced++;
+      } else {
+        r.pins.push({ ...ip, name: freeName(ip.name, new Set(r.pins.map((x) => x.name))) });
+        n.added++;
+      }
     }
     for (const is of ir.systems) {
       const s = r.systems.find((x) => x.name.trim() === is.name.trim());
@@ -446,7 +510,7 @@ export function removeSize(sys: CSystem, s: CSize) {
 /** Find a range by name or add it; a system in it likewise. */
 export function rangeNamed(lib: CLibrary, name: string): CRange {
   let r = lib.ranges.find((x) => x.name === name);
-  if (!r) lib.ranges.push((r = { uid: uid(), name, systems: [] }));
+  if (!r) lib.ranges.push((r = { uid: uid(), name, systems: [], pins: [] }));
   return r;
 }
 export function systemNamed(r: CRange, name: string): CSystem {
@@ -457,7 +521,8 @@ export function systemNamed(r: CRange, name: string): CSystem {
 
 /** Counts, for lists. */
 export const countOf = (lib: CLibrary) => {
-  let systems = 0, sizes = 0, abutments = 0, sleeves = 0;
+  let systems = 0, sizes = 0, abutments = 0, sleeves = 0, pins = 0;
+  for (const r of lib.ranges) pins += r.pins.length;
   for (const r of lib.ranges)
     for (const s of r.systems) {
       systems++;
@@ -465,5 +530,5 @@ export const countOf = (lib: CLibrary) => {
       abutments += s.abutments.length;
       sleeves += s.sleeves.length;
     }
-  return { ranges: lib.ranges.length, systems, sizes, abutments, sleeves };
+  return { ranges: lib.ranges.length, systems, sizes, abutments, sleeves, pins };
 };

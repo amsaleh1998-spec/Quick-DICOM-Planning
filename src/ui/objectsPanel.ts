@@ -204,8 +204,9 @@ function collect(): Group[] {
         set: (v) => (wax.visible[j] = v),
       })),
     });
-  if (app.implants.length) {
-    const items: Item[] = app.implants.map((imp) => ({
+  const realImplants = app.implants.filter((i) => !i.pin);
+  if (realImplants.length) {
+    const items: Item[] = realImplants.map((imp) => ({
       key: `imp${imp.id}`,
       name: imp.name,
       info: imp.lib ? imp.lib.id.split(' / ').slice(1).join(' ') : `Ø${imp.diameter.toFixed(1)} × ${imp.length.toFixed(1)}`,
@@ -217,7 +218,7 @@ function collect(): Group[] {
         app.openImplantsPanel();
       },
     }));
-    const withAb = app.implants.filter((i) => i.abutment);
+    const withAb = realImplants.filter((i) => i.abutment);
     if (withAb.length)
       items.push({
         key: 'abutments',
@@ -238,7 +239,26 @@ function collect(): Group[] {
     });
     out.push({ key: 'implants', title: 'Implants', items });
   }
-  // the surgical guide: its tubes (later: pins, passive model, the guide itself)
+  // anchor pins (surgical guide)
+  const pins = app.implants.filter((i) => i.pin);
+  if (pins.length)
+    out.push({
+      key: 'pins',
+      title: 'Anchor pins',
+      items: pins.map((p) => ({
+        key: `imp${p.id}`,
+        name: p.name,
+        info: `Ø${p.diameter.toFixed(1)} × ${p.length.toFixed(0)}`,
+        color: [176, 156, 255],
+        visible: !p.hidden,
+        set: (v) => (p.hidden = !v),
+        select: () => {
+          app.selectImplant(p.id, true);
+          app.openImplantsPanel();
+        },
+      })),
+    });
+  // the surgical guide: its tubes and sleeves (later: the passive model, the guide itself)
   const withTube = app.implants.filter((i) => i.tube);
   if (withTube.length) {
     const select = (imp: (typeof withTube)[number]) => () => {

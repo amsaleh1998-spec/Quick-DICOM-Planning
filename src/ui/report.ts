@@ -35,7 +35,18 @@ const mm = (v: number, d = 2) => `${v.toFixed(d)} mm`;
 export function implantSections(imp: Implant): { title: string; rows: [string, string][] }[] {
   const out: { title: string; rows: [string, string][] }[] = [];
   const model = imp.lib ? findModel(imp.lib.id) : null;
-  if (model) {
+  if (imp.pin) {
+    // an anchor pin: its size and depth, its tube, what it comes close to
+    out.push({
+      title: 'Anchor pin',
+      rows: [
+        ['Type', imp.pin.lib ? `${imp.pin.lib.name} (implant library)` : 'Custom'],
+        ['Diameter', mm(imp.diameter)],
+        ['Length', mm(imp.length)],
+        ['Depth in bone', mm(imp.pin.depth)],
+      ],
+    });
+  } else if (model) {
     out.push({
       title: 'Implant',
       rows: [
@@ -60,7 +71,7 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
     });
   }
   const ab = imp.abutment;
-  out.push({
+  if (!imp.pin) out.push({
     title: 'Abutment',
     rows: ab
       ? [
@@ -97,7 +108,7 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
             ] as [string, string][])),
         ['Outer diameter', mm(t.outer, 2)],
         ['Height', mm(t.height, 1)],
-        ['Implant platform to tube bottom', mm(t.offset, 1)],
+        [imp.pin ? 'Pin entry (bone) to tube bottom' : 'Implant platform to tube bottom', mm(t.offset, 1)],
         ...(hits.length ? ([['Collision', `runs into ${hits.map((h) => h.with).join(', ')}`]] as [string, string][]) : []),
       ],
     });
@@ -118,6 +129,7 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
     pos.push([`Angle to ${other.name}`, `${r.implant.toFixed(1)}°${r.abutment !== null ? ` (abutments ${r.abutment.toFixed(1)}°)` : ''}`]);
   }
   for (const { nerve, d } of app.nerveDistances(imp)) pos.push([`Distance to ${nerve.name}`, d <= 0 ? 'touches the nerve!' : `${mm(d, 1)}${d < 2 ? ' (< 2 mm)' : ''}`]);
+  if (imp.pin) for (const w of app.pinWarnings(imp).filter((x) => x.kind !== 'nerve')) pos.push(['Close to', `${w.with}${w.d > 0 ? ` (${mm(w.d, 1)})` : ''} < 1 mm`]);
   out.push({ title: 'Position', rows: pos });
   return out;
 }
@@ -432,8 +444,8 @@ export async function makeReport(progress: (f: number, text: string) => void): P
       row(
         [
           imp.name,
-          m ? m.brand.name : 'Generic',
-          m ? m.system.name : isTapered(imp) ? 'Tapered' : 'Cylindrical',
+          imp.pin ? 'Anchor pin' : m ? m.brand.name : 'Generic',
+          imp.pin ? (imp.pin.lib?.name ?? 'Custom') : m ? m.system.name : isTapered(imp) ? 'Tapered' : 'Cylindrical',
           m ? m.size.label : `${imp.diameter.toFixed(1)} × ${imp.length.toFixed(1)} mm`,
           mm(m ? m.size.L : imp.length),
           mm(m ? m.size.d : imp.diameter),

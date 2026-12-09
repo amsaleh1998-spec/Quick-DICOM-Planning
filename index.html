@@ -280,24 +280,37 @@
               <button id="btn-add-upper" class="primary grow-btn" title="Maxillary implant: apex points up, platform down">+ Upper implant</button>
               <button id="btn-add-lower" class="primary grow-btn" title="Mandibular implant: apex points down, platform up">+ Lower implant</button>
             </div>
+            <div class="row">
+              <button id="btn-add-pin" class="grow-btn" title="An anchor (fixation) pin for the surgical guide: click where it enters the bone – in the jaw of the selected implant (or the lower jaw)">+ Anchor pin</button>
+            </div>
             <ul id="implant-list"></ul>
             <div class="row"><button id="btn-show-all-implants" class="hidden" title="Show every hidden implant and abutment">Show all</button></div>
             <div id="implant-edit" class="hidden edit-box">
-              <div class="tooth-pick">
+              <div class="tooth-pick imp-only">
                 <div class="tooth-head small"><span>Tooth</span><span id="imp-jaw" class="muted"></span></div>
                 <div id="imp-teeth" class="tooth-chart" role="group" aria-label="Tooth this implant replaces"></div>
               </div>
               <div class="row">
                 <label class="grow">Name <input id="imp-name" type="text" maxlength="40" placeholder="the tooth number, or e.g. Zygoma left" title="Set by choosing the tooth above; type another name when needed" /></label>
               </div>
-              <div class="imp-model">
+              <div id="pin-box" class="pin-box hidden">
+                <div class="tube-grid">
+                  <label for="pin-kind">Pin</label><select id="pin-kind" title="A custom pin, or an anchor pin of the implant library (with its sleeve)"></select>
+                  <label for="pin-d">Diameter</label><span class="num-unit"><input id="pin-d" type="number" min="0.5" max="5" step="0.1" /> mm</span>
+                  <label for="pin-l">Length</label><span class="num-unit"><input id="pin-l" type="number" min="3" max="40" step="0.5" /> mm</span>
+                  <label for="pin-depth" title="From where the pin enters the bone to its tip">Depth in bone</label><span class="num-unit"><input id="pin-depth" type="number" min="0.5" max="40" step="0.5" /> mm</span>
+                </div>
+                <p class="muted small pin-note">Depth: from where the pin enters the bone to its tip. Its guide tube's distance is measured from that entry point.</p>
+                <div id="pin-warn" class="warn small hidden" role="status"></div>
+              </div>
+              <div class="imp-model imp-only">
                 <label class="small">Implant <select id="imp-brand" title="Generic (any size), or an implant model from an imported library (open-source or generic models)"></select></label>
                 <div class="row imp-lib-row" id="imp-lib-row">
                   <select id="imp-system" title="System"></select>
                   <select id="imp-size" title="Size (diameter × length)"></select>
                 </div>
               </div>
-              <div id="imp-generic">
+              <div id="imp-generic" class="imp-only-generic">
                 <div class="row">
                   <label>Diameter <input id="imp-d" type="number" step="0.1" min="2" max="8" /> mm</label>
                   <label>Length <input id="imp-l" type="number" step="0.5" min="4" max="60" /> mm</label>
@@ -312,11 +325,11 @@
                 <button id="btn-upright">Make vertical</button>
                 <button id="btn-flip" title="Swap platform and apex">Flip</button>
               </div>
-              <div class="row" id="parallel-row">
+              <div class="row imp-only" id="parallel-row">
                 <label class="small">Parallel to <select id="parallel-to"></select></label>
                 <button id="btn-parallel">Apply</button>
               </div>
-              <details class="sub">
+              <details class="sub imp-only">
                 <summary>Abutment and prosthetic axis</summary>
                 <div class="row">
                   <select id="ab-type" title="None, a generic multi-unit abutment (MUA Ø4.8), or an abutment of the implant library that fits this implant's model">
@@ -343,7 +356,7 @@
               <details class="sub" id="tube-box">
                 <summary>Guide tube <span id="tube-badge" class="lib-badge hidden">!</span></summary>
                 <label class="check small" title="The cylinder in the surgical guide that leads the drill, on this implant's axis">
-                  <input id="tube-on" type="checkbox" /> Guide tube on this implant
+                  <input id="tube-on" type="checkbox" /> <span id="tube-on-label">Guide tube on this implant</span>
                 </label>
                 <div id="tube-fields" class="tube-fields hidden">
                   <div class="tube-grid">
@@ -351,7 +364,7 @@
                     <label for="tube-inner" id="tube-inner-label">Bore Ø</label><span class="num-unit"><input id="tube-inner" type="number" min="0.5" max="20" step="0.05" /> mm</span>
                     <label for="tube-outer">Outer Ø</label><span class="num-unit"><input id="tube-outer" type="number" min="1" max="25" step="0.1" /> mm</span>
                     <label for="tube-height">Height</label><span class="num-unit"><input id="tube-height" type="number" min="0.5" max="30" step="0.5" /> mm</span>
-                    <label for="tube-offset" title="Along the implant axis, from the implant platform to the BOTTOM of the tube (the end facing the gum)">Platform → bottom</label><span class="num-unit"><input id="tube-offset" type="number" min="-10" max="40" step="0.5" /><select id="tube-offset-sel" class="hidden" title="The platform distances this sleeve allows"></select> mm</span>
+                    <label for="tube-offset" id="tube-offset-label" title="Along the axis, from the implant platform (a pin: where it enters the bone) to the BOTTOM of the tube (the end facing the gum)">Platform → bottom</label><span class="num-unit"><input id="tube-offset" type="number" min="-10" max="40" step="0.5" /><select id="tube-offset-sel" class="hidden" title="The platform distances this sleeve allows"></select> mm</span>
                   </div>
                   <div class="tube-explain">
                     <svg class="tube-diagram" viewBox="0 0 74 104" aria-label="The distance is measured from the implant platform to the bottom of the tube" role="img">
@@ -365,7 +378,7 @@
                     <line class="td-ext" x1="52" y1="32" x2="66" y2="32" />
                     <text class="td-txt" x="1" y="62">platform</text>
                   </svg>
-                    <p class="muted small">The distance is measured from the implant <b>platform</b> to the <b>bottom</b> of the tube – the end facing the gum.</p>
+                    <p class="muted small">The distance is measured from the <b id="tube-ref-word">implant platform</b> to the <b>bottom</b> of the tube – the end facing the gum.</p>
                   </div>
                   <div id="tube-sleeve-info" class="muted small hidden"></div>
                   <div id="tube-warn" class="warn small hidden" role="status"></div>

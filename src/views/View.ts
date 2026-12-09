@@ -9,7 +9,7 @@ import { drawPlaneImplants, isLibraryDrawn } from './implantSections';
 import { libraryShape } from '../implantLibrary';
 import type { WaxViewAdapter, WaxupEditor } from './waxupEdit';
 import { waxEditorClass } from './waxEditorClass';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, radiusAt } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, radiusAt } from '../implant';
 import { ImplantEditor } from './implantEdit';
 import { Vec3, add, cross, distToSegment2, dot, length, normalize, scale, sub } from '../math';
 import { CropSpec, SlabSpec, samplePlane, windowToBytes } from '../render';
@@ -1541,9 +1541,13 @@ export abstract class PlaneView extends View {
       const isImplant = part.kind === 'implant';
       const isGuide = part.kind === 'prosthetic';
       const col = isImplant
-        ? sel
-          ? IMPLANT_SELECTED_COLOR
-          : IMPLANT_COLOR
+        ? part.implant.pin
+          ? sel
+            ? PIN_SELECTED_COLOR
+            : PIN_COLOR
+          : sel
+            ? IMPLANT_SELECTED_COLOR
+            : IMPLANT_COLOR
         : isGuide
           ? PROSTHETIC_COLOR
           : sel

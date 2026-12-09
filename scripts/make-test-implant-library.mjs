@@ -256,6 +256,12 @@ export const TEST_SLEEVES = [
   { name: 'Guided 5.0', inner: 5, outer: 5.8, height: 5, offsets: [4, 6], sizes: [4.5, 5].flatMap((d) => [8, 10, 12, 14].map((L) => `${d} × ${L} mm`)), shape: true },
 ];
 
+/** The test library's anchor pins (format 3), with their sleeves. */
+export const TEST_PINS = [
+  { name: 'Fixation 1.5', diameter: 1.5, length: 15, sleeve: { name: 'Pin sleeve 1.5', inner: 1.55, outer: 3, height: 5, offsets: [2, 3, 4] } },
+  { name: 'Fixation 2.0', diameter: 2, length: 20, sleeve: { name: 'Pin sleeve 2.0', inner: 2.05, outer: 3.6, height: 6, offsets: [3, 5] } },
+];
+
 /**
  * The test library as a .qdplib file (bytes). `format: 1` – as made before abutments existed; `2`:
  * with abutments, before sleeves; `3` (now): with sleeves.
@@ -269,7 +275,7 @@ export function makeTestImplantLibrary({ library = 1, format = 3 } = {}) {
     ['Testco', 'Tissue TL', 'systems/testco-tissue-tl.qdpi', tissue, [], []],
   ];
   const files = [];
-  const brand = { name: 'Testco', systems: [] };
+  const brand = { name: 'Testco', systems: [], ...(format >= 3 ? { pins: TEST_PINS } : {}) };
   for (const [b, name, file, sizes, abutments, sleeves] of systems) {
     const s = systemFile(b, name, sizes, abutments, sleeves);
     files.push({ name: file, data: s.data });

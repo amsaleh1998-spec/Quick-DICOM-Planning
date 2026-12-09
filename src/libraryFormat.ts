@@ -11,7 +11,8 @@
 //
 // Format version 1: implants only. Version 2 adds abutments: per system, in index.json and in the
 // system file's header. Version 3 adds guide sleeves per system (the metal inserts of a surgical
-// guide: inner / outer diameter, height, the platform distances they allow, optionally a shape). A
+// guide: inner / outer diameter, height, the platform distances they allow, optionally a shape), and
+// anchor pins per range (in index.json only: diameter, length and the sleeve they are guided by). A
 // reader of version 3 reads versions 1 and 2 unchanged.
 //
 // Mesh frame: the implant platform at the origin, its axis along z, coronal = +z (apex at
@@ -87,6 +88,17 @@ export interface SleeveEntry {
   shape?: boolean;
 }
 
+/**
+ * An anchor (fixation) pin of a range (format 3): its diameter and length, and the sleeve that guides
+ * it in the guide (its distances measured from where the pin enters the bone).
+ */
+export interface PinEntry {
+  name: string;
+  diameter: number;
+  length: number;
+  sleeve: { name: string; inner: number; outer: number; height: number; offsets: number[] };
+}
+
 export interface SystemEntry {
   name: string;
   file: string;
@@ -101,7 +113,7 @@ export interface LibraryIndex {
   version?: number;
   library?: number;
   quant?: number;
-  brands: { name: string; systems: SystemEntry[] }[];
+  brands: { name: string; systems: SystemEntry[]; pins?: PinEntry[] }[];
 }
 
 /** A mesh: xyz per vertex, three vertex indices per triangle. */
@@ -414,7 +426,10 @@ export interface SystemContent {
  * Write a library file: index.json and one deflated system file per system (ranges and systems in
  * the order given). Returns the ZIP's entries; `zipEntries` from src/zip.ts makes the file.
  */
-export async function libraryEntries(library: number, ranges: { name: string; systems: SystemContent[] }[]): Promise<{ index: LibraryIndex; entries: { name: string; data: Uint8Array }[] }> {
+export async function libraryEntries(
+  library: number,
+  ranges: { name: string; systems: SystemContent[]; pins?: PinEntry[] }[],
+): Promise<{ index: LibraryIndex; entries: { name: string; data: Uint8Array }[] }> {
   const entries: { name: string; data: Uint8Array }[] = [];
   const used = new Set<string>();
   const index: LibraryIndex = { format: LIBRARY_FORMAT, version: FORMAT_VERSION, library, quant: QUANT, brands: [] };
@@ -437,7 +452,8 @@ export async function libraryEntries(library: number, ranges: { name: string; sy
         ...(sleeves.length ? { sleeves: sleeves.map((v) => ({ ...v.entry, shape: !!v.mesh })) } : {}),
       });
     }
-    if (systems.length) index.brands.push({ name: r.name, systems });
+    const pins = r.pins ?? [];
+    if (systems.length || pins.length) index.brands.push({ name: r.name, systems, ...(pins.length ? { pins } : {}) });
   }
   entries.unshift({ name: 'index.json', data: new TextEncoder().encode(JSON.stringify(index)) });
   return { index, entries };

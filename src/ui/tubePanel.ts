@@ -35,7 +35,14 @@ offsetSel.onchange = () => {
 on.onchange = () => {
   const imp = app.selectedImplant();
   if (!imp) return;
-  app.setTube(imp, on.checked ? {} : null);
+  if (!on.checked) app.setTube(imp, null);
+  else if (imp.pin) {
+    // a pin's tube: a bore for the pin (or its library sleeve), 3 mm above where it enters the bone
+    const d = imp.diameter;
+    app.setTube(imp, { inner: +(d + 0.1).toFixed(2), outer: +(d + 3).toFixed(2), height: 5, offset: 3, sleeve: null });
+    const own = app.sleeveChoices(imp)[0];
+    if (own) app.setTubeSleeve(imp, own.id);
+  } else app.setTube(imp, {});
   app.commitHistory();
 };
 const field = (el: HTMLInputElement, key: 'inner' | 'outer' | 'height' | 'offset', lo: number, hi: number) =>
@@ -54,6 +61,10 @@ const fmt = (v: number) => String(+v.toFixed(2));
 
 /** Show the selected implant's tube. */
 export function refreshTubeSection(sel: Implant) {
+  // a pin's tube is measured from where the pin enters the bone
+  $('tube-offset-label').textContent = sel.pin ? 'Entry → bottom' : 'Platform → bottom';
+  $('tube-ref-word').textContent = sel.pin ? 'point where the pin enters the bone' : 'implant platform';
+  $('tube-on-label').textContent = sel.pin ? 'Guide tube on this pin' : 'Guide tube on this implant';
   const t = sel.tube ?? null;
   on.checked = !!t;
   fields.classList.toggle('hidden', !t);

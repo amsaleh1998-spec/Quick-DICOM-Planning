@@ -325,6 +325,7 @@ export function applyProjectState(app: App, file: ProjectFile, entries?: Map<str
     tube: i.tube ?? null,
     tubeHidden: i.tubeHidden ?? false,
     sleeveHidden: i.sleeveHidden ?? false,
+    pin: i.pin ?? null,
   }));
   reserveImplantIds(Math.max(0, ...app.implants.map((i) => i.id)));
   app.selectedId = st.selectedId;

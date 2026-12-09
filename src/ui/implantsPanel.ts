@@ -11,10 +11,11 @@ import { LibSystem, findModel, implantIndex, loadImplantIndex, modelId, nearestS
 import { $, EYE, EYE_OFF, app, clampNum, escapeHtml } from './shell';
 import { chooseLibraryFile } from './libraryPanel';
 import { refreshTubeSection } from './tubePanel';
+import { refreshPinSection } from './pinPanel';
 
 const placeButton = (jaw: Jaw) => () => {
   if (!app.vol) return;
-  if (app.placing === jaw) {
+  if (app.placing === jaw && !app.placingPin) {
     app.placing = null;
     app.changed();
   } else app.startPlacing(jaw);
@@ -350,9 +351,13 @@ const listItems = new Map<number, HTMLLIElement>();
 export function refreshImplantsPanel() {
   for (const jaw of ['upper', 'lower'] as Jaw[]) {
     const b = $(`btn-add-${jaw}`);
-    b.textContent = app.placing === jaw ? 'Click in a view… (Esc)' : `+ ${jaw === 'upper' ? 'Upper' : 'Lower'} implant`;
-    b.classList.toggle('active', app.placing === jaw);
+    const on = app.placing === jaw && !app.placingPin;
+    b.textContent = on ? 'Click in a view… (Esc)' : `+ ${jaw === 'upper' ? 'Upper' : 'Lower'} implant`;
+    b.classList.toggle('active', on);
   }
+  const pinBtn = $('btn-add-pin');
+  pinBtn.textContent = app.placing && app.placingPin ? 'Click where it enters the bone… (Esc)' : '+ Anchor pin';
+  pinBtn.classList.toggle('active', !!app.placing && app.placingPin);
   if (document.activeElement !== defD) defD.value = String(app.defaultDiameter);
   defTapered.checked = app.defaultTapered;
   if (document.activeElement !== defL) defL.value = String(app.defaultLength);
@@ -387,15 +392,22 @@ export function refreshImplantsPanel() {
     const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
     const near = app.nerveDistances(imp).some((x) => x.d < NERVE_SAFETY_MM);
     const tubeHit = app.tubeCollisions(imp).length > 0;
+    const pinWarn = imp.pin ? app.pinWarnings(imp) : [];
     const warn =
       (near ? ' <span class="warn" title="Closer than 2 mm to the nerve">⚠</span>' : '') +
-      (tubeHit ? ' <span class="warn" title="Its guide tube runs into something (see Guide tube)">⚠</span>' : '');
+      (tubeHit ? ' <span class="warn" title="Its guide tube runs into something (see Guide tube)">⚠</span>' : '') +
+      (pinWarn.length ? ` <span class="warn" title="${escapeHtml(pinWarn.map((w) => w.with).join(', '))}">⚠</span>` : '');
     const eye = `<button class="vis-btn${imp.hidden ? ' off' : ''}" data-id="${imp.id}" data-kind="imp" title="${imp.hidden ? 'Show' : 'Hide'} this implant">${imp.hidden ? EYE_OFF : EYE}</button>`;
     const muaBtn = imp.abutment
       ? `<button class="vis-btn mua${imp.abutmentHidden ? ' off' : ''}" data-id="${imp.id}" data-kind="ab" title="${imp.abutmentHidden ? 'Show' : 'Hide'} the abutment">${imp.abutment.lib ? 'AB' : 'MUA'}</button>`
       : '';
-    const size = imp.lib ? imp.lib.id.split(' / ').slice(1).join(' ') : `${dia} × ${imp.length.toFixed(1)}`;
-    const html = `<span class="vis">${eye}${muaBtn}</span><span class="nm">${escapeHtml(imp.name)}${warn}</span><span class="dim">${escapeHtml(size)} · ${app.implantTilt(imp).toFixed(0)}°${ab}</span>`;
+    const size = imp.pin
+      ? `Ø${imp.diameter.toFixed(1)} × ${imp.length.toFixed(0)}, ${imp.pin.depth.toFixed(0)} in bone`
+      : imp.lib
+        ? imp.lib.id.split(' / ').slice(1).join(' ')
+        : `${dia} × ${imp.length.toFixed(1)}`;
+    const tag = imp.pin ? '<span class="pin-tag" title="Anchor pin">PIN</span>' : '';
+    const html = `<span class="vis">${eye}${muaBtn}</span><span class="nm">${tag}${escapeHtml(imp.name)}${warn}</span><span class="dim">${escapeHtml(size)} · ${app.implantTilt(imp).toFixed(0)}°${imp.pin ? '' : ab}</span>`;
     if (li.innerHTML !== html) li.innerHTML = html;
     li.className = (imp.id === app.selectedId ? 'sel' : '') + (imp.hidden ? ' hidden-imp' : '');
     if (implantList.children[idx] !== li) implantList.insertBefore(li, implantList.children[idx] ?? null);
@@ -464,6 +476,7 @@ export function refreshImplantsPanel() {
     $('ab-rot-row').classList.toggle('hidden', !sel.abutment);
     if (sel.abutment && document.activeElement !== abRot) abRot.value = String(sel.abutment.rotation);
     $('ab-rot-val').textContent = sel.abutment ? `${sel.abutment.rotation}°` : '';
+    refreshPinSection(sel);
     refreshTubeSection(sel);
   }
   placeParallel.checked = app.placeParallel;

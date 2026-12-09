@@ -1693,10 +1693,17 @@ a.btn-link {
 }
 #implant-list li .nm {
   flex: 1;
+  min-width: 4.8em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-right: 8px;
+}
+#implant-list li .dim {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .vis-btn {
   padding: 1px 4px;
@@ -4430,4 +4437,35 @@ details.sub[open] > summary::before {
   height: 10px;
   border: 2px solid rgba(255, 146, 92, 0.9);
   border-radius: 50%;
+}
+
+/* ---- anchor pins (Implants panel; src/ui/pinPanel.ts) ---- */
+.pin-box {
+  margin: 6px 0;
+}
+.pin-note {
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+#pin-warn {
+  margin-top: 6px;
+}
+.pin-hidden {
+  display: none !important;
+}
+.pin-tag {
+  font-size: var(--fs-2xs);
+  color: rgb(176, 156, 255);
+  border: 1px solid rgba(176, 156, 255, 0.5);
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-right: 5px;
+}
+.lc-kind-pin {
+  color: rgb(176, 156, 255);
+  border-color: rgba(176, 156, 255, 0.45);
+}
+/* three numbers to a row: their unit is in the label */
+.lc-trio .lc-num i {
+  display: none;
 }

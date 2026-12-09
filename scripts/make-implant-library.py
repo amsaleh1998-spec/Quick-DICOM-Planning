@@ -6,6 +6,7 @@ may use (none is included with Quick DICOM Planning) - laid out as
     <root>/<Range>/Implants/<System>/<[prefix ]diameter x length mm>.stl
     <root>/<Range>/Abutments/<System>/[<prefix>/]<name>.stl          (optional)
     <root>/<Range>/Sleeves/<System>/[<prefix>/]<name>.json           (optional, + <name>.stl)
+    <root>/<Range>/Pins/<name>.json                                    (optional)
 
 in the usual CAD library frame: the implant axis along z, the coronal end up (+z), the apex at
 negative z and the origin at the implant's reference level (platform / shoulder). Abutments are in
@@ -19,6 +20,10 @@ Guide sleeves (the metal inserts of a surgical guide) are described by a JSON fi
 platform along its axis to the sleeve's bottom). A sleeve may have its shape beside it (<name>.stl,
 in its own frame: axis along z, bottom at z = 0). Like abutments, they fit every size of their
 system, or - in a folder named after a platform prefix - the sizes with that prefix.
+
+Anchor (fixation) pins of a range, with the sleeve that guides them, are one JSON file each:
+    {"diameter": 1.5, "length": 15, "sleeve": {"name": "Pin sleeve", "inner": 1.55, "outer": 3, "height": 5, "offsets": [2, 3, 4]}}
+(the sleeve's distances measured from where the pin enters the bone). They are listed in index.json.
 
 The app has a library creator too (Implants panel -> Implant library -> Library creator), which
 builds the same file in the browser; both write the format described in src/libraryFormat.ts.
@@ -223,6 +228,23 @@ def read_sleeves(root, brand, system, sizes):
     return out
 
 
+def read_pins(root, brand):
+    """The anchor pins of a range: <Range>/Pins/<name>.json."""
+    pdir = os.path.join(root, brand, 'Pins')
+    if not os.path.isdir(pdir):
+        return []
+    out = []
+    for f in sorted(os.listdir(pdir), key=str.lower):
+        if not f.lower().endswith('.json'):
+            continue
+        spec = json.load(open(os.path.join(pdir, f), encoding='utf-8'))
+        sl = spec['sleeve']
+        out.append({'name': clean(os.path.splitext(f)[0]), 'diameter': float(spec['diameter']), 'length': float(spec['length']),
+                    'sleeve': {'name': sl.get('name', 'Sleeve'), 'inner': float(sl['inner']), 'outer': float(sl['outer']), 'height': float(sl['height']),
+                               'offsets': sorted(float(o) for o in sl.get('offsets', []))}})
+    return out
+
+
 def pack(pos, idx):
     q = np.clip(np.round(pos * QUANT), -32768, 32767).astype(np.int16)
     return q.tobytes() + idx.astype(np.uint16).tobytes()
@@ -249,10 +271,11 @@ def main():
     files = {}
     for brand in sorted(os.listdir(root), key=str.lower):
         bdir = os.path.join(root, brand, 'Implants')
-        if not os.path.isdir(bdir):
+        pins = read_pins(root, brand)
+        if not os.path.isdir(bdir) and not pins:
             continue
         systems = []
-        for system in sorted(os.listdir(bdir), key=str.lower):
+        for system in sorted(os.listdir(bdir), key=str.lower) if os.path.isdir(bdir) else []:
             sdir = os.path.join(bdir, system)
             found = []
             for f in os.listdir(sdir):
@@ -304,8 +327,10 @@ def main():
                 entry['sleeves'] = [{k: v[k] for k in ('name', 'sizes', 'inner', 'outer', 'height', 'offsets', 'shape')} for v in sleeves]
             systems.append(entry)
             print(f'{brand} / {system}: {len(sizes)} sizes, {len(abutments)} abutments, {len(sleeves)} sleeves, {len(data) / 1e6:.2f} MB', flush=True)
-        if systems:
-            index['brands'].append({'name': clean(brand), 'systems': systems})
+        if systems or pins:
+            index['brands'].append({'name': clean(brand), 'systems': systems, **({'pins': pins} if pins else {})})
+            if pins:
+                print(f'{brand}: {len(pins)} anchor pins', flush=True)
     with zipfile.ZipFile(out, 'w') as z:
         z.writestr('index.json', json.dumps(index, separators=(',', ':')), compress_type=zipfile.ZIP_DEFLATED)
         for name, data in files.items():
