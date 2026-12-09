@@ -279,6 +279,16 @@ export class App {
       },
       true,
     );
+    // a choice made without a pointer (a select or a box changed from the keyboard) is a step of its
+    // own too: what was pending before it is committed first (this runs before the control's handler)
+    window.addEventListener(
+      'change',
+      (e) => {
+        const t = e.target as HTMLElement | null;
+        if (t instanceof HTMLSelectElement || (t instanceof HTMLInputElement && (t.type === 'checkbox' || t.type === 'radio'))) this.commitHistory();
+      },
+      true,
+    );
     const up = () => {
       this.pointersDown = Math.max(0, this.pointersDown - 1);
       // after the gesture's own handlers (pointerup, click) have run
