@@ -520,6 +520,8 @@
                   <ul id="guide-bars" class="guide-list"></ul>
                 </details>
                 <label class="check small"><input id="guide-show-guide" type="checkbox" checked /> Show the guide</label>
+                <label class="check small"><input id="guide-show-cbct" type="checkbox" /> Show the CBCT surface</label>
+                <label class="check small"><input id="guide-show-others" type="checkbox" /> Show the other scans and the waxup</label>
                 <div id="guide-build-status" class="small"></div>
                 <div class="row guide-export-row">
                   <button id="btn-guide-export" class="primary grow-btn" title="The guide as a watertight STL for printing, with an offset for each sleeve's seat">Export guide…</button>
@@ -630,6 +632,10 @@
             <div class="dual-box">
               <div class="dual-head"><b>Dual scan</b><button id="btn-dual-scan" title="Dual scan protocol: open the CBCT of the denture alone (with its radiopaque markers) – the denture is segmented from it and placed in this CBCT by its markers">Denture CBCT…</button></div>
               <div class="muted small">The denture scanned alone, with radiopaque markers: matched on its markers and placed in this patient's CBCT.</div>
+            </div>
+            <div id="demo-scan-box" class="dual-box hidden">
+              <div class="dual-head"><b>Demo scan</b><button id="btn-demo-scan" title="Add a made-up intraoral scan of the demo's lower jaw, already aligned">Lower jaw</button></div>
+              <div class="muted small">A made-up intraoral scan of the demo's lower jaw, aligned: crowns, gum and the gap of the missing lower left first molar.</div>
             </div>
             <ul id="scan-list" class="obj-list"></ul>
             <div id="scan-edit" class="hidden edit-box">

@@ -85,12 +85,15 @@ export interface GuideView {
   showPassive: boolean;
   showUndercuts: boolean;
   showGuide: boolean;
+  /** in the guide workspace: the CBCT's surface, the other scans and the waxup (hidden at first) */
+  showCbct: boolean;
+  showOthers: boolean;
   /** bumped whenever a mesh changes (redraw keys) */
   version: number;
 }
 
 export function newGuideView(): GuideView {
-  return { passive: null, undercuts: null, guide: null, anchor: null, showPassive: true, showUndercuts: true, showGuide: true, version: 0 };
+  return { passive: null, undercuts: null, guide: null, anchor: null, showPassive: true, showUndercuts: true, showGuide: true, showCbct: false, showOthers: false, version: 0 };
 }
 
 export const PASSIVE_COLOR: [number, number, number] = [150, 214, 196];

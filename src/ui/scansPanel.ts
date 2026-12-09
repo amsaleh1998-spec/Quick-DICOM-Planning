@@ -59,6 +59,35 @@ export async function importScans(files: File[]) {
   }
 }
 
+// the demo phantom's made-up lower-jaw scan (for trying the surgical guide without a real scan)
+const demoJaw = retryable(() => import('../demoJaw'));
+export const DEMO_SCAN_FILE = 'demo-lower-jaw.stl';
+const isDemo = () => app.vol?.info.source === 'Demo phantom';
+/** Add the demo's lower-jaw scan (once), aligned; resolves to its id. */
+export async function addDemoScan(): Promise<number | null> {
+  if (!isDemo()) return null;
+  const had = app.scans.find((s) => s.fileName === DEMO_SCAN_FILE);
+  if (had) return had.id;
+  showLoading('Making the demo scan…', 0.3);
+  try {
+    const m = await feature('the demo scan', demoJaw);
+    const jaw = await m.demoLowerJaw();
+    const scan = createScan(DEMO_SCAN_FILE, { pos: jaw.pos, idx: jaw.idx, col: null }, 'lower');
+    Object.assign(scan, { name: 'Lower jaw (demo)', transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], placement: { method: 'original' } });
+    app.scans.push(scan);
+    app.activeScanId = scan.id;
+    app.changed();
+    setStatus(`Demo lower-jaw scan added: ${(jaw.idx.length / 3).toLocaleString('en')} triangles, aligned.`);
+    return scan.id;
+  } catch (e) {
+    setStatus((e as Error).message, true);
+    return null;
+  } finally {
+    hideLoading();
+  }
+}
+$('btn-demo-scan').onclick = () => void addDemoScan();
+
 scanName.oninput = () => {
   const s = activeScan();
   if (s) {
@@ -161,6 +190,8 @@ export function refreshScanUi() {
   const s = activeScan();
   $('scan-edit').classList.toggle('hidden', !s);
   $('btn-scan-import').toggleAttribute('disabled', !app.vol);
+  $('demo-scan-box').classList.toggle('hidden', !isDemo());
+  $('btn-demo-scan').toggleAttribute('disabled', app.scans.some((x) => x.fileName === DEMO_SCAN_FILE));
   if (!s) return;
   if (document.activeElement !== scanName) scanName.value = s.name;
   if (document.activeElement !== scanColor) scanColor.value = toHex(s.color);

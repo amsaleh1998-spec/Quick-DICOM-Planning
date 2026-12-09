@@ -217,3 +217,11 @@ export async function openGuide(page: Page) {
   }
   await expect(page.locator('#guide-main')).toBeVisible();
 }
+
+/** The demo's made-up lower-jaw scan (Scans panel → Demo scan), aligned; returns its id. */
+export async function addDemoScan(page: Page): Promise<number> {
+  if (!(await page.locator('#panel-scans').isVisible())) await page.click('button[data-panel="scans"]');
+  await page.click('#btn-demo-scan');
+  await expect.poll(() => page.evaluate(() => window.app.scans.some((s: { fileName: string }) => s.fileName === 'demo-lower-jaw.stl')), { timeout: 60_000 }).toBe(true);
+  return page.evaluate(() => window.app.scans.find((s: { fileName: string }) => s.fileName === 'demo-lower-jaw.stl').id);
+}

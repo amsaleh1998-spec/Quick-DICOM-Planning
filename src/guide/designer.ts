@@ -945,6 +945,14 @@ function bindPanel() {
     app.guideView.showGuide = (e.target as HTMLInputElement).checked;
     app.changed();
   };
+  $<HTMLInputElement>('guide-show-cbct').onchange = (e) => {
+    app.guideView.showCbct = (e.target as HTMLInputElement).checked;
+    app.changed();
+  };
+  $<HTMLInputElement>('guide-show-others').onchange = (e) => {
+    app.guideView.showOthers = (e.target as HTMLInputElement).checked;
+    app.changed();
+  };
   // the design: members, contacts, areas, sizes – each change builds the guide again
   const design = (fn: (p: GuidePlan) => void) => {
     const plan = app.guidePlan;
@@ -1184,6 +1192,8 @@ function refreshDesign(plan: GuidePlan) {
   setHtml('guide-finish-info', ns ? `${ns} freeform edit${ns === 1 ? '' : 's'} (Ctrl+Z takes the last back) <button id="btn-guide-strokes-clear" class="link-btn" title="Remove every freeform edit">Remove all</button>` : 'No freeform edits.');
   setHtml('guide-bars', plan.bars.map((b, i) => `<li><span>Bar by hand ${i + 1} <span class="muted">· ${dist3(b[0], b[1]).toFixed(1)} mm</span></span><button data-bar="${i}" title="Remove this bar">✕</button></li>`).join(''));
   $<HTMLInputElement>('guide-show-guide').checked = app.guideView.showGuide;
+  $<HTMLInputElement>('guide-show-cbct').checked = app.cbct3dShown();
+  $<HTMLInputElement>('guide-show-others').checked = app.guideView.showOthers;
   const gs = guideState();
   const bs = $('guide-build-status');
   bs.textContent = gs?.text ?? '';

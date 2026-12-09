@@ -195,6 +195,25 @@ export class App {
   guideTool: GuideTool | null = null;
   /** the guide plan changed from outside the designer (undo, a project): it computes again */
   onGuideRestored: () => void = () => {};
+  /**
+   * The guide workspace: the Guide panel is open on a guide. The 3D view then shows what the guide
+   * is designed on – the model it sits on, the guide, tubes, sleeves and pins: the CBCT's surface, the
+   * other scans (an opposing jaw) and the waxup are hidden unless switched on (guideView.showCbct,
+   * showOthers). Set by the Guide panel.
+   */
+  guideWorkspace = false;
+  /** The CBCT's surface (bone, segments) in 3D. */
+  cbct3dShown(): boolean {
+    if (!this.guideWorkspace || this.guideView.showCbct) return true;
+    // (a guide on a segment is designed on the CBCT's surface itself)
+    return this.guidePlan?.base?.kind === 'segment';
+  }
+  /** A scan or the waxup in 3D: in the guide workspace only the scan the guide sits on, unless the others are switched on. */
+  shownIn3d(scan: Scan | 'waxup'): boolean {
+    if (!this.guideWorkspace || this.guideView.showOthers) return true;
+    const b = this.guidePlan?.base;
+    return scan !== 'waxup' && b?.kind === 'scan' && b.id === scan.id;
+  }
   /** the guide designer's results, once it has loaded (for the export and the tests) */
   guideDesigner: { pick(o: Vec3, d: Vec3): Vec3 | null; guide(): unknown; passive(): unknown } | null = null;
   /** draw scan outlines in the 2D views */

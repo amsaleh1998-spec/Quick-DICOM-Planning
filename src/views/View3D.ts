@@ -655,6 +655,18 @@ export class View3D extends View {
     return t;
   }
 
+  /**
+   * The CBCT's surface outside the segments is drawn: its eye in Objects (Bone surface / Rest of the
+   * scan), always when the segments are switched off for the whole scan; never while the guide
+   * workspace hides the CBCT.
+   */
+  private unsegmentedShown(segOn: boolean): boolean {
+    const app = this.app;
+    if (!app.cbct3dShown()) return false;
+    if (segOn && !app.show3dSegments) return true; // (Whole scan)
+    return app.showUnsegmented;
+  }
+
   /** Bind segmentation and nerve data; returns whether segments are rendered. */
   private bindSegmentation(): boolean {
     const gl = this.gl!;
@@ -691,9 +703,11 @@ export class View3D extends View {
     gl.uniform3f(u.uLabInv, 1 / seg.gs[0], 1 / seg.gs[1], 1 / seg.gs[2]);
     gl.uniform3i(u.uLabMax, Math.max(0, seg.nx - 1), Math.max(0, seg.ny - 1), Math.max(0, seg.nz - 1));
     // the whole scan instead of the segments: rendered as before segmenting, with the threshold
-    const segsIn3d = segOn && app.show3dSegments;
+    // (the guide workspace hides the CBCT's surface: neither segments nor the rest)
+    const cbct = app.cbct3dShown();
+    const segsIn3d = segOn && app.show3dSegments && cbct;
     gl.uniform1i(u.uSegOn, segsIn3d ? 1 : 0);
-    gl.uniform1i(u.uShowUnseg, !segsIn3d || app.showUnsegmented ? 1 : 0);
+    gl.uniform1i(u.uShowUnseg, this.unsegmentedShown(segOn) ? 1 : 0);
     // segment table: row 0 = colour + visible, row 1 = threshold
     const tab = new Float32Array(128 * 2 * 4);
     for (const g of seg.segments) {
@@ -1368,7 +1382,9 @@ export class View3D extends View {
     const tf = Math.min(b1[1], b2[1]);
     const step = vol.minSpacing * 0.5;
     const seg = app.seg;
-    const segOn = !!seg.labels && seg.segments.some((g) => g.voxels > 0) && app.show3dSegments;
+    const anySeg = !!seg.labels && seg.segments.some((g) => g.voxels > 0);
+    const segOn = anySeg && app.show3dSegments && app.cbct3dShown();
+    const unseg = this.unsegmentedShown(anySeg);
     const { lo, hi } = app.vr;
     for (let t = tn; t <= tf; t += step) {
       const q = add(ro, scale(rd, t));
@@ -1380,7 +1396,7 @@ export class View3D extends View {
           // the rest of the scan (hidden segments are part of it)
           if (app.showUnsegmented && v >= lo && v <= hi) return q;
         } else if (seg.segmentHit(g, q, v)) return q;
-      } else if (v >= lo && v <= hi) return q;
+      } else if (unseg && v >= lo && v <= hi) return q;
     }
     return null;
   }
@@ -1445,6 +1461,7 @@ export class View3D extends View {
         vol.id, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
         app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.waxKey(),
         app.guideView.version, app.guideView.showPassive, app.guideView.showUndercuts, app.guideView.showGuide,
+        app.guideWorkspace, app.cbct3dShown(), app.guideView.showOthers,
       ]);
       if (base !== this.lastKey) {
         const now = performance.now();
@@ -1672,9 +1689,9 @@ export class View3D extends View {
     const gl = this.gl!;
     const mg = this.meshGl;
     const app = this.app;
-    const scans = app.scans.filter((s) => s.visible && s.transform);
+    const scans = app.scans.filter((s) => s.visible && s.transform && app.shownIn3d(s));
     const wax = app.wax;
-    const teeth = wax.shown();
+    const teeth = app.shownIn3d('waxup') ? wax.shown() : [];
     if (!mg || !this.scanFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
     const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp)).map((imp) => imp.abutment!);

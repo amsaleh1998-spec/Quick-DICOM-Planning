@@ -310,7 +310,45 @@ function collect(): Group[] {
         select: () => app.selectNerve(n.id),
       })),
     });
-  return out;
+  return app.guideWorkspace ? inGuideWorkspace(out) : out;
+}
+
+/**
+ * In the guide workspace the 3D view hides the CBCT's surface, the other scans and the waxup (the
+ * Guide panel's switches): their eyes show that, and switching one on switches its kind on there.
+ */
+function inGuideWorkspace(groups: Group[]): Group[] {
+  const gv = app.guideView;
+  const base = app.guidePlan?.base;
+  for (const g of groups) {
+    if (g.key === 'bone' || g.key === 'segments') {
+      if (app.cbct3dShown()) continue;
+      g.items = g.items.map((it) => ({
+        ...it,
+        visible: false,
+        set: (v: boolean) => {
+          if (!v) return;
+          gv.showCbct = true;
+          if (!it.visible) it.set(true);
+        },
+      }));
+    } else if ((g.key === 'scans' || g.key === 'waxup') && !gv.showOthers) {
+      g.items = g.items.map((it) =>
+        base?.kind === 'scan' && it.key === `scan${base.id}`
+          ? it
+          : {
+              ...it,
+              visible: false,
+              set: (v: boolean) => {
+                if (!v) return;
+                gv.showOthers = true;
+                if (!it.visible) it.set(true);
+              },
+            },
+      );
+    }
+  }
+  return groups;
 }
 
 let current: Group[] = [];

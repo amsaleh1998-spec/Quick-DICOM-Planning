@@ -50,6 +50,12 @@ export function refreshGuide(panelOpen: boolean) {
   $('btn-export-guide').classList.toggle('hidden', !open);
   $('btn-tube-calibration').classList.toggle('hidden', !open);
   $('btn-lib-calibration').classList.toggle('hidden', !open || !allLibrarySleeves().length);
+  // the guide workspace: the panel open on a guide (the 3D view shows what the guide is designed on)
+  const ws = open && panelOpen && !!app.guidePlan && !!mod;
+  if (ws !== app.guideWorkspace) {
+    app.guideWorkspace = ws;
+    app.requestRender();
+  }
   if (!open) {
     if (!panelOpen) $('guide-lock-error').classList.add('hidden');
     return;

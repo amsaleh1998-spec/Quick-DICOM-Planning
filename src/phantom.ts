@@ -17,10 +17,24 @@ const INFO: VolumeInfo = {
   modality: 'CT',
 };
 
-/** The arch and the teeth along it: per axial pixel, the distance to the arch and the position on it. */
-function layout() {
-  const { nx, ny, sp } = PHANTOM;
-  // Dental arch: parabola in the axial plane (mm).
+/** The phantom's lower crest height (mm, along the tilted occlusal plane) and its tilt: z' = z − TILT (y − 40). */
+export const PHANTOM_CREST = 38;
+export const PHANTOM_TILT = 0.08;
+
+/** A tooth of the phantom's lower arch: centre and width along the arch, side (−1 right, +1 left), type (0 central incisor … 6 second molar). */
+export interface PhantomTooth {
+  s: number;
+  w: number;
+  side: -1 | 1;
+  type: number;
+}
+
+/**
+ * The dental arch (a parabola in the axial plane, mm: x = x0 + t, y = yFront + k t²) sampled along
+ * its length, and the lower teeth along it (the lower left first molar is missing).
+ */
+export function phantomArch() {
+  const { nx, sp } = PHANTOM;
   const x0 = (nx * sp) / 2;
   const yFront = 20;
   const k = 0.064;
@@ -37,6 +51,28 @@ function layout() {
   }
   const archLen = s;
   const sMid = archLen / 2;
+  // Teeth along the arch (centre position, mesio-distal width).
+  const widths = [8.5, 6.5, 7.5, 7, 7, 10.5, 10];
+  const teeth: PhantomTooth[] = [];
+  for (const side of [-1, 1] as const) {
+    let acc = 0;
+    widths.forEach((w, idx) => {
+      const c = acc + w / 2;
+      acc += w + 0.4;
+      // Missing lower-left first molar (patient left = +x).
+      if (side === 1 && idx === 5) return;
+      teeth.push({ s: sMid + side * c, w, side, type: idx });
+    });
+  }
+  // where the missing tooth was (for the demo's implant)
+  const gap = { s: sMid + widths.slice(0, 5).reduce((a, w) => a + w + 0.4, 0) + 10.5 / 2, w: 10.5 };
+  return { x0, yFront, k, arch, archLen, sMid, teeth, gap, widths, archEndY: yFront + k * 31 * 31 };
+}
+
+/** The arch and the teeth along it: per axial pixel, the distance to the arch and the position on it. */
+function layout() {
+  const { nx, ny, sp } = PHANTOM;
+  const { x0, yFront, k, arch, archLen, sMid, teeth, gap, archEndY } = phantomArch();
 
   // Per axial pixel: signed distance to the arch (+ = buccal/outside) and arch position.
   const dist = new Float32Array(nx * ny);
@@ -71,23 +107,9 @@ function layout() {
       pos[j * nx + i] = arch[bi].s;
     }
   }
-
-  // Teeth along the arch (centre position, mesio-distal width).
-  const widths = [8.5, 6.5, 7.5, 7, 7, 10.5, 10];
-  const teeth: { s: number; w: number }[] = [];
-  for (const side of [-1, 1]) {
-    let acc = 0;
-    widths.forEach((w, idx) => {
-      const c = acc + w / 2;
-      acc += w + 0.4;
-      // Missing lower-left first molar (patient left = +x).
-      if (side === 1 && idx === 5) return;
-      teeth.push({ s: sMid + side * c, w });
-    });
-  }
   // the upper teeth: all of them (the lower ones and the upper left first molar)
-  const upper = [...teeth, { s: sMid + widths.slice(0, 5).reduce((a, w) => a + w + 0.4, 0) + 10.5 / 2, w: 10.5 }];
-  return { dist, pos, teeth, upper, archLen, sMid, archEndY: yFront + k * 31 * 31 };
+  const upper = [...teeth, gap];
+  return { dist, pos, teeth, upper, archLen, sMid, archEndY };
 }
 
 /**
@@ -113,14 +135,14 @@ export function phantomSlices(z0: number, z1: number, onSlices?: (n: number) => 
     seed ^= seed << 5;
   }
 
-  const crest = 38;
+  const crest = PHANTOM_CREST;
   // maxilla: crest of the upper alveolar process; upper crowns reach down to the lower ones
   const uCrest = crest + 18;
   for (let kz = z0; kz < z1; kz++) {
     for (let j = 0; j < ny; j++) {
       const y = j * sp;
       // Tilted occlusal plane (~4.5°) so re-orientation can be practised.
-      const z = kz * sp - 0.08 * (y - 40);
+      const z = kz * sp - PHANTOM_TILT * (y - 40);
       const row = (kz - z0) * nx * ny + j * nx;
       // (the teeth only at these heights: tested once per row rather than per tooth)
       const lowerTeeth = z > crest - 13 && z < crest + 9;

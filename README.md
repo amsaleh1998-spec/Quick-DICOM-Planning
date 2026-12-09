@@ -97,6 +97,11 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 - "Demo volume" generates a synthetic phantom to try the app: a mandible (missing lower-left first molar, mandibular canals)
   and a maxilla with a palate whose teeth touch the lower teeth in occlusion, on a slightly tilted occlusal plane.
   It is computed in background workers (each a slab of slices) with a progress bar; the page stays responsive.
+  **Scans panel → Demo scan → Lower jaw** adds a made-up intraoral scan of the demo's lower jaw, already aligned
+  (about 310 000 triangles, made in about 2 s): the gum over the ridge with papillae between the teeth, tooth-shaped
+  crowns where the phantom has teeth (incisal edges, a canine tip, premolar and molar cusps around a central groove,
+  widest about 3 mm above the gum and narrower towards it), gaps between the teeth, and the edentulous space of the
+  missing lower left first molar – a realistic model to design a surgical guide on (`src/demoJaw.ts`).
 
 **Patient & DICOM metadata**
 - The patient's last and first name (from the DICOM Patient's Name, `LAST^FIRST`) are shown in the patient chip (top
@@ -599,7 +604,12 @@ finishing, and a print-ready export.
 ### The passive model (② Plan → Guide panel)
 
 The **Guide** panel loads the guide designer when it is first opened (it is part of the offline
-download) and enlarges the 3D view; its tools work there. Start a **frame guide** (pads and bars) or a
+download) and enlarges the 3D view; its tools work there. With the panel open on a guide the 3D view is the
+**guide workspace**: it shows the model the guide sits on, the guide, the tubes, sleeves and pins – the CBCT's
+surface (bone, segments), the other scans (an opposing jaw) and the waxup are hidden, each with a switch in the
+panel (*Show the CBCT surface*, *Show the other scans and the waxup*); their eyes in Objects show them hidden and
+switch them on. Leaving the panel shows everything as before. (A guide on a segment keeps the CBCT surface: it is
+its model.) Start a **frame guide** (pads and bars) or a
 **shell guide** (a shell inside a margin) – the type can be changed later – then:
 
 - **Sits on**: what the guide rests on – an **aligned intraoral scan** of the jaw (the first choice),
@@ -1060,6 +1070,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/volume.ts` | Volume class, trilinear sampling, resampling (apply rotate/crop), demo phantom |
 | `src/render.ts` | CPU reslicing of planes/lines with optional slab (average/MIP) and crop |
 | `src/phantom.ts`, `src/phantomWorker.ts` | The demo volume, made in background workers with progress |
+| `src/demoJaw.ts` | The demo's made-up lower-jaw scan (an iso-surface of gum and crowns matching the phantom) |
 | `src/panoSampler.ts`, `src/panoWorker.ts` | The panoramic image sampled in background workers (shared memory where the page is cross-origin isolated) |
 | `src/curve.ts` | Panoramic curve (centripetal Catmull-Rom, arc-length parametrised) |
 | `src/app.ts` | Application state: orientation frame, crop, curve, implants, tangential plane |
