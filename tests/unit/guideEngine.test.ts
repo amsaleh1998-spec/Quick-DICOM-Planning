@@ -234,4 +234,34 @@ describe('passive model and path of insertion', () => {
     const sa = suggestPath(s.pos, s.idx, [0, 0, -1], null), sb = suggestPath(s.pos, flipped, [0, 0, -1], null);
     expect(sb.path).toEqual(sa.path);
   }, 60_000);
+  it('a scan with a hole beside a tooth: the closed gap never dips under the scan; the model is closed down below it', async () => {
+    const { passiveModel } = await import('../../src/guide/engine/passive');
+    // the gum torn open next to the tooth (scans often miss the gum by a steep crown)
+    const t = scan();
+    const kept: number[] = [];
+    for (let k = 0; k < t.idx.length; k += 3) {
+      const c = [0, 1, 2].map((j) => t.pos[t.idx[k + j] * 3]), cy = [0, 1, 2].map((j) => t.pos[t.idx[k + j] * 3 + 1]);
+      const cz = [0, 1, 2].map((j) => t.pos[t.idx[k + j] * 3 + 2]);
+      const x = (c[0] + c[1] + c[2]) / 3, y = (cy[0] + cy[1] + cy[2]) / 3;
+      if (cz.every((z) => z === 0) && x > 3.4 && x < 4.6 && Math.abs(y) < 2) continue;
+      kept.push(t.idx[k], t.idx[k + 1], t.idx[k + 2]);
+    }
+    const idx = Uint32Array.from(kept);
+    const pm = passiveModel({ pos: t.pos, idx, path: [0, 0, -1], offset: 0.1, h: 0.2, region: null });
+    let above = 0;
+    for (let i = 0; i < t.pos.length; i += 3) {
+      const q = toFrame(pm.frame, t.pos, i);
+      const T = terrainAt(pm.Hp, q[0], q[1]);
+      if (T !== NONE) above = Math.max(above, q[2] - T);
+    }
+    expect(above).toBeLessThan(1e-4);
+    // the mesh: a closed solid, consistently wound – down to a flat base under the scan's lowest point
+    expect(closedAndOriented(pm.mesh.idx)).toBe(true);
+    const w = (v: number) => toFrame(pm.frame, pm.mesh.pos, v * 3)[2];
+    let lo = Infinity;
+    for (let v = 0; v < pm.mesh.pos.length / 3; v++) lo = Math.min(lo, w(v));
+    // (the tooth's ball reaches 1.5 mm under the gum)
+    expect(lo).toBeCloseTo(-1.5 - 0.5, 4);
+  }, 60_000);
 });
+

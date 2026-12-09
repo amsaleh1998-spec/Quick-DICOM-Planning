@@ -1038,8 +1038,9 @@ async function suggest() {
         r.startArea < 0.5
           ? 'Path of insertion suggested: the occlusal direction, which leaves no undercut.'
           : t < 0.05
-            ? `Path of insertion suggested: the occlusal direction (${Math.round(r.area)} mm² of undercut; no direction within 25° leaves less).`
-            : `Path of insertion suggested: ${t.toFixed(1)}° from the occlusal direction – ${Math.round(r.area)} mm² of undercut instead of ${Math.round(r.startArea)} mm² straight along it.`,
+            ? 'Path of insertion suggested: the occlusal direction (no direction within 25° leaves less undercut).'
+            : // relative: the search's coarse estimate, not the passive model's own figure shown above
+              `Path of insertion suggested: ${t.toFixed(1)}° from the occlusal direction – about ${Math.round(100 * (1 - r.area / r.startArea))} % less undercut than straight along it.`,
       error: false,
     };
     app.commitHistory();

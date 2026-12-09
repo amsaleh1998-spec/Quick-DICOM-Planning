@@ -109,10 +109,12 @@ export function passiveModel(inp: PassiveInput, progress: (f: number, stage: str
   if (!idx.length) throw new Error('The model the guide sits on has nothing where the guide goes.');
   progress(0.05, 'Blocking out undercuts');
   let H = rasterize(emptyTerrain(b.u0, b.v0, b.u1, b.v1, inp.h), inp.pos, idx, fr);
+  // small gaps of the scan closed (a guide never hangs over a hole); its edge left as it is. Before
+  // the covering: a filled node takes its lowest neighbour, and a cell it makes steep must be lifted
+  // over the scan like any other (filled after, such a cell dipped under the scan by a wall's height)
+  H = fillGaps(H, 0.6);
   progress(0.35, 'Covering the model');
   cover(H, inp.pos, idx, fr);
-  // small gaps of the scan closed (a guide never hangs over a hole); its edge left as it is
-  H = fillGaps(H, 0.6);
   progress(0.55, 'Moving the surface out by the offset');
   const Hp = dilate(H, inp.offset);
   progress(0.8, 'Undercuts');
@@ -123,7 +125,10 @@ export function passiveModel(inp: PassiveInput, progress: (f: number, stage: str
   const area = undercutArea(inp.pos, inp.region ? idx : inp.idx, undercut, fr.W, undefined, sign);
   undercutArea(inp.pos, inp.idx, undercut, fr.W, undercutTris, sign);
   progress(0.9, 'Mesh');
-  const mesh = terrainMesh(Hp, fr);
+  // closed down to below the scan's lowest point where the guide goes (no open edges hanging off the teeth)
+  let floor = Infinity;
+  for (let k = 0; k < idx.length; k++) floor = Math.min(floor, toFrame(fr, inp.pos, idx[k] * 3)[2]);
+  const mesh = terrainMesh(Hp, fr, floor - 0.5);
   progress(1, 'Done');
   return { path, offset: inp.offset, frame: fr, H, Hp, mesh, undercut, undercutTris, undercutArea: area };
 }

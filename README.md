@@ -634,8 +634,10 @@ the edentulous space of the missing first molar) to try it on.
   are shaded on the model live** (a quick coarse look at the scan, its area in the arrow's label); on release
   the passive model is made along the new path.
 - **The passive model**: everything the guide could not slide past along the path is blocked out and the
-  surface moved out by the offset. Shown in 3D (mint, see-through) with the **undercuts** (red) and the area
-  blocked out; each can be hidden. Made in a background worker with progress, again whenever a setting
+  surface moved out by the offset. Small holes in the scan (up to 0.6 mm across) are closed first, and no
+  point of the scan is ever left outside it, beside steep crowns too. Shown in 3D (mint, see-through) as a
+  closed solid – walls straight down along the path to a flat base under the scan's lowest point, so its
+  edges never hang loose – with the **undercuts** (red) and the area blocked out; each can be hidden. Made in a background worker with progress, again whenever a setting
   changes, the scan is aligned again or the segment changes. From here on the guide **never enters it**, and
   its fitting surface lies on it.
 

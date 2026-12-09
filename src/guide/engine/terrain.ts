@@ -243,10 +243,15 @@ export function undercutDepth(t: Terrain, pos: ArrayLike<number>, f: PathFrame):
   return out;
 }
 
-/** The terrain as a mesh (world coordinates) where all four corners of a cell have model. */
-export function terrainMesh(t: Terrain, f: PathFrame): { pos: Float32Array; idx: Uint32Array } {
+/**
+ * The terrain as a mesh (world coordinates) where all four corners of a cell have model. With
+ * `floor` (a w level), closed at its edges by walls straight down to it and a flat base there: the
+ * blocked-out model reads as a solid round the scan, not a sheet whose edges hang in the air.
+ */
+export function terrainMesh(t: Terrain, f: PathFrame, floor?: number): { pos: Float32Array; idx: Uint32Array } {
   const { nu, nv, h, H, u0, v0 } = t;
   const map = new Int32Array(nu * nv).fill(-1);
+  const low = floor === undefined ? null : new Int32Array(nu * nv).fill(-1);
   const pos: number[] = [];
   const idx: number[] = [];
   const vert = (i: number, j: number) => {
@@ -258,14 +263,69 @@ export function terrainMesh(t: Terrain, f: PathFrame): { pos: Float32Array; idx:
     }
     return map[o];
   };
+  const base = (i: number, j: number) => {
+    const o = i + j * nu;
+    if (low![o] < 0) {
+      low![o] = pos.length / 3;
+      const p = fromFrame(f, u0 + i * h, v0 + j * h, Math.min(floor!, H[o]));
+      pos.push(p[0], p[1], p[2]);
+    }
+    return low![o];
+  };
+  const cell = (i: number, j: number) => {
+    if (i < 0 || j < 0 || i >= nu - 1 || j >= nv - 1) return false;
+    const o = i + j * nu;
+    return H[o] !== NONE && H[o + 1] !== NONE && H[o + nu] !== NONE && H[o + nu + 1] !== NONE;
+  };
+  // a wall under the edge p -> q (the cell on its left): outward, away from the cell
+  const wall = (pi: number, pj: number, qi: number, qj: number) => {
+    const pt = vert(pi, pj), qt = vert(qi, qj), pb = base(pi, pj), qb = base(qi, qj);
+    idx.push(pt, pb, qb, pt, qb, qt);
+  };
   for (let j = 0; j < nv - 1; j++)
     for (let i = 0; i < nu - 1; i++) {
-      const o = i + j * nu;
-      if (H[o] === NONE || H[o + 1] === NONE || H[o + nu] === NONE || H[o + nu + 1] === NONE) continue;
+      if (!cell(i, j)) continue;
       // the diagonal from (i, j) to (i+1, j+1), as the guide mesher's tetrahedra split the cells
       const a = vert(i, j), b = vert(i + 1, j), c = vert(i, j + 1), d = vert(i + 1, j + 1);
       idx.push(a, b, d, a, d, c); // normals towards +W (the guide's side)
+      if (!low) continue;
+      // the cell's sides counter-clockwise (seen from +W), each walled where no cell lies beyond it
+      if (!cell(i, j - 1)) wall(i, j, i + 1, j);
+      if (!cell(i + 1, j)) wall(i + 1, j, i + 1, j + 1);
+      if (!cell(i, j + 1)) wall(i + 1, j + 1, i, j + 1);
+      if (!cell(i - 1, j)) wall(i, j + 1, i, j);
     }
+  // the flat base (facing -W): a strip per run of cells along a row, zipped between the base's
+  // vertices on its two sides (the walls' and the other runs' ends: no T-junctions, watertight)
+  if (low) {
+    const runs: [number, number, number][] = [];
+    for (let j = 0; j < nv - 1; j++)
+      for (let i = 0; i < nu - 1; i++) {
+        if (!cell(i, j) || cell(i - 1, j)) continue;
+        let e = i;
+        while (cell(e + 1, j)) e++;
+        runs.push([j, i, e + 1]);
+        base(i, j), base(e + 1, j), base(i, j + 1), base(e + 1, j + 1);
+      }
+    const along = (j: number, i0: number, i1: number) => {
+      const out: number[] = [];
+      for (let i = i0; i <= i1; i++) if (low[i + j * nu] >= 0) out.push(i);
+      return out;
+    };
+    for (const [j, i0, i1] of runs) {
+      const A = along(j, i0, i1), B = along(j + 1, i0, i1);
+      let pa = 0, pb = 0;
+      while (pa < A.length - 1 || pb < B.length - 1) {
+        if (pb === B.length - 1 || (pa < A.length - 1 && A[pa + 1] <= B[pb + 1])) {
+          idx.push(low[A[pa] + j * nu], low[B[pb] + (j + 1) * nu], low[A[pa + 1] + j * nu]);
+          pa++;
+        } else {
+          idx.push(low[A[pa] + j * nu], low[B[pb] + (j + 1) * nu], low[B[pb + 1] + (j + 1) * nu]);
+          pb++;
+        }
+      }
+    }
+  }
   return { pos: Float32Array.from(pos), idx: Uint32Array.from(idx) };
 }
 
