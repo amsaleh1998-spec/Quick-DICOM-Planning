@@ -7,7 +7,7 @@
 
 import type { App } from '../app';
 import type { ArchCurve } from '../curve';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Frame, Vec3, addScaled, cross, normalize, scale as scaleV } from '../math';
 import { segmentLoops } from './implantSections';
@@ -22,7 +22,7 @@ export interface Solid {
   pos: Float32Array;
   idx: Uint32Array;
   color: RGB;
-  kind: 'implant' | 'abutment' | 'tube';
+  kind: 'implant' | 'abutment' | 'tube' | 'sleeve';
 }
 
 /** Colour of a part, as the slices draw it. */
@@ -31,6 +31,7 @@ export function partColor(app: App, part: Cylinder): RGB {
   if (part.kind === 'implant') return sel ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
   if (part.kind === 'prosthetic') return PROSTHETIC_COLOR;
   if (part.kind === 'tube') return sel ? TUBE_SELECTED_COLOR : TUBE_COLOR;
+  if (part.kind === 'sleeve') return sel ? SLEEVE_SELECTED_COLOR : SLEEVE_COLOR;
   return sel ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR;
 }
 
@@ -80,9 +81,9 @@ export function implantSolids(app: App, imp: Implant, parts: Cylinder[]): Solid[
       else if (libraryShape(imp.lib.id) !== 'pending') out.push({ ...frustum(part), color: partColor(app, part), kind: 'implant' });
       continue;
     }
-    if (part.kind === 'tube') {
-      const t = app.tubeMesh(imp);
-      if (t) out.push({ pos: t.pos, idx: t.idx, color: partColor(app, part), kind: 'tube' });
+    if (part.kind === 'tube' || part.kind === 'sleeve') {
+      const t = part.kind === 'tube' ? app.tubeMesh(imp) : app.sleeveMesh(imp);
+      if (t) out.push({ pos: t.pos, idx: t.idx, color: partColor(app, part), kind: part.kind });
       continue;
     }
     if (part.libAbutment) {

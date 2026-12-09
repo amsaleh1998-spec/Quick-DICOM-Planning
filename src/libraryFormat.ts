@@ -10,16 +10,20 @@
 //                         (1/QUANT mm) and uint16 triangle indices.
 //
 // Format version 1: implants only. Version 2 adds abutments: per system, in index.json and in the
-// system file's header. A reader of version 2 reads version 1 unchanged.
+// system file's header. Version 3 adds guide sleeves per system (the metal inserts of a surgical
+// guide: inner / outer diameter, height, the platform distances they allow, optionally a shape). A
+// reader of version 3 reads versions 1 and 2 unchanged.
 //
 // Mesh frame: the implant platform at the origin, its axis along z, coronal = +z (apex at
 // z = -len). Implant positions are stored in their file's frame and `zp` (the platform level there)
 // is subtracted when read; abutment positions are stored in the platform frame itself – an
-// abutment is seated in the connection exactly as its STL was, in the frame of its implants.
+// abutment is seated in the connection exactly as its STL was, in the frame of its implants. A
+// sleeve's shape is in its own frame: its axis along z, its bottom at z = 0 (it is placed at the
+// platform distance chosen in planning).
 
 export const LIBRARY_FORMAT = 'qdp-implant-library';
-/** the format version written now (readers accept 1 and 2) */
-export const FORMAT_VERSION = 2;
+/** the format version written now (readers accept 1 to 3) */
+export const FORMAT_VERSION = 3;
 /** positions in 1/QUANT mm (int16: ±65 mm) */
 export const QUANT = 500;
 /** meshes are reduced to at most this many triangles (fine enough to show the threads) */
@@ -65,12 +69,31 @@ export interface AbutmentEntry {
   axis: ProstheticAxis;
 }
 
+/**
+ * A guide sleeve (format 3): the metal insert of a surgical guide that leads the drill. Its platform
+ * distances are measured along the implant axis from the implant platform to the sleeve's bottom.
+ */
+export interface SleeveEntry {
+  name: string;
+  /** labels of the sizes it fits; null = every size of its system */
+  sizes: string[] | null;
+  /** bore (drill) and outer diameter, height (mm) */
+  inner: number;
+  outer: number;
+  height: number;
+  /** the platform distances it allows (mm, platform -> sleeve bottom), ascending */
+  offsets: number[];
+  /** a shape is stored with it (its own frame: axis z, bottom at z = 0) */
+  shape?: boolean;
+}
+
 export interface SystemEntry {
   name: string;
   file: string;
   bytes?: number;
   sizes: SizeEntry[];
   abutments?: AbutmentEntry[];
+  sleeves?: SleeveEntry[];
 }
 
 export interface LibraryIndex {
@@ -230,6 +253,19 @@ export function parseAbutmentPath(path: string): { range: string; system: string
   return { range, system, prefix, name, angle: a ? Number(a[1].replace(',', '.')) : null, gingiva: g ? Number(g[1].replace(',', '.')) : null };
 }
 
+/** A sleeve file: <Range>/Sleeves/<System>/[<prefix>/]<name>.json (a sub-folder: the sizes with that prefix). */
+export function parseSleevePath(path: string): { range: string; system: string; prefix: string | null; name: string } {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  const name = clean((parts[parts.length - 1] ?? '').replace(/\.json$/i, ''));
+  const at = parts.lastIndexOf('Sleeves');
+  return {
+    range: at > 0 ? clean(parts[at - 1]) : '',
+    system: at >= 0 && at + 2 < parts.length ? clean(parts[at + 1]) : '',
+    prefix: at >= 0 && at + 3 < parts.length ? clean(parts[at + 2]) : null,
+    name,
+  };
+}
+
 /** Folder / file names: "#U00e9" escapes and " _ " for " / " (as the script reads them). */
 export function clean(name: string): string {
   return name.replace(/#U([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16))).replace(/ _ /g, ' / ');
@@ -262,6 +298,7 @@ export function encodeSystem(
   system: string,
   sizes: { entry: SizeEntry; mesh: PlainMesh }[],
   abutments: { entry: AbutmentEntry; mesh: PlainMesh }[] = [],
+  sleeves: { entry: SleeveEntry; mesh: PlainMesh | null }[] = [],
 ): Uint8Array {
   const blobs: Uint8Array[] = [];
   let offset = 0;
@@ -281,13 +318,22 @@ export function encodeSystem(
   };
   const sizeHead = sizes.map((s) => ({ ...s.entry, ...pack(s.mesh) }));
   const abHead = abutments.map((a) => ({ ...a.entry, ...pack(a.mesh) }));
+  const slHead = sleeves.map((v) => ({ ...v.entry, shape: !!v.mesh, ...(v.mesh ? pack(v.mesh) : {}) }));
   const header = new TextEncoder().encode(
-    JSON.stringify({ format: 'QDPI', brand: range, system, quant: QUANT, sizes: sizeHead, ...(abutments.length ? { abutments: abHead } : {}) }),
+    JSON.stringify({
+      format: 'QDPI',
+      brand: range,
+      system,
+      quant: QUANT,
+      sizes: sizeHead,
+      ...(abutments.length ? { abutments: abHead } : {}),
+      ...(sleeves.length ? { sleeves: slHead } : {}),
+    }),
   );
   const out = new Uint8Array(12 + header.length + offset);
   out.set([0x51, 0x44, 0x50, 0x49], 0); // QDPI
   const dv = new DataView(out.buffer);
-  dv.setUint32(4, abutments.length ? 2 : 1, true);
+  dv.setUint32(4, sleeves.length ? 3 : abutments.length ? 2 : 1, true);
   dv.setUint32(8, header.length, true);
   out.set(header, 12);
   let o = 12 + header.length;
@@ -304,6 +350,7 @@ export function decodeSystem(buf: ArrayBuffer): {
   system: string;
   sizes: { entry: SizeEntry; mesh: PlainMesh }[];
   abutments: { entry: AbutmentEntry; mesh: PlainMesh }[];
+  sleeves: { entry: SleeveEntry; mesh: PlainMesh | null }[];
 } {
   const dv = new DataView(buf);
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
@@ -316,6 +363,7 @@ export function decodeSystem(buf: ArrayBuffer): {
     quant: number;
     sizes: (SizeEntry & Packed)[];
     abutments?: (AbutmentEntry & Packed)[];
+    sleeves?: (SleeveEntry & Partial<Packed>)[];
   };
   const base = 12 + hlen;
   const quant = h.quant || QUANT;
@@ -335,6 +383,11 @@ export function decodeSystem(buf: ArrayBuffer): {
     system: h.system,
     sizes: h.sizes.map((s) => ({ entry: strip(s) as SizeEntry, mesh: unpack(s) })),
     abutments: (h.abutments ?? []).map((a) => ({ entry: { ...strip(a), sizes: a.sizes ?? null, angle: a.angle ?? null, gingiva: a.gingiva ?? null } as AbutmentEntry, mesh: unpack(a) })),
+    sleeves: (h.sleeves ?? []).map((v) => {
+      const { nv, nt, offset, ...rest } = v;
+      const entry = { ...rest, sizes: v.sizes ?? null, offsets: v.offsets ?? [], shape: !!v.shape } as SleeveEntry;
+      return { entry, mesh: v.shape && nv !== undefined ? unpack({ nv, nt: nt!, offset: offset! }) : null };
+    }),
   };
 }
 
@@ -354,6 +407,7 @@ export interface SystemContent {
   name: string;
   sizes: { entry: SizeEntry; mesh: PlainMesh }[];
   abutments: { entry: AbutmentEntry; mesh: PlainMesh }[];
+  sleeves?: { entry: SleeveEntry; mesh: PlainMesh | null }[];
 }
 
 /**
@@ -371,9 +425,17 @@ export async function libraryEntries(library: number, ranges: { name: string; sy
       let file = systemSlug(r.name, s.name);
       for (let k = 2; used.has(file); k++) file = file.replace(/(-\d+)?\.qdpi$/, `-${k}.qdpi`);
       used.add(file);
-      const data = await deflateSystem(encodeSystem(r.name, s.name, s.sizes, s.abutments));
+      const sleeves = s.sleeves ?? [];
+      const data = await deflateSystem(encodeSystem(r.name, s.name, s.sizes, s.abutments, sleeves));
       entries.push({ name: file, data });
-      systems.push({ name: s.name, file, bytes: data.length, sizes: s.sizes.map((z) => z.entry), ...(s.abutments.length ? { abutments: s.abutments.map((a) => a.entry) } : {}) });
+      systems.push({
+        name: s.name,
+        file,
+        bytes: data.length,
+        sizes: s.sizes.map((z) => z.entry),
+        ...(s.abutments.length ? { abutments: s.abutments.map((a) => a.entry) } : {}),
+        ...(sleeves.length ? { sleeves: sleeves.map((v) => ({ ...v.entry, shape: !!v.mesh })) } : {}),
+      });
     }
     if (systems.length) index.brands.push({ name: r.name, systems });
   }

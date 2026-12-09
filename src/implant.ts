@@ -22,8 +22,18 @@ export interface Abutment {
  * A guide tube: the cylinder in a surgical guide that leads the drill, on the implant's axis. Custom
  * tubes have a bore of their own (`inner`); stage 2 adds tubes built around a library sleeve.
  */
+/** A library guide sleeve in a tube: its id and name, and its size (kept, as abutments keep theirs). */
+export interface GuideSleeve {
+  id: string;
+  name: string;
+  /** the sleeve's bore (the drill's) and outer diameter, and its height */
+  inner: number;
+  outer: number;
+  height: number;
+}
+
 export interface GuideTube {
-  /** bore (drill) diameter, mm */
+  /** bore diameter, mm: the drill's (custom tube) or the sleeve's seat (= the sleeve's outer Ø) */
   inner: number;
   /** outer diameter, mm */
   outer: number;
@@ -31,6 +41,8 @@ export interface GuideTube {
   height: number;
   /** distance along the implant axis from the implant platform to the tube's BOTTOM end (the end facing the gum), mm */
   offset: number;
+  /** built around a library sleeve (its seat, height and allowed distances); null / absent: custom */
+  sleeve?: GuideSleeve | null;
 }
 
 export const TUBE_DEFAULT: GuideTube = { inner: 2.2, outer: 5, height: 5, offset: 5 };
@@ -90,6 +102,8 @@ export interface Implant {
   tube?: GuideTube | null;
   /** hide only the guide tube */
   tubeHidden?: boolean;
+  /** hide only its sleeve */
+  sleeveHidden?: boolean;
 }
 
 export const MIN_APICAL_DIAMETER = 1.5;
@@ -135,7 +149,7 @@ export interface Cylinder {
   r1: number;
   half: number;
   /** 'prosthetic' = prosthetic axis guide (drawn translucent, not clickable); 'tube' = guide tube (hollow: `rIn`) */
-  kind: 'implant' | 'abutment' | 'prosthetic' | 'tube';
+  kind: 'implant' | 'abutment' | 'prosthetic' | 'tube' | 'sleeve';
   /** inner (bore) radius of a hollow part (guide tubes) */
   rIn?: number;
   implant: Implant;
@@ -236,6 +250,8 @@ export function implantParts(imp: Implant, abutmentDir: Vec3 | null, lib: LibAbu
   // this outline is for picking)
   const tube = imp.tube;
   if (tube && !imp.tubeHidden) parts.push({ ...cone(addScaled(platformOf(imp), up, tube.offset), up, tube.height, tube.outer / 2, tube.outer / 2, 'tube', imp), rIn: tube.inner / 2 });
+  const sl = tube?.sleeve;
+  if (tube && sl && !imp.sleeveHidden) parts.push({ ...cone(addScaled(platformOf(imp), up, tube.offset), up, sl.height, sl.outer / 2, sl.outer / 2, 'sleeve', imp), rIn: sl.inner / 2 });
   if (imp.showProstheticAxis) {
     // prosthetic axis: Ø3, 15 mm from the top of the MUA (or from the implant platform)
     const pr = PROSTHETIC_AXIS_DIAMETER / 2;
@@ -251,6 +267,11 @@ export const ABUTMENT_SELECTED_COLOR: [number, number, number] = [200, 225, 255]
 export const PROSTHETIC_COLOR: [number, number, number] = [232, 121, 249];
 export const TUBE_COLOR: [number, number, number] = [255, 146, 92];
 export const TUBE_SELECTED_COLOR: [number, number, number] = [255, 200, 166];
+/** metal guide sleeves */
+export const SLEEVE_COLOR: [number, number, number] = [188, 196, 210];
+export const SLEEVE_SELECTED_COLOR: [number, number, number] = [226, 232, 242];
+/** wall of a tube built around a sleeve (outer Ø = the sleeve's + 2 × this), mm */
+export const SLEEVE_TUBE_WALL = 1.2;
 /** collisions are outlined in this colour */
 export const COLLISION_COLOR: [number, number, number] = [255, 64, 64];
 

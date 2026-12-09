@@ -5,12 +5,20 @@ may use (none is included with Quick DICOM Planning) - laid out as
 
     <root>/<Range>/Implants/<System>/<[prefix ]diameter x length mm>.stl
     <root>/<Range>/Abutments/<System>/[<prefix>/]<name>.stl          (optional)
+    <root>/<Range>/Sleeves/<System>/[<prefix>/]<name>.json           (optional, + <name>.stl)
 
 in the usual CAD library frame: the implant axis along z, the coronal end up (+z), the apex at
 negative z and the origin at the implant's reference level (platform / shoulder). Abutments are in
 that same frame, seated in the connection; they fit every size of their system, or - in a folder
 named after a platform prefix (NC, RC ...) - the sizes with that prefix. An abutment's name may give
 its angulation ("17°", "17 deg") and gingival height ("GH 2").
+
+Guide sleeves (the metal inserts of a surgical guide) are described by a JSON file each:
+    {"inner": 5.0, "outer": 5.8, "height": 5, "offsets": [4, 6]}
+- bore and outer diameter, height (mm), and the platform distances they allow (mm, from the implant
+platform along its axis to the sleeve's bottom). A sleeve may have its shape beside it (<name>.stl,
+in its own frame: axis along z, bottom at z = 0). Like abutments, they fit every size of their
+system, or - in a folder named after a platform prefix - the sizes with that prefix.
 
 The app has a library creator too (Implants panel -> Implant library -> Library creator), which
 builds the same file in the browser; both write the format described in src/libraryFormat.ts.
@@ -27,7 +35,7 @@ Library version: every build is a new version of the library (`library` in index
 a newer version replaces the older one in the app. Without --library-version the version is one
 more than the one in --previous (or in the output file, if it exists), else 1.
 
-What it writes: one library file (a ZIP, format version 2) with
+What it writes: one library file (a ZIP, format version 3) with
   - index.json: format, the library version, then ranges ("brands" in the file format) -> systems (file, size in bytes) -> sizes, with the nominal diameter / length from the file name
     and what was measured on the mesh: the platform level (`zp`, the origin or the top of the mesh
     when that lies below it), the length from the platform to the apex (`len`), the widest
@@ -36,6 +44,8 @@ What it writes: one library file (a ZIP, format version 2) with
     and, per system, its abutments: name, the sizes they fit (null = all), angulation and gingival
     height when known, their height (`top`) and prosthetic axis (`axis`: where the screw channel
     opens, `p`, and its direction, `d` - from the top face of the mesh, as the app computes it);
+    and its sleeves: name, the sizes they fit, inner / outer diameter, height, platform distances
+    (`offsets`) and whether a shape is stored (`shape`);
   - systems/<name>.qdpi, one per system: a binary (header JSON + per size and per abutment int16
     positions in 1/500 mm and uint16 triangle indices), deflate-compressed (zlib). Meshes are
     decimated to at most MAX_TRIS triangles (fine enough to show the threads).
@@ -50,7 +60,7 @@ import zlib
 
 import numpy as np
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 QUANT = 500.0  # positions in 1/500 mm (int16: +-65 mm)
 MAX_TRIS = 5000
 NAME = re.compile(r'^(?:(.*?)\s+)?(\d+(?:[.,]\d+)?)\s*[x\u00d7]\s*(\d+(?:[.,]\d+)?)\s*mm\.stl$', re.I)
@@ -184,6 +194,35 @@ def read_abutments(root, brand, system, sizes):
     return out
 
 
+def read_sleeves(root, brand, system, sizes):
+    """The guide sleeves of a system: <Range>/Sleeves/<System>/[<prefix>/]<name>.json, each with its
+    shape (<name>.stl beside it, in its own frame) when there is one."""
+    sdir = os.path.join(root, brand, 'Sleeves', system)
+    if not os.path.isdir(sdir):
+        return []
+    found = []
+    for entry in sorted(os.listdir(sdir), key=str.lower):
+        path = os.path.join(sdir, entry)
+        if os.path.isdir(path):
+            fits = [s['label'] for s in sizes if s['prefix'] == clean(entry)]
+            found += [(os.path.join(path, f), fits) for f in sorted(os.listdir(path), key=str.lower) if f.lower().endswith('.json')]
+        elif entry.lower().endswith('.json'):
+            found.append((path, None))
+    out = []
+    for path, fits in found:
+        if fits == []:
+            continue
+        spec = json.load(open(path, encoding='utf-8'))
+        name = clean(os.path.splitext(os.path.basename(path))[0])
+        entry = {'name': name, 'sizes': fits, 'inner': float(spec['inner']), 'outer': float(spec['outer']), 'height': float(spec['height']),
+                 'offsets': sorted(float(o) for o in spec.get('offsets', [])), 'shape': False}
+        shape = os.path.splitext(path)[0] + '.stl'
+        mesh = decimate(*load_stl(shape)) if os.path.exists(shape) else None
+        entry['shape'] = mesh is not None
+        out.append((entry, mesh))
+    return out
+
+
 def pack(pos, idx):
     q = np.clip(np.round(pos * QUANT), -32768, 32767).astype(np.int16)
     return q.tobytes() + idx.astype(np.uint16).tobytes()
@@ -238,19 +277,33 @@ def main():
                 abutments.append({**entry, 'nv': len(pos), 'nt': len(idx), 'offset': off})
                 blobs.append(blob)
                 off += len(blob)
+            sleeves = []
+            for entry, mesh in read_sleeves(root, brand, system, sizes):
+                if mesh is not None:
+                    pos, idx = mesh
+                    blob = pack(pos, idx)
+                    sleeves.append({**entry, 'nv': len(pos), 'nt': len(idx), 'offset': off})
+                    blobs.append(blob)
+                    off += len(blob)
+                else:
+                    sleeves.append(entry)
             slug = re.sub(r'[^a-z0-9]+', '-', f'{brand}-{system}'.lower().replace('+', ' plus')).strip('-')
             head = {'format': 'QDPI', 'brand': clean(brand), 'system': clean(system), 'quant': QUANT, 'sizes': sizes}
             if abutments:
                 head['abutments'] = abutments
+            if sleeves:
+                head['sleeves'] = sleeves
             header = json.dumps(head).encode()
-            data = zlib.compress(b'QDPI' + struct.pack('<II', 2 if abutments else 1, len(header)) + header + b''.join(blobs), 9)
+            data = zlib.compress(b'QDPI' + struct.pack('<II', 3 if sleeves else 2 if abutments else 1, len(header)) + header + b''.join(blobs), 9)
             name = f'systems/{slug}.qdpi'
             files[name] = data
             entry = {'name': clean(system), 'file': name, 'bytes': len(data), 'sizes': [{k: s[k] for k in ('label', 'prefix', 'd', 'L', 'zp', 'len', 'dia', 'apex', 'top')} for s in sizes]}
             if abutments:
                 entry['abutments'] = [{k: a[k] for k in ('name', 'sizes', 'angle', 'gingiva', 'top', 'axis')} for a in abutments]
+            if sleeves:
+                entry['sleeves'] = [{k: v[k] for k in ('name', 'sizes', 'inner', 'outer', 'height', 'offsets', 'shape')} for v in sleeves]
             systems.append(entry)
-            print(f'{brand} / {system}: {len(sizes)} sizes, {len(abutments)} abutments, {len(data) / 1e6:.2f} MB', flush=True)
+            print(f'{brand} / {system}: {len(sizes)} sizes, {len(abutments)} abutments, {len(sleeves)} sleeves, {len(data) / 1e6:.2f} MB', flush=True)
         if systems:
             index['brands'].append({'name': clean(brand), 'systems': systems})
     with zipfile.ZipFile(out, 'w') as z:

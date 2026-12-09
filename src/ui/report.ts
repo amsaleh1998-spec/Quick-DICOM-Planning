@@ -85,8 +85,16 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
     out.push({
       title: 'Guide tube',
       rows: [
-        ['Type', 'Custom (bore in the guide)'],
-        ['Bore diameter', mm(t.inner, 2)],
+        ...(t.sleeve
+          ? ([
+              ['Type', `Built around the sleeve ${t.sleeve.name} (implant library)`],
+              ['Sleeve', `bore ${mm(t.sleeve.inner, 2)}, outer ${mm(t.sleeve.outer, 2)}, ${mm(t.sleeve.height, 1)} high`],
+              ['Seat diameter (nominal)', mm(t.inner, 2)],
+            ] as [string, string][])
+          : ([
+              ['Type', 'Custom (bore in the guide)'],
+              ['Bore diameter', mm(t.inner, 2)],
+            ] as [string, string][])),
         ['Outer diameter', mm(t.outer, 2)],
         ['Height', mm(t.height, 1)],
         ['Implant platform to tube bottom', mm(t.offset, 1)],

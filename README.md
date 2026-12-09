@@ -494,8 +494,14 @@ your own responsibility: you need the right to use them.
   prosthetic axis – derived from the mesh (the centre of its flat top face, along its normal), shown in magenta, and
   editable (start x / y / z, tilt and its direction; *Derive from the mesh* goes back). The preview shows it on an
   implant it fits (*Shown on*), so a bad seating shows before saving.
+- **Guide sleeves** (*Add sleeve*, or a folder's `<Range>/Sleeves/<System>/[<prefix>/]<name>.json`): the metal
+  inserts of a surgical guide, per system: bore and outer Ø, height, the **platform distances** they
+  allow (from the implant platform to the sleeve's bottom), the sizes they fit (all, or the ones
+  ticked; a prefix folder: the sizes with that prefix), and optionally their **shape** (an STL in the
+  sleeve's own frame: axis along z, bottom at z = 0 – *Add shape…*). The preview shows the sleeve on an
+  implant it fits, at its first platform distance.
 - **Editing**: rename (the fields on the right; double-click a row), reorder (↑ ↓) and delete (×) ranges, systems,
-  sizes and abutments; + Range / + System. Closing, *New*, *Open* or leaving the page with unsaved changes asks first.
+  sizes, abutments and sleeves; + Range / + System. Closing, *New*, *Open* or leaving the page with unsaved changes asks first.
 - **Save library file…** checks the library (names, duplicates, abutments that fit no size) and writes the next
   version – one more than the version it was opened or merged from and the one in use – then offers to use it in the
   app straight away (as an import of that file).
@@ -507,14 +513,19 @@ your own responsibility: you need the right to use them.
   system (`src/libraryFormat.ts` describes it; the meshes are in the frame above, positions in 1/500 mm). **Format
   version 2** adds abutments per system (in `index.json` and in the system file): name, the sizes it fits (or all),
   angulation, gingival height, height and prosthetic axis; files of format version 1 (implants only) import
-  unchanged, and a file of a newer format asks to update the app.
+  unchanged, and a file of a newer format asks to update the app. **Format version 3** adds guide
+  sleeves per system: name, the sizes they fit (or all), bore / outer Ø, height, the platform distances
+  they allow and, when there is one, their shape (`shape: true`; the mesh in the system file).
+  Version 1 and 2 files import unchanged.
 - The library creator, `scripts/make-implant-library.py` and the tests' `scripts/make-test-implant-library.mjs` write
   the same format; a unit test builds the same library with the script and with the app's writer and compares them
   (it needs Python with numpy, and runs in CI).
 - **Build script**: `python3 scripts/make-implant-library.py <folder> <output>.qdplib` (needs `numpy`, and `pyfqmr`
   to reduce meshes) reads `<folder>/<Range>/Implants/<System>/[<prefix> ]<d> x <L> mm.stl` and, for abutments,
   `<folder>/<Range>/Abutments/<System>/[<prefix>/]<name>.stl` (in the frame of the system's implant files; moved to
-  the platform of the first size they fit). Meshes are decimated to at most 5,000 triangles and the platform / apex /
+  the platform of the first size they fit) and, for guide sleeves,
+  `<folder>/<Range>/Sleeves/<System>/[<prefix>/]<name>.json` – `{"inner": 5, "outer": 5.8, "height": 5, "offsets": [4, 6]}` –
+  with its shape as `<name>.stl` beside it when there is one. Meshes are decimated to at most 5,000 triangles and the platform / apex /
   connection measured on the mesh, as the creator does. Each build is the next version (one more than `--previous` or
   the output file, or `--library-version N`). `.gitignore` keeps `*.qdplib` out of the repository.
 - The tests use a small made-up library (*Testco*, `scripts/make-test-implant-library.mjs`), and made-up STL files for
@@ -538,6 +549,16 @@ finishing, and a print-ready export.
   scans, as implants are. Listed under **Objects → Surgical guide** (hide / show), saved with the
   project, part of undo / redo, in the **STL export** (an exact hollow cylinder) and in the **report**
   (its own section on the implant's page).
+- **Library sleeves**: for an implant of a library model, *Type* offers the guide sleeves of the implant
+  library that fit that model (format 3, below); a generic implant has only custom tubes. A tube built
+  around a sleeve takes the sleeve's **outer Ø as its seat** (shown as *Seat Ø*), the sleeve's height,
+  and one of the **platform distances the sleeve allows** (a choice instead of a number); its outer Ø
+  leaves a 1.2 mm wall at first and can be changed. The tube shows the sleeve's nominal size – how
+  tightly the sleeve fits its seat is set when the guide is exported. The **sleeve is its own part**
+  (metal grey; its library shape with its collar where the library has one, else a plain tube),
+  hidden and shown on its own under Objects, exported as its own STL and listed in the report. A
+  size the sleeve does not fit makes the tube custom again, its bore the sleeve's (undo brings the
+  sleeve back); a plan opened without its library keeps the sleeve by name and size.
 - **Collisions** are flagged (⚠ in the implant list, the tube outlined red, the Guide tube section
   says what with): a tube that runs into **another tube**, into the **scan** it would sit on (an
   aligned intraoral scan), or into a **neighbouring tooth** – a teeth segment (the automatic

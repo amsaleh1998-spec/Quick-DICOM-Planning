@@ -13,7 +13,7 @@
 // system's implants.
 
 import { Vec3, cross, normalize, perpendicular, scale } from './math';
-import { AbutmentEntry, FORMAT_VERSION, LIBRARY_FORMAT, decodeSystem } from './libraryFormat';
+import { AbutmentEntry, FORMAT_VERSION, LIBRARY_FORMAT, SleeveEntry, decodeSystem } from './libraryFormat';
 import { isZip, readZip } from './zip';
 
 export interface LibSize {
@@ -31,6 +31,8 @@ export interface LibSize {
 }
 /** An abutment of a system (see src/libraryFormat.ts). */
 export type LibAbutment = AbutmentEntry;
+/** A guide sleeve of a system (format 3, see src/libraryFormat.ts). */
+export type LibSleeve = SleeveEntry;
 export interface LibSystem {
   name: string;
   file: string;
@@ -39,6 +41,8 @@ export interface LibSystem {
   sizes: LibSize[];
   /** format version 2: abutments seated in the system's connection */
   abutments?: LibAbutment[];
+  /** format version 3: guide sleeves */
+  sleeves?: LibSleeve[];
 }
 export interface LibBrand {
   name: string;
@@ -81,6 +85,8 @@ export interface ImplantModel {
 export const modelId = (brand: string, system: string, label: string) => `${brand} / ${system} / ${label}`;
 /** An abutment's id: "Range / System / abutment: name". */
 export const abutmentId = (brand: string, system: string, name: string) => `${brand} / ${system} / abutment: ${name}`;
+/** A sleeve's id: "Range / System / sleeve: name". */
+export const sleeveId = (brand: string, system: string, name: string) => `${brand} / ${system} / sleeve: ${name}`;
 
 let index: ImplantIndex | null = null;
 let indexLoading: Promise<ImplantIndex> | null = null;
@@ -266,6 +272,24 @@ export function abutmentsFor(modelIdOf: string): { id: string; abutment: LibAbut
     .map((abutment) => ({ id: abutmentId(f.brand.name, f.system.name, abutment.name), abutment }));
 }
 
+/** Brand, system and sleeve of a sleeve id (catalogue loaded). */
+export function findSleeve(id: string): { brand: LibBrand; system: LibSystem; sleeve: LibSleeve } | null {
+  if (!index) return null;
+  for (const brand of index.brands)
+    for (const system of brand.systems)
+      for (const sleeve of system.sleeves ?? []) if (sleeveId(brand.name, system.name, sleeve.name) === id) return { brand, system, sleeve };
+  return null;
+}
+
+/** The library sleeves that fit an implant model (its system's, for all its sizes or its own). */
+export function sleevesFor(modelIdOf: string): { id: string; sleeve: LibSleeve }[] {
+  const f = findModel(modelIdOf);
+  if (!f) return [];
+  return (f.system.sleeves ?? [])
+    .filter((v) => !v.sizes || v.sizes.includes(f.size.label))
+    .map((sleeve) => ({ id: sleeveId(f.brand.name, f.system.name, sleeve.name), sleeve }));
+}
+
 /** Brand, system and size of a model id (catalogue loaded). */
 export function findModel(id: string): { brand: LibBrand; system: LibSystem; size: LibSize } | null {
   if (!index) return null;
@@ -296,6 +320,8 @@ export function parseSystem(buf: ArrayBuffer): Map<string, LibMesh> {
     out.set(modelId(d.brand, d.system, s.entry.label), { pos, idx: Uint32Array.from(s.mesh.idx) });
   }
   for (const a of d.abutments) out.set(abutmentId(d.brand, d.system, a.entry.name), { pos: a.mesh.pos, idx: Uint32Array.from(a.mesh.idx) });
+  // sleeves with a shape (in their own frame: axis z, bottom at z = 0)
+  for (const v of d.sleeves) if (v.mesh) out.set(sleeveId(d.brand, d.system, v.entry.name), { pos: v.mesh.pos, idx: Uint32Array.from(v.mesh.idx) });
   return out;
 }
 
@@ -334,7 +360,7 @@ export function loadSystem(system: LibSystem): Promise<void> {
 export function meshOf(id: string): LibMesh | null {
   const m = meshes.get(id);
   if (m) return m;
-  const f = findModel(id) ?? findAbutment(id);
+  const f = findModel(id) ?? findAbutment(id) ?? findSleeve(id);
   if (f && performance.now() - (failed.get(f.system.file) ?? -Infinity) > RETRY_MS) void loadSystem(f.system).catch(() => {});
   return null;
 }
@@ -346,7 +372,7 @@ export function meshOf(id: string): LibMesh | null {
  */
 export function libraryShape(id: string): 'mesh' | 'pending' | 'none' {
   if (meshOf(id)) return 'mesh';
-  const f = findModel(id) ?? findAbutment(id);
+  const f = findModel(id) ?? findAbutment(id) ?? findSleeve(id);
   if (!f) return 'none';
   return performance.now() - (failed.get(f.system.file) ?? -Infinity) > RETRY_MS ? 'pending' : 'none';
 }

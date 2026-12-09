@@ -6,12 +6,13 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { TEST_ABUTMENTS, abutmentMesh, makeTestImplantLibrary } from '../../scripts/make-test-implant-library.mjs';
-import { abutmentId, modelId, parseSystem, readLibraryFile } from '../../src/implantLibrary';
+import { TEST_ABUTMENTS, abutmentMesh, makeTestImplantLibrary, sleeveMesh } from '../../scripts/make-test-implant-library.mjs';
+import { abutmentId, modelId, parseSystem, readLibraryFile, sleeveId } from '../../src/implantLibrary';
 import {
   AbutmentEntry,
   LibraryIndex,
   SizeEntry,
+  SleeveEntry,
   SystemContent,
   abutmentAxis,
   axisAngle,
@@ -21,6 +22,7 @@ import {
   measureImplant,
   parseAbutmentPath,
   parseImplantPath,
+  parseSleevePath,
 } from '../../src/libraryFormat';
 import { readStl } from '../../src/meshio';
 import { stlBytes } from '../../src/stl';
@@ -36,7 +38,7 @@ async function contents(bytes: Uint8Array): Promise<{ index: LibraryIndex; syste
   for (const b of lib.index.brands)
     for (const s of b.systems) {
       const d = decodeSystem((await inflateSystem(lib.files.get(s.file)!)).buffer as ArrayBuffer);
-      systems.push({ range: b.name, name: s.name, sizes: d.sizes, abutments: d.abutments });
+      systems.push({ range: b.name, name: s.name, sizes: d.sizes, abutments: d.abutments, sleeves: d.sleeves });
     }
   return { index: lib.index as LibraryIndex, systems };
 }
@@ -96,14 +98,33 @@ describe('implant library format', () => {
     const bytes = new Uint8Array(await (await writeZip(entries)).arrayBuffer());
     const again = await contents(bytes);
     expect(again.index.library).toBe(5);
-    expect(again.index.version).toBe(2);
+    expect(again.index.version).toBe(3);
     const strip = (ix: LibraryIndex) => ix.brands.map((b) => ({ ...b, systems: b.systems.map(({ bytes, file, ...s }) => (void bytes, void file, s)) }));
     expect(strip(again.index)).toEqual(strip(original.index));
     for (let i = 0; i < original.systems.length; i++) {
       expect(again.systems[i].sizes.map((s) => s.entry)).toEqual(original.systems[i].sizes.map((s) => s.entry));
       for (let k = 0; k < original.systems[i].sizes.length; k++) expect(again.systems[i].sizes[k].mesh.pos).toEqual(original.systems[i].sizes[k].mesh.pos);
       expect(again.systems[i].abutments.map((a) => a.entry)).toEqual(original.systems[i].abutments.map((a) => a.entry));
+      // sleeves (format 3): their entries and, where they have one, their shape
+      expect(again.systems[i].sleeves!.map((v) => v.entry)).toEqual(original.systems[i].sleeves!.map((v) => v.entry));
+      for (let k = 0; k < original.systems[i].sleeves!.length; k++) expect(again.systems[i].sleeves![k].mesh?.pos ?? null).toEqual(original.systems[i].sleeves![k].mesh?.pos ?? null);
     }
+    expect(again.systems[0].sleeves!.map((v) => [v.entry.name, v.entry.offsets, !!v.mesh])).toEqual([
+      ['Pilot 2.3', [2, 4, 6], false],
+      ['Guided 5.0', [4, 6], true],
+    ]);
+  });
+
+  it('libraries of format 1 and 2 read unchanged; format 3 adds the sleeves', async () => {
+    const [v1, v2, v3] = await Promise.all([1, 2, 3].map((format) => contents(makeTestImplantLibrary({ format: format as 1 | 2 | 3 }))));
+    const sizes = (c: typeof v1) => c.systems.map((s) => s.sizes.map((z) => z.entry));
+    expect(sizes(v2)).toEqual(sizes(v1));
+    expect(sizes(v3)).toEqual(sizes(v1));
+    expect(v1.systems.every((s) => !s.abutments.length && !s.sleeves?.length)).toBe(true);
+    expect(v2.systems[0].abutments.length).toBe(2);
+    expect(v2.systems.every((s) => !s.sleeves?.length)).toBe(true);
+    expect(v3.systems[0].sleeves!.length).toBe(2);
+    expect(v3.index.brands[0].systems[0].sleeves!.map((v) => v.name)).toEqual(['Pilot 2.3', 'Guided 5.0']);
   });
 
   it('measures like the generator (and the script) does', async () => {
@@ -155,6 +176,12 @@ describe.runIf(hasNumpy)('scripts/make-implant-library.py', () => {
     const straight = abutmentMesh(2, 0), angled = abutmentMesh(3, 17);
     files.push({ path: 'Testco/Abutments/Taper TX/Straight GH2.stl', bytes: stl(flat(straight.pos), straight.idx.flat()) });
     files.push({ path: 'Testco/Abutments/Taper TX/RC/Angled 17° GH3.stl', bytes: stl(flat(angled.pos), angled.idx.flat()) });
+    // guide sleeves: one for every size, one for the RC sizes with its shape
+    const enc = (o: unknown) => new TextEncoder().encode(JSON.stringify(o));
+    files.push({ path: 'Testco/Sleeves/Taper TX/Pilot 2.3.json', bytes: enc({ inner: 2.3, outer: 4, height: 5, offsets: [6, 2, 4] }) });
+    files.push({ path: 'Testco/Sleeves/Taper TX/RC/Guided 5.0.json', bytes: enc({ inner: 5, outer: 5.8, height: 5, offsets: [4, 6] }) });
+    const shape = sleeveMesh(5, 5.8, 5);
+    files.push({ path: 'Testco/Sleeves/Taper TX/RC/Guided 5.0.stl', bytes: stl(flat(shape.pos), shape.idx.flat()) });
     for (const f of files) {
       mkdirSync(join(root, f.path, '..'), { recursive: true });
       writeFileSync(join(root, f.path), f.bytes);
@@ -182,7 +209,24 @@ describe.runIf(hasNumpy)('scripts/make-implant-library.py', () => {
       });
 
     const pySys = py.index.brands[0].systems[0];
-    expect(py.index.version).toBe(2);
+    expect(py.index.version).toBe(3);
+    // the sleeves, read as the creator reads them (path and JSON)
+    const sleeves: SleeveEntry[] = files
+      .filter((f) => f.path.endsWith('.json'))
+      .map((f) => {
+        const p = parseSleevePath(f.path);
+        const j = JSON.parse(new TextDecoder().decode(f.bytes));
+        return {
+          name: p.name,
+          sizes: p.prefix ? sizes.filter((s) => s.entry.prefix === p.prefix).map((s) => s.entry.label) : null,
+          inner: j.inner,
+          outer: j.outer,
+          height: j.height,
+          offsets: [...j.offsets].sort((a: number, b: number) => a - b),
+          shape: files.some((g) => g.path === f.path.replace(/\.json$/, '.stl')),
+        };
+      });
+    expect([...pySys.sleeves!].sort((a, b) => a.name.localeCompare(b.name))).toEqual(sleeves.sort((a, b) => a.name.localeCompare(b.name)));
     expect(py.index.library).toBe(3);
     expect(pySys.name).toBe('Taper TX');
     expect(pySys.sizes.map((s) => s.label)).toEqual(sizes.map((s) => s.entry.label));
@@ -203,5 +247,12 @@ describe.runIf(hasNumpy)('scripts/make-implant-library.py', () => {
     // and its abutment meshes come out of the app's reader in the platform frame
     const meshes = parseSystem((await inflateSystem(py.systems[0] ? (await readLibraryFile(asFile(new Uint8Array(readFileSync(out))))).files.get(pySys.file)! : new Uint8Array())).buffer as ArrayBuffer);
     expect(meshes.get(abutmentId('Testco', 'Taper TX', 'Straight GH2'))).toBeTruthy();
+    // a sleeve's shape, in its own frame (bottom at z = 0)
+    const sm = meshes.get(sleeveId('Testco', 'Taper TX', 'Guided 5.0'))!;
+    let zmin = Infinity, zmax = -Infinity;
+    for (let i = 2; i < sm.pos.length; i += 3) (zmin = Math.min(zmin, sm.pos[i])), (zmax = Math.max(zmax, sm.pos[i]));
+    expect(zmin).toBeCloseTo(0, 2);
+    expect(zmax).toBeCloseTo(5, 2);
+    expect(meshes.has(sleeveId('Testco', 'Taper TX', 'Pilot 2.3'))).toBe(false);
   });
 });

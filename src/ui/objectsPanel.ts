@@ -240,23 +240,32 @@ function collect(): Group[] {
   }
   // the surgical guide: its tubes (later: pins, passive model, the guide itself)
   const withTube = app.implants.filter((i) => i.tube);
-  if (withTube.length)
-    out.push({
-      key: 'guide',
-      title: 'Surgical guide',
-      items: withTube.map((imp) => ({
-        key: `tube${imp.id}`,
-        name: `Guide tube ${imp.name}`,
-        info: `Ø${imp.tube!.inner}/${imp.tube!.outer}`,
-        color: [255, 146, 92],
-        visible: !imp.tubeHidden,
-        set: (v) => (imp.tubeHidden = !v),
-        select: () => {
-          app.selectImplant(imp.id, true);
-          app.openImplantsPanel();
-        },
-      })),
-    });
+  if (withTube.length) {
+    const select = (imp: (typeof withTube)[number]) => () => {
+      app.selectImplant(imp.id, true);
+      app.openImplantsPanel();
+    };
+    const items: Item[] = withTube.map((imp) => ({
+      key: `tube${imp.id}`,
+      name: `Guide tube ${imp.name}`,
+      info: imp.tube!.sleeve ? `for ${imp.tube!.sleeve.name}` : `Ø${imp.tube!.inner}/${imp.tube!.outer}`,
+      color: [255, 146, 92],
+      visible: !imp.tubeHidden,
+      set: (v) => (imp.tubeHidden = !v),
+      select: select(imp),
+    }));
+    for (const imp of withTube.filter((i) => i.tube!.sleeve))
+      items.push({
+        key: `sleeve${imp.id}`,
+        name: `Sleeve ${imp.name}`,
+        info: `Ø${imp.tube!.sleeve!.inner}/${imp.tube!.sleeve!.outer}`,
+        color: [188, 196, 210],
+        visible: !imp.sleeveHidden,
+        set: (v) => (imp.sleeveHidden = !v),
+        select: select(imp),
+      });
+    out.push({ key: 'guide', title: 'Surgical guide', items });
+  }
   const nerves = app.nerves.filter((n) => n.pts.length >= 2);
   if (nerves.length)
     out.push({

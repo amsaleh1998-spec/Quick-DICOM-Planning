@@ -15,12 +15,14 @@ import { vertexNormals } from '../meshio';
 import { MeshViewer, ViewerMesh } from '../meshViewer';
 import type { Vec3 } from '../math';
 import { LibraryFile, installedLibrary, installedLibraryFile, readLibraryFile, summarize } from '../implantLibrary';
-import { PlainMesh, ProstheticAxis, axisAngle, clean, parseAbutmentPath, parseImplantPath } from '../libraryFormat';
+import { PlainMesh, ProstheticAxis, axisAngle, parseSleevePath, clean, parseAbutmentPath, parseImplantPath } from '../libraryFormat';
 import { AxisChoice, UNIT_SCALES } from '../libraryMesh';
 import { processStl } from './meshPool';
+import { hollowCylinder } from '../guide/tubeMesh';
 import {
   CAbutment,
   CLibrary,
+  CSleeve,
   CRange,
   CSize,
   CSystem,
@@ -36,6 +38,7 @@ import {
   mergeLibrary,
   move,
   newLibrary,
+  newSleeve,
   nextVersion,
   problems,
   rangeNamed,
@@ -57,10 +60,12 @@ type Sel =
   | { kind: 'system'; r: CRange; s: CSystem }
   | { kind: 'size'; r: CRange; s: CSystem; z: CSize }
   | { kind: 'abutment'; r: CRange; s: CSystem; a: CAbutment }
+  | { kind: 'sleeve'; r: CRange; s: CSystem; v: CSleeve }
   | null;
 
 const IMPLANT_RGB: [number, number, number] = [196, 198, 204]; // titanium
 const ABUTMENT_RGB: [number, number, number] = [140, 180, 230];
+const SLEEVE_RGB: [number, number, number] = [188, 196, 210];
 const LIB_FILE_TYPE = { description: 'Implant library', accept: { 'application/octet-stream': ['.qdplib'] } };
 const VIEW_DIR: Vec3 = [0.55, 1, -0.32];
 const UP: Vec3 = [0, 0, 1];
@@ -91,7 +96,7 @@ class Creator {
   private legend: HTMLElement;
   private progress: HTMLElement;
   private summary: HTMLElement;
-  private inputs: Record<'stl' | 'folder' | 'abutments' | 'lib' | 'merge', HTMLInputElement>;
+  private inputs: Record<'stl' | 'folder' | 'abutments' | 'lib' | 'merge' | 'shape', HTMLInputElement>;
   private jobs = { total: 0, done: 0, f: new Map<number, number>() };
   private lastShown: unknown = null;
   /** the size an abutment is shown on, where it is in the platform frame */
@@ -124,8 +129,9 @@ class Creator {
             <button data-a="merge" title="Bring the implants and abutments of another library file into this one">Merge file…</button>
             <span class="lc-sep"></span>
             <button data-a="stl" title="Add implants from STL files (several at once). Names like “4.1 x 10 mm.stl” give the size.">Add implants…</button>
-            <button data-a="folder" title="Add a folder laid out as <Range>/Implants/<System>/<d x L mm>.stl and <Range>/Abutments/<System>/<name>.stl">Add folder…</button>
+            <button data-a="folder" title="Add a folder laid out as <Range>/Implants/<System>/<d x L mm>.stl, <Range>/Abutments/<System>/<name>.stl and <Range>/Sleeves/<System>/<name>.json">Add folder…</button>
             <button data-a="abutments" title="Add abutments (STL, in the frame of their implants' files) to the selected system">Add abutments…</button>
+            <button data-a="sleeve" title="Add a guide sleeve (the metal insert of a surgical guide) to the selected system">Add sleeve</button>
         </div>
         <div class="lc-body">
           <aside class="lc-tree" aria-label="Library contents"></aside>
@@ -143,6 +149,7 @@ class Creator {
         <input id="lc-stl-input" type="file" accept=".stl" multiple class="hidden" />
         <input id="lc-folder-input" type="file" webkitdirectory multiple class="hidden" />
         <input id="lc-abutment-input" type="file" accept=".stl" multiple class="hidden" />
+        <input id="lc-shape-input" type="file" accept=".stl" class="hidden" />
         <input id="lc-lib-input" type="file" accept=".qdplib,.zip" class="hidden" />
         <input id="lc-merge-input" type="file" accept=".qdplib,.zip" class="hidden" />
       </div>`;
@@ -153,7 +160,7 @@ class Creator {
     this.legend = q('.lc-legend');
     this.progress = q('.lc-progress');
     this.summary = q('.lc-summary');
-    this.inputs = { stl: q('#lc-stl-input'), folder: q('#lc-folder-input'), abutments: q('#lc-abutment-input'), lib: q('#lc-lib-input'), merge: q('#lc-merge-input') };
+    this.inputs = { stl: q('#lc-stl-input'), folder: q('#lc-folder-input'), abutments: q('#lc-abutment-input'), lib: q('#lc-lib-input'), merge: q('#lc-merge-input'), shape: q('#lc-shape-input') };
     this.viewer = new MeshViewer('');
     this.viewWrap.prepend(this.viewer.el);
     q<HTMLButtonElement>('.modal-close').onclick = () => void this.close();
@@ -168,6 +175,10 @@ class Creator {
     this.inputs.merge.onchange = () => {
       const f = this.inputs.merge.files?.[0];
       if (f) void this.mergeFile(f);
+    };
+    this.inputs.shape.onchange = () => {
+      const f = this.inputs.shape.files?.[0];
+      if (f && this.sel?.kind === 'sleeve') void this.sleeveShape(this.sel.v, f);
     };
     // STL files (or a library file) dropped on it
     // (not to the app behind it, which would open them as scans)
@@ -216,6 +227,19 @@ class Creator {
         }
         this.pick(this.inputs.abutments);
         return;
+      case 'sleeve': {
+        const cur = this.currentSystem();
+        if (!cur) {
+          this.note('Select the system the sleeve belongs to (or add its implants first).', true);
+          return;
+        }
+        const v = newSleeve(freeIn('Sleeve', cur.s.sleeves.map((x) => x.name)));
+        cur.s.sleeves.push(v);
+        this.sel = { kind: 'sleeve', r: cur.r, s: cur.s, v };
+        this.changed();
+        this.fields.querySelector<HTMLInputElement>('input[data-f="name"]')?.select();
+        return;
+      }
       case 'save':
         await this.save();
         return;
@@ -309,9 +333,9 @@ class Creator {
       const decide = async (c: Conflict): Promise<Resolution> => {
         if (all) return all;
         if (cancelled) return 'keep';
-        const what = c.kind === 'size' ? `the implant ${c.name}` : `the abutment “${c.name}”`;
+        const what = c.kind === 'size' ? `the implant ${c.name}` : c.kind === 'sleeve' ? `the sleeve “${c.name}”` : `the abutment “${c.name}”`;
         const r = await choose<Resolution>({
-          title: c.kind === 'size' ? 'The same implant size' : 'The same abutment',
+          title: c.kind === 'size' ? 'The same implant size' : c.kind === 'sleeve' ? 'The same sleeve' : 'The same abutment',
           text: `${c.range} / ${c.system}: both libraries hold ${what}. Keep the one here, replace it with the one from “${f.name}”, or keep both (the new one under another name)?`,
           options: [
             { value: 'keep', label: 'Keep this one' },
@@ -359,6 +383,37 @@ class Creator {
   }
 
   async addFiles(files: File[], role: 'auto' | 'implant' | 'abutment') {
+    // guide sleeves: <Range>/Sleeves/<System>/[<prefix>/]<name>.json (+ <name>.stl, its shape)
+    const pathOf = (f: File) => (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+    const inSleeves = (f: File) => role === 'auto' && pathOf(f).split(/[\\/]/).includes('Sleeves');
+    const sleeveFiles = files.filter(inSleeves);
+    files = files.filter((f) => !inSleeves(f));
+    let sleevesAdded = 0;
+    if (files.length && (files.some((f) => /\.stl$/i.test(f.name)) || !sleeveFiles.length)) await this.addFiles2(files, role);
+    for (const f of sleeveFiles.filter((f) => /\.json$/i.test(f.name))) {
+      try {
+        const p = parseSleevePath(pathOf(f));
+        const spec = JSON.parse(await f.text()) as { inner: number; outer: number; height: number; offsets?: number[] };
+        const r = p.range ? rangeNamed(this.lib, p.range) : this.target().r;
+        const sys = p.system ? systemNamed(r, p.system) : this.target().s;
+        const fits = p.prefix ? sys.sizes.filter((z) => z.prefix === p.prefix).map((z) => z.uid) : null;
+        const v: CSleeve = { ...newSleeve(p.name), fits: fits && fits.length ? fits : null, inner: +spec.inner, outer: +spec.outer, height: +spec.height, offsets: (spec.offsets ?? []).map(Number).sort((a, b) => a - b), source: pathOf(f) };
+        const shape = sleeveFiles.find((g) => pathOf(g).replace(/\.stl$/i, '') === pathOf(f).replace(/\.json$/i, ''));
+        sys.sleeves.push(v);
+        sleevesAdded++;
+        this.sel = { kind: 'sleeve', r, s: sys, v };
+        if (shape) await this.sleeveShape(v, shape);
+      } catch (e) {
+        this.note(`${f.name}: ${(e as Error).message}`, true);
+      }
+    }
+    if (sleevesAdded) {
+      this.dirty = true;
+      this.render();
+    }
+  }
+
+  private async addFiles2(files: File[], role: 'auto' | 'implant' | 'abutment') {
     const stl = files.filter((f) => /\.stl$/i.test(f.name));
     const skipped = files.length - stl.length;
     if (!stl.length) {
@@ -459,6 +514,24 @@ class Creator {
     if (!failed) this.note(`${added} file${added === 1 ? '' : 's'} added${skipped ? ` (${skipped} not STL, left out)` : ''}. Check each implant’s axis and platform, and its size.`);
   }
 
+  /** A sleeve's shape from an STL file (in its own frame: axis z, bottom at z = 0). */
+  private async sleeveShape(v: CSleeve, f: File) {
+    const id = Math.random();
+    this.jobs.total++;
+    this.showProgress();
+    try {
+      const res = await processStl(await f.arrayBuffer(), 'abutment', null, (x) => this.jobProgress(id, x));
+      v.mesh = { pos: res.pos, idx: res.idx };
+      v.source = f.name;
+      this.dirty = true;
+    } catch (e) {
+      this.note(`${f.name}: ${(e as Error).message}`, true);
+    } finally {
+      this.jobDone(id);
+      this.render();
+    }
+  }
+
   private jobProgress(id: number, f: number) {
     this.jobs.f.set(id, f);
     this.showProgress();
@@ -526,16 +599,20 @@ class Creator {
 
   private renderChrome() {
     const c = countOf(this.lib);
-    this.summary.textContent = c.sizes || c.abutments ? `${c.systems} system${c.systems === 1 ? '' : 's'} · ${c.sizes} implant${c.sizes === 1 ? '' : 's'} · ${c.abutments} abutment${c.abutments === 1 ? '' : 's'}${this.dirty ? ' · not saved' : ''}` : '';
+    this.summary.textContent =
+      c.sizes || c.abutments || c.sleeves
+        ? `${c.systems} system${c.systems === 1 ? '' : 's'} · ${c.sizes} implant${c.sizes === 1 ? '' : 's'} · ${c.abutments} abutment${c.abutments === 1 ? '' : 's'}${c.sleeves ? ` · ${c.sleeves} sleeve${c.sleeves === 1 ? '' : 's'}` : ''}${this.dirty ? ' · not saved' : ''}`
+        : '';
     this.m.querySelector<HTMLElement>('#lc-title')!.textContent = `Implant library creator – ${this.origin}${this.dirty ? ' •' : ''}`;
     this.m.querySelector<HTMLButtonElement>('[data-a="installed"]')!.disabled = !installedLibrary();
     this.m.querySelector<HTMLButtonElement>('[data-a="abutments"]')!.disabled = !this.currentSystem();
+    this.m.querySelector<HTMLButtonElement>('[data-a="sleeve"]')!.disabled = !this.currentSystem();
   }
 
   private isSel(x: unknown) {
     const v = this.sel;
     if (!v) return false;
-    return (v.kind === 'range' && v.r === x) || (v.kind === 'system' && v.s === x) || (v.kind === 'size' && v.z === x) || (v.kind === 'abutment' && v.a === x);
+    return (v.kind === 'range' && v.r === x) || (v.kind === 'system' && v.s === x) || (v.kind === 'size' && v.z === x) || (v.kind === 'abutment' && v.a === x) || (v.kind === 'sleeve' && v.v === x);
   }
 
   private renderTree() {
@@ -560,6 +637,9 @@ class Creator {
         s.abutments.forEach((a, ai) => {
           rows.push(`<div class="lc-row lc-a ${this.isSel(a) ? 'sel' : ''}" data-k="a${a.uid}"><span class="lc-kind">AB</span><span class="lc-name">${escapeHtml(a.name || '(no name)')}</span>${tools(`a${a.uid}`, ai > 0, ai < s.abutments.length - 1)}</div>`);
         });
+        s.sleeves.forEach((v, vi) => {
+          rows.push(`<div class="lc-row lc-a lc-l ${this.isSel(v) ? 'sel' : ''}" data-k="l${v.uid}"><span class="lc-kind lc-kind-sl">SL</span><span class="lc-name">${escapeHtml(v.name || '(no name)')}</span>${tools(`l${v.uid}`, vi > 0, vi < s.sleeves.length - 1)}</div>`);
+        });
       });
     });
     rows.push(`<div class="lc-add"><button data-e="range" title="Add an empty range">+ Range</button><button data-e="system" title="Add an empty system to the selected range">+ System</button></div>`);
@@ -582,7 +662,7 @@ class Creator {
             this.sel = { kind: 'range', r };
           } else {
             const r = this.sel ? this.sel.r : (this.lib.ranges[this.lib.ranges.length - 1] ?? rangeNamed(this.lib, 'New range'));
-            const s: CSystem = { uid: uid(), name: freeIn('New system', r.systems.map((x) => x.name)), sizes: [], abutments: [] };
+            const s: CSystem = { uid: uid(), name: freeIn('New system', r.systems.map((x) => x.name)), sizes: [], abutments: [], sleeves: [] };
             r.systems.push(s);
             this.sel = { kind: 'system', r, s };
           }
@@ -601,6 +681,7 @@ class Creator {
         if (k[0] === 's' && s.uid === id) return { kind: 'system', r, s };
         for (const z of s.sizes) if (k[0] === 'z' && z.uid === id) return { kind: 'size', r, s, z };
         for (const a of s.abutments) if (k[0] === 'a' && a.uid === id) return { kind: 'abutment', r, s, a };
+        for (const v of s.sleeves) if (k[0] === 'l' && v.uid === id) return { kind: 'sleeve', r, s, v };
       }
     }
     return null;
@@ -609,8 +690,8 @@ class Creator {
   private async treeTool(t: string, k: string) {
     const v = this.find(k);
     if (!v) return;
-    const list: unknown[] = v.kind === 'range' ? this.lib.ranges : v.kind === 'system' ? v.r.systems : v.kind === 'size' ? v.s.sizes : v.s.abutments;
-    const item = v.kind === 'range' ? v.r : v.kind === 'system' ? v.s : v.kind === 'size' ? v.z : v.a;
+    const list: unknown[] = v.kind === 'range' ? this.lib.ranges : v.kind === 'system' ? v.r.systems : v.kind === 'size' ? v.s.sizes : v.kind === 'sleeve' ? v.s.sleeves : v.s.abutments;
+    const item = v.kind === 'range' ? v.r : v.kind === 'system' ? v.s : v.kind === 'size' ? v.z : v.kind === 'sleeve' ? v.v : v.a;
     if (t === 'up' || t === 'down') {
       move(list, item, t === 'up' ? -1 : 1);
       this.sel = v;
@@ -619,9 +700,9 @@ class Creator {
     }
     // delete (a range or system with contents: asked)
     if (v.kind === 'range' || v.kind === 'system') {
-      const n = v.kind === 'range' ? v.r.systems.reduce((c, s) => c + s.sizes.length + s.abutments.length, 0) : v.s.sizes.length + v.s.abutments.length;
+      const n = v.kind === 'range' ? v.r.systems.reduce((c, s) => c + s.sizes.length + s.abutments.length + s.sleeves.length, 0) : v.s.sizes.length + v.s.abutments.length + v.s.sleeves.length;
       const name = v.kind === 'range' ? v.r.name : `${v.r.name} / ${v.s.name}`;
-      if (n && !(await ask({ title: `Delete ${v.kind === 'range' ? 'the range' : 'the system'}?`, text: `“${name}” and its ${n} implant${n === 1 ? '' : 's'} and abutments are taken out of the library.`, ok: 'Delete', danger: true }))) return;
+      if (n && !(await ask({ title: `Delete ${v.kind === 'range' ? 'the range' : 'the system'}?`, text: `“${name}” and its ${n} implant${n === 1 ? '' : 's'}, abutments and sleeves are taken out of the library.`, ok: 'Delete', danger: true }))) return;
     }
     if (v.kind === 'size') removeSize(v.s, v.z);
     else list.splice(list.indexOf(item), 1);
@@ -650,7 +731,7 @@ class Creator {
       html = `<h3>System</h3>${text('Name', 'name', v.s.name)}
         <label class="lc-f"><span>Range</span><select data-f="range">${this.lib.ranges.map((r) => `<option value="${r.uid}" ${r === v.r ? 'selected' : ''}>${escapeHtml(r.name)}</option>`).join('')}</select></label>
         <p class="small muted">${v.s.sizes.length} implant size${v.s.sizes.length === 1 ? '' : 's'}, ${v.s.abutments.length} abutment${v.s.abutments.length === 1 ? '' : 's'}. Sizes of one system share their connection: its abutments fit them.</p>
-        <div class="lc-btns"><button data-b="add-implants">Add implants…</button><button data-b="add-abutments">Add abutments…</button></div>
+        <div class="lc-btns"><button data-b="add-implants">Add implants…</button><button data-b="add-abutments">Add abutments…</button><button data-b="add-sleeve">Add sleeve</button></div>
         ${v.s.sizes.length > 1 ? '<div class="lc-btns"><button data-b="corr-all" title="Give every size of this system the first size’s corrections (units, axis, flip, platform)">Same corrections for all sizes</button></div>' : ''}`;
     } else if (v.kind === 'size') {
       const z = v.z, m = sizeMeasure(z);
@@ -675,6 +756,24 @@ class Creator {
         </table>
         ${Math.abs(m.len - z.L) > 0.6 && z.L > 0 ? `<p class="lc-warn small">The measured length differs from the nominal ${fmt(z.L)} mm – check the axis, the flip and the platform level.</p>` : ''}
         <p class="small muted lc-source" title="${escapeHtml(z.source)}">${escapeHtml(shortPath(z.source))} · ${z.triangles ? `${z.triangles.toLocaleString()} → ` : ''}${tris.toLocaleString()} triangles</p>`;
+    } else if (v.kind === 'sleeve') {
+      const sv = v.v, s = v.s;
+      const shown = this.sleeveShownOn(sv, s);
+      html = `<h3>Guide sleeve</h3>${text('Name', 'name', sv.name)}
+        <div class="lc-trio">${number('Bore Ø', 'sl-inner', sv.inner, 'mm', 0.05)}${number('Outer Ø', 'sl-outer', sv.outer, 'mm', 0.05)}${number('Height', 'sl-height', sv.height, 'mm', 0.5)}</div>
+        ${text('Platform distances', 'sl-offsets', sv.offsets.join(', '), 'e.g. 2, 4, 6')}
+        <p class="small muted">Measured along the implant axis from the implant platform to the sleeve’s <b>bottom</b> (mm, comma-separated) – the positions planning offers.</p>
+        <h4>Fits</h4>
+        <label class="check lc-check"><input type="radio" name="lc-fits" data-f="fits-all" ${sv.fits ? '' : 'checked'}/> All sizes of ${escapeHtml(s.name)}</label>
+        <label class="check lc-check"><input type="radio" name="lc-fits" data-f="fits-some" ${sv.fits ? 'checked' : ''}/> These sizes:</label>
+        <div class="lc-fits ${sv.fits ? '' : 'dim'}">${s.sizes.map((z) => `<label class="check"><input type="checkbox" data-fit="${z.uid}" ${!sv.fits || sv.fits.includes(z.uid) ? 'checked' : ''} ${sv.fits ? '' : 'disabled'}/> ${escapeHtml(labelOf(z))}</label>`).join('') || '<span class="small muted">No implants in this system yet.</span>'}</div>
+        <label class="lc-f"><span>Shown on</span><select data-f="sl-shown">${s.sizes
+          .filter((z) => !sv.fits || sv.fits.includes(z.uid))
+          .map((z) => `<option value="${z.uid}" ${z === shown ? 'selected' : ''}>${escapeHtml(labelOf(z))}</option>`)
+          .join('')}</select></label>
+        <h4>Shape</h4>
+        <p class="small muted">${sv.mesh ? `From ${escapeHtml(shortPath(sv.source || 'a file'))} · ${(sv.mesh.idx.length / 3).toLocaleString()} triangles. Its own frame: axis along z, its bottom at z = 0.` : 'None: drawn as a plain tube of its size. A shape (STL, axis along z, bottom at z = 0) shows its collar and form.'}</p>
+        <div class="lc-btns"><button data-b="sl-shape">${sv.mesh ? 'Replace shape…' : 'Add shape…'}</button>${sv.mesh ? '<button data-b="sl-noshape">Remove shape</button>' : ''}</div>`;
     } else {
       const a = v.a, s = v.s;
       const ax = axisOf(a, s);
@@ -712,6 +811,14 @@ class Creator {
     }
   }
 
+  /** the size a sleeve is shown on */
+  private sleeveShown = new WeakMap<CSleeve, number>();
+  private sleeveShownOn(v: CSleeve, s: CSystem): CSize | null {
+    const fits = (z: CSize) => !v.fits || v.fits.includes(z.uid);
+    const id = this.sleeveShown.get(v);
+    return s.sizes.find((z) => z.uid === id && fits(z)) ?? s.sizes.find(fits) ?? null;
+  }
+
   private shownSize(a: CAbutment, s: CSystem): CSize | null {
     if (a.frame === 'file') return refSize(a, s);
     const id = this.showOn.get(a);
@@ -738,6 +845,12 @@ class Creator {
           const k = b.dataset.b!;
           if (k === 'add-implants') this.pick(this.inputs.stl);
           else if (k === 'add-abutments') this.pick(this.inputs.abutments);
+          else if (k === 'add-sleeve') void this.action('sleeve');
+          else if (k === 'sl-shape') this.pick(this.inputs.shape);
+          else if (k === 'sl-noshape' && v.kind === 'sleeve') {
+            v.v.mesh = null;
+            this.changed();
+          }
           else if (k === 'corr-all' && v.kind === 'system') {
             const c = v.s.sizes[0].corr;
             for (const z of v.s.sizes) {
@@ -774,6 +887,35 @@ class Creator {
       on('axis', 'change', (el) => ((z.corr = { ...z.corr, axis: el.value as AxisChoice }), (z.axisNote = undefined), this.changed()));
       on('flip', 'change', (el) => ((z.corr = { ...z.corr, flip: el.checked }), (z.axisNote = undefined), this.changed()));
       on('platform', 'change', (el) => ((z.corr = { ...z.corr, platform: val(el) ?? 0 }), this.changed()));
+    }
+    if (v.kind === 'sleeve') {
+      const sv = v.v, s = v.s;
+      on('name', 'input', (el) => ((sv.name = el.value), typed()));
+      on('sl-inner', 'change', (el) => ((sv.inner = val(el) ?? sv.inner), this.changed()));
+      on('sl-outer', 'change', (el) => ((sv.outer = val(el) ?? sv.outer), this.changed()));
+      on('sl-height', 'change', (el) => ((sv.height = val(el) ?? sv.height), this.changed()));
+      on('sl-offsets', 'change', (el) => {
+        sv.offsets = el.value
+          .split(/[,;\s]+/)
+          .map((x) => Number(x.replace(',', '.')))
+          .filter((x) => Number.isFinite(x))
+          .sort((a, b) => a - b);
+        this.changed();
+      });
+      on('fits-all', 'change', () => ((sv.fits = null), this.changed()));
+      on('fits-some', 'change', () => ((sv.fits = s.sizes.map((z) => z.uid)), this.changed()));
+      f.querySelectorAll<HTMLInputElement>('[data-fit]').forEach(
+        (cb) =>
+          (cb.onchange = () => {
+            const id = Number(cb.dataset.fit);
+            const cur = new Set(sv.fits ?? s.sizes.map((z) => z.uid));
+            if (cb.checked) cur.add(id);
+            else cur.delete(id);
+            sv.fits = s.sizes.map((z) => z.uid).filter((u) => cur.has(u));
+            this.changed();
+          }),
+      );
+      on('sl-shown', 'change', (el) => (this.sleeveShown.set(sv, Number(el.value)), this.changed()));
     }
     if (v.kind === 'abutment') {
       const a = v.a, s = v.s;
@@ -858,6 +1000,18 @@ class Creator {
       lines.push({ seg: Float32Array.from([...ax.p, ax.p[0] + (ax.d[0] / n) * 12, ax.p[1] + (ax.d[1] / n) * 12, ax.p[2] + (ax.d[2] / n) * 12]), color: '#e879f9' });
       key = v.a;
       legend = `<span class="lg-pros"></span> prosthetic axis <span class="lg-axis"></span> implant axis <span class="lg-plat"></span> platform${z ? ` · on ${escapeHtml(labelOf(z))}` : ' · no implant to show it on'}`;
+    } else if (v?.kind === 'sleeve') {
+      // on an implant it fits, at its first platform distance (its bottom there)
+      const z = this.sleeveShownOn(v.v, v.s);
+      if (z) implant(z);
+      const off = v.v.offsets[0] ?? 0;
+      const m = v.v.mesh ?? hollowCylinder([0, 0, 0], [0, 0, 1], v.v.height, v.v.inner / 2, v.v.outer / 2, 64);
+      const pos = Float32Array.from(m.pos, (p, i) => (i % 3 === 2 ? p + off : p));
+      add(v.v, pos, m, SLEEVE_RGB, 0.95);
+      if (!z) axisLine(-2, off + v.v.height + 4);
+      ring(off, v.v.outer / 2 + 0.4, 'rgba(255,146,92,0.9)');
+      key = v.v;
+      legend = `<span class="lg-plat"></span> implant platform <span class="lg-tube"></span> sleeve bottom, ${fmt(off)} mm above it${z ? ` · on ${escapeHtml(labelOf(z))}` : ''}`;
     } else if (v?.kind === 'system' && v.s.sizes.length) {
       // its sizes side by side
       let cx = 0;
@@ -872,7 +1026,7 @@ class Creator {
     } else legend = v ? 'Select an implant or an abutment to see it.' : '';
     this.viewer.lines = lines;
     // framed anew when another item is shown, or its corrections change
-    const sig = v?.kind === 'size' ? JSON.stringify(v.z.corr) : v?.kind === 'abutment' ? String(v.a.ref) : '';
+    const sig = v?.kind === 'size' ? JSON.stringify(v.z.corr) : v?.kind === 'abutment' ? String(v.a.ref) : v?.kind === 'sleeve' ? JSON.stringify([v.v.inner, v.v.outer, v.v.height, v.v.offsets, !!v.v.mesh]) : '';
     const fit = !Array.isArray(this.lastShown) || this.lastShown[0] !== key || this.lastShown[1] !== sig;
     this.lastShown = [key, sig];
     this.viewer.setMeshes(meshes, false);

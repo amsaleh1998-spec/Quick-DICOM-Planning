@@ -1536,7 +1536,7 @@ export abstract class PlaneView extends View {
       if (part.kind === 'implant' && isLibraryDrawn(part.implant)) continue;
       if (part.libAbutment && libraryShape(part.implant.abutment!.lib!.id) !== 'none') continue;
       // guide tubes too (hollow)
-      if (part.kind === 'tube') continue;
+      if (part.kind === 'tube' || part.kind === 'sleeve') continue;
       const sel = part.implant.id === this.app.selectedId;
       const isImplant = part.kind === 'implant';
       const isGuide = part.kind === 'prosthetic';

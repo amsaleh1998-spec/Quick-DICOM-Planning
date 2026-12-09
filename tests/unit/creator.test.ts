@@ -89,7 +89,7 @@ describe('merge', () => {
     const marked = sysO.sizes[0];
     marked.mesh = { pos: marked.mesh.pos.map((v) => v * 1.0) as Float32Array, idx: marked.mesh.idx };
     (marked as { source: string }).source = 'other';
-    other.ranges[0].systems.push({ uid: uid(), name: 'Extra', sizes: [{ ...sysO.sizes[1], uid: uid() }], abutments: [] });
+    other.ranges[0].systems.push({ uid: uid(), name: 'Extra', sizes: [{ ...sysO.sizes[1], uid: uid() }], abutments: [], sleeves: [] });
     const before = countOf(lib);
     const asked: Conflict[] = [];
     // sizes: the first replaced, the second kept twice, the rest kept; abutments: both kept twice
@@ -129,7 +129,7 @@ describe('merge', () => {
     const before = countOf(lib);
     const n = await mergeLibrary(lib, other, async () => 'keep');
     expect(countOf(lib)).toEqual(before);
-    expect(n.kept).toBe(before.sizes + before.abutments);
+    expect(n.kept).toBe(before.sizes + before.abutments + before.sleeves);
   });
 });
 
@@ -159,5 +159,39 @@ describe('abutments in their implants’ file frame', () => {
     // and it is written so
     const c = contents(lib)[0].systems.find((s) => s.name === sys.name)!;
     expect(c.abutments[0].entry.top).toBeCloseTo(seated.top, 2);
+  });
+});
+
+describe('sleeves in the creator', () => {
+  it('open, edit and save: entries, fits and shapes come back', async () => {
+    const lib = await open(makeTestImplantLibrary({ library: 2 }));
+    const sys = lib.ranges[0].systems.find((s) => s.sleeves.length)!;
+    expect(sys.sleeves.map((v) => [v.name, v.offsets, !!v.mesh, v.fits?.length ?? null])).toEqual([
+      ['Pilot 2.3', [2, 4, 6], false, null],
+      ['Guided 5.0', [4, 6], true, 8],
+    ]);
+    sys.sleeves[0].offsets = [3, 1];
+    const again = await open(await save(lib, 3));
+    const s2 = again.ranges[0].systems.find((s) => s.sleeves.length)!;
+    expect(s2.sleeves[0].offsets).toEqual([1, 3]);
+    expect(s2.sleeves[1].mesh!.pos.length).toBe(sys.sleeves[1].mesh!.pos.length);
+    expect(s2.sleeves[1].fits!.map((u) => labelOf(s2.sizes.find((z) => z.uid === u)!))).toEqual(sys.sleeves[1].fits!.map((u) => labelOf(sys.sizes.find((z) => z.uid === u)!)));
+  });
+  it('checks: a bore wider than the outside, no platform distances', async () => {
+    const lib = await open(makeTestImplantLibrary());
+    const sys = lib.ranges[0].systems.find((s) => s.sleeves.length)!;
+    sys.sleeves[0].inner = 5;
+    sys.sleeves[1].offsets = [];
+    const p = problems(lib);
+    expect(p.some((x) => /bore narrower than its outside/.test(x))).toBe(true);
+    expect(p.some((x) => /platform distances/.test(x))).toBe(true);
+  });
+  it('merging asks about the same sleeve too', async () => {
+    const lib = await open(makeTestImplantLibrary());
+    const other = await open(makeTestImplantLibrary());
+    const asked: string[] = [];
+    await mergeLibrary(lib, other, async (c) => (asked.push(`${c.kind}:${c.name}`), c.kind === 'sleeve' ? 'both' : 'keep'));
+    expect(asked.filter((x) => x.startsWith('sleeve:'))).toEqual(['sleeve:Pilot 2.3', 'sleeve:Guided 5.0']);
+    expect(lib.ranges[0].systems.find((s) => s.sleeves.length)!.sleeves.map((v) => v.name)).toEqual(['Pilot 2.3', 'Guided 5.0', 'Pilot 2.3 (2)', 'Guided 5.0 (2)']);
   });
 });

@@ -1,6 +1,6 @@
 import { ArchCurve } from './curve';
-import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, TUBE_DEFAULT, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
-import { LibMesh, MeshFrame, abutmentsFor, findAbutment, findModel, libraryShape, meshInFrame, meshOf, meshRadius } from './implantLibrary';
+import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, SLEEVE_TUBE_WALL, TUBE_DEFAULT, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
+import { LibMesh, MeshFrame, abutmentsFor, findAbutment, findModel, findSleeve, libraryShape, meshInFrame, meshOf, meshRadius, sleevesFor } from './implantLibrary';
 import {
   Frame,
   Vec2,
@@ -25,7 +25,7 @@ import {
 import { Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
 import { TubeCollision, tubeCollisions } from './guide/collisions';
-import { TriMesh, hollowCylinder } from './guide/tubeMesh';
+import { TriMesh, basisOf, hollowCylinder } from './guide/tubeMesh';
 import { CropSpec } from './render';
 import { AiLayer, Cut, SEGMENT_PRESETS, Segment, Segmentation, segmentInSlices } from './segment';
 import { DS_LABELS } from './ai/dsPlan';
@@ -879,6 +879,7 @@ export class App {
     if (!id) {
       imp.lib = null;
       this.keepFittingAbutment(imp);
+      this.keepFittingSleeve(imp);
       return;
     }
     const f = findModel(id);
@@ -892,6 +893,7 @@ export class App {
     imp.lib = { id, top: sz.top };
     meshOf(id); // start loading its mesh
     this.keepFittingAbutment(imp);
+    this.keepFittingSleeve(imp);
   }
 
   /**
@@ -1193,6 +1195,78 @@ export class App {
   /** the tube set last: new tubes start from it */
   lastTube: GuideTube | null = null;
 
+  /** The library sleeves that fit an implant (its model's; none for a generic implant). */
+  sleeveChoices(imp: Implant) {
+    return imp.lib ? sleevesFor(imp.lib.id) : [];
+  }
+
+  /**
+   * Build an implant's tube around a library sleeve (its seat and height; the allowed platform
+   * distance nearest the current one; an outer Ø that leaves a wall around it), or make it custom
+   * again (null: the drill's bore is then the sleeve's).
+   */
+  setTubeSleeve(imp: Implant, id: string | null) {
+    const cur = imp.tube ?? this.lastTube ?? TUBE_DEFAULT;
+    if (id === null) {
+      if (!imp.tube?.sleeve) return;
+      const sl = imp.tube.sleeve;
+      imp.tube = { inner: sl.inner, outer: imp.tube.outer, height: imp.tube.height, offset: imp.tube.offset, sleeve: null };
+    } else {
+      const f = findSleeve(id);
+      if (!f) return;
+      const v = f.sleeve;
+      const offsets = v.offsets.length ? v.offsets : [cur.offset];
+      const offset = offsets.reduce((a, b) => (Math.abs(b - cur.offset) < Math.abs(a - cur.offset) ? b : a));
+      imp.tube = {
+        inner: v.outer,
+        outer: Math.max(cur.sleeve ? cur.outer : 0, +(v.outer + 2 * SLEEVE_TUBE_WALL).toFixed(2)),
+        height: v.height,
+        offset,
+        sleeve: { id, name: v.name, inner: v.inner, outer: v.outer, height: v.height },
+      };
+    }
+    this.lastTube = { ...imp.tube };
+    this.changed();
+  }
+
+  /** The platform distances an implant's sleeve allows (none: a custom tube, or not in the library). */
+  sleeveOffsets(imp: Implant): number[] {
+    const id = imp.tube?.sleeve?.id;
+    return id ? (findSleeve(id)?.sleeve.offsets ?? []) : [];
+  }
+
+  /** A library sleeve its implant's (new) model does not fit: the tube becomes a custom one of the same place. */
+  private keepFittingSleeve(imp: Implant) {
+    const sl = imp.tube?.sleeve;
+    if (!sl || !findSleeve(sl.id)) return; // (not in the catalogue: kept as it is)
+    if (!imp.lib || !sleevesFor(imp.lib.id).some((c) => c.id === sl.id)) this.setTubeSleeve(imp, null);
+  }
+
+  private sleeveMeshes = new WeakMap<Implant, { key: string; mesh: TriMesh }>();
+
+  /** An implant's sleeve as a world mesh: its library shape, or a hollow cylinder of its size. */
+  sleeveMesh(imp: Implant): TriMesh | null {
+    const sl = imp.tube?.sleeve;
+    const e = tubeEnds(imp);
+    if (!sl || !e || imp.hidden || imp.sleeveHidden) return null;
+    const shape = meshOf(sl.id);
+    const key = JSON.stringify([sl, e.bottom, e.up, !!shape]);
+    const c = this.sleeveMeshes.get(imp);
+    if (c && c.key === key) return c.mesh;
+    let mesh: TriMesh;
+    if (shape) {
+      // its own frame: axis z, bottom at z = 0 -> the tube's bottom, along the implant's coronal direction
+      const [e1, e2] = basisOf(e.up);
+      const pos = new Float32Array(shape.pos.length);
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = shape.pos[i], y = shape.pos[i + 1], z = shape.pos[i + 2];
+        for (let k = 0; k < 3; k++) pos[i + k] = e.bottom[k] + e1[k] * x + e2[k] * y + e.up[k] * z;
+      }
+      mesh = { pos, idx: shape.idx };
+    } else mesh = hollowCylinder(e.bottom, e.up, sl.height, sl.inner / 2, sl.outer / 2, 64);
+    this.sleeveMeshes.set(imp, { key, mesh });
+    return mesh;
+  }
 
   private collisionCache = new Map<number, { key: string; list: TubeCollision[] }>();
 

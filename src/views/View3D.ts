@@ -4,7 +4,7 @@ import { geometryKey, scanWorld } from '../scans';
 import { WaxTooth, toothKey, toothWorld } from '../waxup/waxup';
 import { falloff } from '../waxup/sculpt';
 import type { App } from '../app';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
 import { partColor } from './panoImplants';
 import { NERVE_COLOR, nervePath } from '../nerve';
 import { Frame, Vec3, add, cross, dot, fromFrame, neg, normalize, reorthonormalize, rotate, scale, sub, toFrame } from '../math';
@@ -1490,7 +1490,8 @@ export class View3D extends View {
       const meshed =
         (c.kind === 'implant' && !!c.implant.lib && libraryShape(c.implant.lib.id) !== 'none') ||
         (!!c.libAbutment && libraryShape(c.implant.abutment!.lib!.id) !== 'none') ||
-        c.kind === 'tube';
+        c.kind === 'tube' ||
+        c.kind === 'sleeve';
       cyl.set([...c.center, c.r0, ...c.axis, half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
     });
     gl.uniform1i(u.uNumCyl, parts.length);
@@ -1545,7 +1546,7 @@ export class View3D extends View {
     if (!mg || !this.impFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
     const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp));
-    const tubes = app.implants.filter((imp) => app.tubeMesh(imp));
+    const tubes = app.implants.filter((imp) => app.tubeMesh(imp) || app.sleeveMesh(imp));
     if (!libImps.length && !libAbs.length && !tubes.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.impFboSize) {
@@ -1590,13 +1591,18 @@ export class View3D extends View {
     }
     // guide tubes (keyed by their mesh: a changed tube is uploaded again)
     for (const imp of tubes) {
-      const t = app.tubeMesh(imp)!;
-      if (this.uploadedAb.get(t) !== t.pos || !mg.has(t)) {
-        mg.upload(t, t.pos, vertexNormals(t.pos, t.idx), t.idx, null);
-        this.uploadedAb.set(t, t.pos);
-      }
+      const sel = imp.id === app.selectedId;
+      const draw = (t: { pos: Float32Array; idx: Uint32Array } | null, color: [number, number, number]) => {
+        if (!t) return;
+        if (this.uploadedAb.get(t) !== t.pos || !mg.has(t)) {
+          mg.upload(t, t.pos, vertexNormals(t.pos, t.idx), t.idx, null);
+          this.uploadedAb.set(t, t.pos);
+        }
+        mg.draw(t, mvp, camPos, { color, opacity: 1, vertexColors: false });
+      };
       const hit = app.tubeCollisions(imp).length > 0;
-      mg.draw(t, mvp, camPos, { color: hit ? COLLISION_COLOR : imp.id === app.selectedId ? TUBE_SELECTED_COLOR : TUBE_COLOR, opacity: 1, vertexColors: false });
+      draw(app.tubeMesh(imp), hit ? COLLISION_COLOR : sel ? TUBE_SELECTED_COLOR : TUBE_COLOR);
+      draw(app.sleeveMesh(imp), sel ? SLEEVE_SELECTED_COLOR : SLEEVE_COLOR);
     }
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -1614,7 +1620,7 @@ export class View3D extends View {
     if (!mg || !this.scanFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
     const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp)).map((imp) => imp.abutment!);
-    const tubes = app.implants.map((imp) => app.tubeMesh(imp)).filter((t) => t);
+    const tubes = app.implants.flatMap((imp) => [app.tubeMesh(imp), app.sleeveMesh(imp)]).filter((t) => t);
     mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes]));
     if (!scans.length && !teeth.length) return false;
     const size = `${W}x${H}`;

@@ -6,7 +6,7 @@
 // the three writers of that format (with the app's library creator and
 // scripts/make-implant-library.py); tests/unit/libraryFormat.test.ts checks that they agree.
 //
-//   node scripts/make-test-implant-library.mjs [out.qdplib] [--library N] [--format 1]
+//   node scripts/make-test-implant-library.mjs [out.qdplib] [--library N] [--format 1|2|3]
 
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -114,6 +114,33 @@ export function abutmentMesh(gh, angle) {
   return { pos, idx, axis: { p: topC.map(round), d: dir.map(round) }, top: round(zmax) };
 }
 
+/**
+ * A made-up guide sleeve's shape in its own frame (axis z, bottom at z = 0): a tube Ø`outer`, `height`
+ * high, bore Ø`inner`, with a collar Ø`outer + 1` × 0.6 mm on top.
+ */
+export function sleeveMesh(inner, outer, height) {
+  const rings = [
+    [0, outer / 2],
+    [height - 0.6, outer / 2],
+    [height - 0.6, outer / 2 + 0.5],
+    [height, outer / 2 + 0.5],
+    [height, inner / 2],
+    [0, inner / 2],
+  ];
+  const pos = [];
+  for (const [z, r] of rings) for (let s = 0; s < SEG; s++) pos.push([r * Math.cos((2 * Math.PI * s) / SEG), r * Math.sin((2 * Math.PI * s) / SEG), z]);
+  const idx = [];
+  // a closed profile swept around (the last ring joins the first)
+  for (let i = 0; i < rings.length; i++) {
+    const n = (i + 1) % rings.length;
+    for (let s = 0; s < SEG; s++) {
+      const p = i * SEG + s, q = i * SEG + ((s + 1) % SEG), c = n * SEG + s, e = n * SEG + ((s + 1) % SEG);
+      idx.push([p, q, c], [q, e, c]);
+    }
+  }
+  return { pos, idx };
+}
+
 function pack(pos, idx) {
   const q = new Int16Array(pos.length * 3);
   pos.forEach((p, i) => p.forEach((v, k) => (q[i * 3 + k] = Math.round(v * QUANT))));
@@ -121,10 +148,11 @@ function pack(pos, idx) {
   return Buffer.concat([Buffer.from(q.buffer), Buffer.from(ix.buffer)]);
 }
 
-function systemFile(brand, system, sizes, abutments = []) {
+function systemFile(brand, system, sizes, abutments = [], sleeves = []) {
   const blobs = [];
   const meta = [];
   const abMeta = [];
+  const slMeta = [];
   let offset = 0;
   for (const s of sizes) {
     const { pos, idx } = implantMesh(s.d, s.L, s.collar);
@@ -141,14 +169,26 @@ function systemFile(brand, system, sizes, abutments = []) {
     blobs.push(blob);
     offset += blob.length;
   }
-  const header = Buffer.from(JSON.stringify({ format: 'QDPI', brand, system, quant: QUANT, sizes: meta, ...(abMeta.length ? { abutments: abMeta } : {}) }));
+  for (const v of sleeves) {
+    const entry = { name: v.name, sizes: v.sizes, inner: v.inner, outer: v.outer, height: v.height, offsets: v.offsets, shape: !!v.shape };
+    if (v.shape) {
+      const m = sleeveMesh(v.inner, v.outer, v.height);
+      const blob = pack(m.pos, m.idx);
+      slMeta.push({ ...entry, nv: m.pos.length, nt: m.idx.length, offset });
+      blobs.push(blob);
+      offset += blob.length;
+    } else slMeta.push(entry);
+  }
+  const header = Buffer.from(
+    JSON.stringify({ format: 'QDPI', brand, system, quant: QUANT, sizes: meta, ...(abMeta.length ? { abutments: abMeta } : {}), ...(slMeta.length ? { sleeves: slMeta } : {}) }),
+  );
   const head = Buffer.alloc(12);
   head.write('QDPI', 0, 'latin1');
-  head.writeUInt32LE(abMeta.length ? 2 : 1, 4);
+  head.writeUInt32LE(slMeta.length ? 3 : abMeta.length ? 2 : 1, 4);
   head.writeUInt32LE(header.length, 8);
   const data = deflateSync(Buffer.concat([head, header, ...blobs]));
   const strip = ({ nv, nt, offset, ...rest }) => rest;
-  return { data, sizes: meta.map(strip), abutments: abMeta.map(strip) };
+  return { data, sizes: meta.map(strip), abutments: abMeta.map(strip), sleeves: slMeta.map(strip) };
 }
 
 // ---- a minimal ZIP writer (entries stored) ----
@@ -210,21 +250,30 @@ export const TEST_ABUTMENTS = [
   },
 ];
 
-/** The test library as a .qdplib file (bytes). `format: 1` – as made before abutments existed. */
-export function makeTestImplantLibrary({ library = 1, format = 2 } = {}) {
+/** The test library's guide sleeves (format 3): Taper TX only. */
+export const TEST_SLEEVES = [
+  { name: 'Pilot 2.3', inner: 2.3, outer: 4, height: 5, offsets: [2, 4, 6], sizes: null, shape: false },
+  { name: 'Guided 5.0', inner: 5, outer: 5.8, height: 5, offsets: [4, 6], sizes: [4.5, 5].flatMap((d) => [8, 10, 12, 14].map((L) => `${d} × ${L} mm`)), shape: true },
+];
+
+/**
+ * The test library as a .qdplib file (bytes). `format: 1` – as made before abutments existed; `2`:
+ * with abutments, before sleeves; `3` (now): with sleeves.
+ */
+export function makeTestImplantLibrary({ library = 1, format = 3 } = {}) {
   const taper = [];
   for (const d of [3.5, 4, 4.5, 5]) for (const L of [8, 10, 12, 14]) taper.push({ d, L });
   const tissue = [8, 10, 12].map((L) => ({ d: 4.1, L, collar: { h: 1.8, flare: 0.4 } }));
   const systems = [
-    ['Testco', 'Taper TX', 'systems/testco-taper-tx.qdpi', taper, format >= 2 ? TEST_ABUTMENTS : []],
-    ['Testco', 'Tissue TL', 'systems/testco-tissue-tl.qdpi', tissue, []],
+    ['Testco', 'Taper TX', 'systems/testco-taper-tx.qdpi', taper, format >= 2 ? TEST_ABUTMENTS : [], format >= 3 ? TEST_SLEEVES : []],
+    ['Testco', 'Tissue TL', 'systems/testco-tissue-tl.qdpi', tissue, [], []],
   ];
   const files = [];
   const brand = { name: 'Testco', systems: [] };
-  for (const [b, name, file, sizes, abutments] of systems) {
-    const s = systemFile(b, name, sizes, abutments);
+  for (const [b, name, file, sizes, abutments, sleeves] of systems) {
+    const s = systemFile(b, name, sizes, abutments, sleeves);
     files.push({ name: file, data: s.data });
-    brand.systems.push({ name, file, bytes: s.data.length, sizes: s.sizes, ...(s.abutments.length ? { abutments: s.abutments } : {}) });
+    brand.systems.push({ name, file, bytes: s.data.length, sizes: s.sizes, ...(s.abutments.length ? { abutments: s.abutments } : {}), ...(s.sleeves.length ? { sleeves: s.sleeves } : {}) });
   }
   const index = { format: 'qdp-implant-library', version: format, library, quant: QUANT, brands: [brand] };
   return new Uint8Array(zip([{ name: 'index.json', data: Buffer.from(JSON.stringify(index)) }, ...files]));
@@ -234,7 +283,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const args = process.argv.slice(2);
   const out = args.find((a) => !a.startsWith('--')) ?? 'test-output/testco-implant-library.qdplib';
   const library = args.includes('--library') ? Number(args[args.indexOf('--library') + 1]) : 1;
-  const format = args.includes('--format') ? Number(args[args.indexOf('--format') + 1]) : 2;
+  const format = args.includes('--format') ? Number(args[args.indexOf('--format') + 1]) : 3;
   writeFileSync(out, makeTestImplantLibrary({ library, format }));
   console.log(`Wrote ${out} (library version ${library})`);
 }

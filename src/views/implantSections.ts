@@ -2,7 +2,7 @@
 // and its silhouette in the panoramic. Generic implants keep their exact cone (View.ts / PlanViews.ts).
 
 import type { App } from '../app';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
 import { LibMesh, libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Vec3, addScaled, cross, dot, normalize } from '../math';
 import { meshPlaneSegments } from './scanContours';
@@ -74,13 +74,15 @@ const css = (c: [number, number, number], a: number) => `rgba(${c[0]},${c[1]},${
 
 /** Library implants and abutments, and guide tubes, cut by a planar slice: filled section with its outline. */
 export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center: Vec3, u: Vec3, v: Vec3, scale: number, w: number, h: number) {
-  type Item = { imp: Implant; pos: Float32Array; idx: Uint32Array; kind: 'implant' | 'abutment' | 'tube' };
+  type Item = { imp: Implant; pos: Float32Array; idx: Uint32Array; kind: 'implant' | 'abutment' | 'tube' | 'sleeve' };
   const items: Item[] = meshedImplants(app).map(({ imp, m }) => ({ imp, pos: meshWorld(imp, m, platformOf(imp), imp.axis), idx: m.idx, kind: 'implant' }));
   for (const imp of app.implants) {
     const ab = app.abutmentMesh(imp);
     if (ab) items.push({ imp, pos: ab.pos, idx: ab.idx, kind: 'abutment' });
     const tube = app.tubeMesh(imp);
     if (tube) items.push({ imp, pos: tube.pos, idx: tube.idx, kind: 'tube' });
+    const sleeve = app.sleeveMesh(imp);
+    if (sleeve) items.push({ imp, pos: sleeve.pos, idx: sleeve.idx, kind: 'sleeve' });
   }
   for (const { imp, pos, idx, kind } of items) {
     const seg = meshPlaneSegments(pos, idx, box(pos), center, u, v, scale, w, h);
@@ -88,7 +90,7 @@ export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center:
     const sel = imp.id === app.selectedId;
     const abutment = kind === 'abutment';
     const col =
-      kind === 'tube' ? (sel ? TUBE_SELECTED_COLOR : TUBE_COLOR) : abutment ? (sel ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR) : sel ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      kind === 'tube' ? (sel ? TUBE_SELECTED_COLOR : TUBE_COLOR) : kind === 'sleeve' ? (sel ? SLEEVE_SELECTED_COLOR : SLEEVE_COLOR) : abutment ? (sel ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR) : sel ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
     const collides = kind === 'tube' && app.tubeCollisions(imp).length > 0;
     o.beginPath();
     for (const l of segmentLoops(seg)) {
@@ -96,7 +98,7 @@ export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center:
       for (let i = 2; i < l.length; i += 2) o.lineTo(l[i], l[i + 1]);
       o.closePath();
     }
-    o.fillStyle = css(col, abutment || kind === 'tube' ? 0.45 : 0.32);
+    o.fillStyle = css(col, kind === 'sleeve' ? 0.6 : abutment || kind === 'tube' ? 0.45 : 0.32);
     o.fill('evenodd');
     o.lineWidth = collides ? 2.5 : 1.5;
     o.lineJoin = 'round';

@@ -4353,8 +4353,16 @@ details.sub[open] > summary::before {
   gap: 4px;
   color: var(--muted);
 }
-.tube-grid input {
+.tube-grid input,
+.tube-grid .num-unit select {
   width: 62px;
+}
+.tube-grid > select {
+  min-width: 0;
+  max-width: 150px;
+}
+#tube-sleeve-info {
+  margin-top: 6px;
 }
 .tube-explain {
   display: flex;
@@ -4412,4 +4420,14 @@ details.sub[open] > summary::before {
 }
 #tube-warn {
   margin: 6px 0 0;
+}
+.lc-kind-sl {
+  color: #c8d0dc;
+  border-color: #4a5260;
+}
+.lg-tube {
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(255, 146, 92, 0.9);
+  border-radius: 50%;
 }

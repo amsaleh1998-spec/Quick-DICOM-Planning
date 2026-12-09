@@ -1,5 +1,11 @@
-/** A small made-up implant library for the tests, as a .qdplib file (bytes). `format: 1`: as before abutments. */
-export function makeTestImplantLibrary(opts?: { library?: number; format?: 1 | 2 }): Uint8Array;
+/** A small made-up implant library for the tests, as a .qdplib file (bytes). `format: 1`: as before abutments; 2: before sleeves. */
+export function makeTestImplantLibrary(opts?: { library?: number; format?: 1 | 2 | 3 }): Uint8Array;
+
+/** The test library's guide sleeves (Testco / Taper TX). */
+export const TEST_SLEEVES: { name: string; inner: number; outer: number; height: number; offsets: number[]; sizes: string[] | null; shape: boolean }[];
+
+/** A made-up sleeve shape in its own frame (axis z, bottom at z = 0), with a collar on top. */
+export function sleeveMesh(inner: number, outer: number, height: number): { pos: number[][]; idx: number[][] };
 
 /** The test library's abutments (Testco / Taper TX). */
 export const TEST_ABUTMENTS: { name: string; gh: number; angle: number; sizes: string[] | null }[];

@@ -347,10 +347,11 @@
                 </label>
                 <div id="tube-fields" class="tube-fields hidden">
                   <div class="tube-grid">
-                    <label for="tube-inner">Bore Ø</label><span class="num-unit"><input id="tube-inner" type="number" min="0.5" max="20" step="0.05" /> mm</span>
+                    <label for="tube-kind">Type</label><select id="tube-kind" title="A custom tube (its bore leads the drill), or a tube built around a sleeve of the implant library that fits this implant"></select>
+                    <label for="tube-inner" id="tube-inner-label">Bore Ø</label><span class="num-unit"><input id="tube-inner" type="number" min="0.5" max="20" step="0.05" /> mm</span>
                     <label for="tube-outer">Outer Ø</label><span class="num-unit"><input id="tube-outer" type="number" min="1" max="25" step="0.1" /> mm</span>
                     <label for="tube-height">Height</label><span class="num-unit"><input id="tube-height" type="number" min="0.5" max="30" step="0.5" /> mm</span>
-                    <label for="tube-offset" title="Along the implant axis, from the implant platform to the BOTTOM of the tube (the end facing the gum)">Platform → bottom</label><span class="num-unit"><input id="tube-offset" type="number" min="-10" max="40" step="0.5" /> mm</span>
+                    <label for="tube-offset" title="Along the implant axis, from the implant platform to the BOTTOM of the tube (the end facing the gum)">Platform → bottom</label><span class="num-unit"><input id="tube-offset" type="number" min="-10" max="40" step="0.5" /><select id="tube-offset-sel" class="hidden" title="The platform distances this sleeve allows"></select> mm</span>
                   </div>
                   <div class="tube-explain">
                     <svg class="tube-diagram" viewBox="0 0 74 104" aria-label="The distance is measured from the implant platform to the bottom of the tube" role="img">
@@ -366,6 +367,7 @@
                   </svg>
                     <p class="muted small">The distance is measured from the implant <b>platform</b> to the <b>bottom</b> of the tube – the end facing the gum.</p>
                   </div>
+                  <div id="tube-sleeve-info" class="muted small hidden"></div>
                   <div id="tube-warn" class="warn small hidden" role="status"></div>
                 </div>
               </details>

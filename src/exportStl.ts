@@ -226,6 +226,20 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
             return out;
           },
         });
+      const sl = t?.sleeve;
+      if (t && sl)
+        items.push({
+          key: `sleeve${imp.id}`,
+          label: `Sleeve ${sl.name} on ${nm} (Ø${sl.inner}/${sl.outer} × ${sl.height} mm)`,
+          name: `${nm}_sleeve`,
+          checked: !imp.hidden && !imp.sleeveHidden,
+          build: async () => {
+            const m = app.sleeveMesh({ ...imp, hidden: false, sleeveHidden: false })!;
+            const out = new Float32Array(m.idx.length * 3);
+            for (let i = 0; i < m.idx.length; i++) out.set(m.pos.subarray(m.idx[i] * 3, m.idx[i] * 3 + 3), i * 3);
+            return out;
+          },
+        });
     }
     groups.push({ title: app.implants.some((i) => i.tube) ? 'Implants, abutments & guide tubes' : 'Implants & abutments', items });
   }
