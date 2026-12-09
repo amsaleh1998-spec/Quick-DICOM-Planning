@@ -83,8 +83,17 @@ test('guide workspace: the demo scan; CBCT surface, other scans and waxup hidden
   await expect(page.locator('#obj-groups [data-k="bone"]')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator(`#obj-groups [data-k="scan${otherId}"]`)).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator(`#obj-groups [data-k="scan${scanId}"]`)).toHaveAttribute('aria-pressed', 'true');
+  // the CBCT's threshold bar goes with its surface
+  await expect(page.locator('#v3d-thr')).toBeHidden();
+  // Model hides the scan and what is drawn on it (the passive model, once made)
+  await expect.poll(() => page.evaluate(() => !!window.app.guideView.passive), { timeout: 60_000 }).toBe(true);
+  await page.uncheck('#guide-show-model');
+  expect((await state()).base).toBe(false);
+  await page.check('#guide-show-model');
+  expect((await state()).base).toBe(true);
   await page.check('#guide-show-cbct');
   expect((await state()).cbct).toBe(true);
+  await expect(page.locator('#v3d-thr')).toBeVisible();
   await page.waitForTimeout(800);
   expect(await surfaceAtMiddle(page)).toBe(true);
   await page.uncheck('#guide-show-cbct');

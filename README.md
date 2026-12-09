@@ -543,9 +543,10 @@ your own responsibility: you need the right to use them.
 
 ## Surgical guide
 
-A surgical guide is designed in the app in stages: guide tubes on the implants, the sleeves and anchor
-pins of an implant library, the passive model the guide sits on, the guide itself (a frame or a shell),
-finishing, and a print-ready export.
+A surgical guide is designed in the app: guide tubes on the implants, the sleeves and anchor pins of an
+implant library, then – step by step in the Guide panel – the passive model the guide sits on, its
+supports (contact surfaces on the teeth or a margin), the guide itself (a frame or a shell), finishing,
+and a print-ready export.
 
 > **The guide designer is locked while it is under development.** Opening the Guide panel shows a lock
 > screen (*This module is under development*) with a password field; the password is `2255`. A wrong
@@ -601,86 +602,117 @@ finishing, and a print-ready export.
   nerve, within 1 mm of an implant, or within 1 mm of a tooth root (a teeth segment).
 - Saved with the project and part of undo / redo, as implants are.
 
-### The passive model (② Plan → Guide panel)
+### The guide workspace and its steps (② Plan → Guide panel)
 
 The **Guide** panel loads the guide designer when it is first opened (it is part of the offline
 download) and enlarges the 3D view; its tools work there. With the panel open on a guide the 3D view is the
-**guide workspace**: it shows the model the guide sits on, the guide, the tubes, sleeves and pins – the CBCT's
-surface (bone, segments), the other scans (an opposing jaw) and the waxup are hidden, each with a switch in the
-panel (*Show the CBCT surface*, *Show the other scans and the waxup*); their eyes in Objects show them hidden and
-switch them on. Leaving the panel shows everything as before. (A guide on a segment keeps the CBCT surface: it is
-its model.) Start a **frame guide** (pads and bars) or a
-**shell guide** (a shell inside a margin) – the type can be changed later – then:
+**guide workspace**, framed on the model when it opens: it shows the model the guide sits on, the guide, the
+tubes, sleeves and pins. The CBCT's surface (bone, segments), the other scans (an opposing jaw) and the waxup
+are hidden, each with a switch under the steps (*Guide*, *Model*, *CBCT surface*, *Other scans*); *Model*
+hides the scan and everything drawn on it (the passive model, undercuts, contact surfaces, windows), to look at
+the guide alone or at its fitting surface. Leaving the panel shows everything as before. (A guide on a segment
+keeps the CBCT surface: it is its model.)
 
-- **Sits on**: what the guide rests on – an **aligned intraoral scan** of the jaw (the first choice),
-  another aligned scan, or a **segment** of the CBCT (its surface). Without either, the panel says to
-  align a scan first.
-- **Offset**: the clearance between the guide and what it sits on (0.1 mm at first). **Detail**: the
-  grid of the passive model and the guide (0.15 / 0.2 / 0.3 mm).
-- **Path of insertion**: the direction the guide is seated along. It is **suggested** at the start
-  (*Suggest* again any time): among directions within 25° of the occlusal one, the one that leaves the
-  least undercut – the panel says how much, against straight down. Change it by **dragging the arrow's
-  handle in 3D** (within 45° of the occlusal direction), or take the direction the 3D view looks along.
-- **The offset passive model**: everything the guide could not slide past along the path is blocked out
-  (filled straight down from the first surface it meets), and the surface is moved out by the offset
-  (a ball of that radius rolled over it). It is shown in 3D (mint, see-through) with the **undercuts**
-  (red, on the scan) and the area blocked out; each can be hidden. It is made in a background worker
-  with progress, and made again whenever a setting changes, the scan is aligned again or the segment
-  changes. In the slices it shows as a mint line.
-- From here on the guide **never enters the passive model**, and its fitting surface lies on it.
-- The guide's settings are saved with the project and part of undo / redo; *Delete guide* removes it
-  (Ctrl+Z brings it back).
+Start a **frame guide** (contact surfaces on the teeth joined by bars along the arch) or a **shell guide** (a
+shell over the teeth inside a margin). The guide is then designed in **six steps**, one on screen at a time,
+with *Back* / *Next* (or a click on a step's number): **1 Model**, **2 Tubes**, **3 Supports** (*Margin* for a
+shell), **4 Build**, **5 Finish**, **6 Export**. The tools of a step work in the 3D view; while a tool is on,
+a click on the model is the tool's (it never picks an implant or pin behind it). The demo has a matching
+made-up lower-jaw scan (Scans panel → *Demo scan*: tooth-shaped crowns, gaps between the teeth, a gum line and
+the edentulous space of the missing first molar) to try it on.
 
-### Frame guide (② Plan → Guide panel → Frame guide)
+**1 – Model and path of insertion**
 
-- **Tubes and pins in the guide**: every implant and pin with a guide tube in the guide's jaw, each
-  ticked on or off.
-- **Where it rests**: with *Contact points* on, a click on a tooth in 3D puts a **pad** there (a click on
-  a pad removes it); with *Soft-tissue area* on, clicks around an area of gum outline it (the first
-  point again or Enter closes it, Backspace takes a point back, Esc cancels). A drag still turns the
-  view. Areas are listed and removed one by one.
-- **Bars** join the tubes, pins, pads and areas by the shortest way that reaches them all (a minimum
-  spanning tree). Each bar is the straight line between its ends, raised wherever the passive model
-  comes closer than its radius and smoothed: it rests on the model, never runs through it. **Pad Ø**,
-  **pad thickness** and **bar Ø** are settings (5, 1.5 and 2.4 mm at first).
-- **Built automatically** in the background worker after every change (with progress), and shown in
-  3D (cream) and in the slices; listed under **Objects → Surgical guide** (*Guide*, *Passive model*,
-  *Undercuts*), each hidden and shown there or in the panel. The panel says when the guide is one
-  piece, or how many separate pieces it is in (add contact points or bars to join them), and when a
-  tube reaches into the passive model (the guide is cut there; raise the tube).
-- **Protected**: the tubes are added after everything else (nothing fills, moves or deforms them), then
-  the passive model is taken away (the guide never enters it; its fitting surface is put exactly on it),
-  then every **bore** (the tube's inner Ø, a sleeve's seat) as a cylinder through the whole guide and
-  the **drill's way in** – a channel of the tube's outer Ø above each tube's top – so both stay clear.
+- **Sits on**: an **aligned intraoral scan** of the jaw (the first choice), another aligned scan, or a
+  **segment** of the CBCT (its surface). Without either, the panel says to align a scan first.
+- **Offset**: the clearance between the guide and what it sits on (0.1 mm at first). **Detail**: the grid
+  of the passive model and the guide (0.15 / 0.2 / 0.3 mm).
+- **Path of insertion**: the direction the guide is seated along. **Suggested** at the start (*Suggest*
+  again any time): among directions within 25° of the occlusal one, the one that leaves the least undercut.
+  *From the view* takes the direction the 3D view looks along; *Occlusal* the occlusal direction. Or **drag
+  the arrow's round handle in 3D** (within 45° of the occlusal direction): while it moves, the **undercuts
+  are shaded on the model live** (a quick coarse look at the scan, its area in the arrow's label); on release
+  the passive model is made along the new path.
+- **The passive model**: everything the guide could not slide past along the path is blocked out and the
+  surface moved out by the offset. Shown in 3D (mint, see-through) with the **undercuts** (red) and the area
+  blocked out; each can be hidden. Made in a background worker with progress, again whenever a setting
+  changes, the scan is aligned again or the segment changes. From here on the guide **never enters it**, and
+  its fitting surface lies on it.
 
-### Shell guide (② Plan → Guide panel → Shell guide)
+**2 – Tubes and pins**: every implant and pin with a guide tube in the guide's jaw, each ticked on or off.
+Every tube sits in a **housing**: a collar of a set **wall** thickness (1.2 mm at first) round the tube, with a
+flat top level with the tube's top, blended smoothly into the guide and carried down to the model. A tube
+that reaches into the passive model is flagged (the guide is cut there; raise the tube).
 
-- **The margin**: a closed line on the passive model. *Around the tubes* puts one 8 mm round the guide's
-  tubes (their convex hull, widened) to start from; *Draw margin* draws one by clicking round the teeth
-  and gum in 3D (the first point again or Enter closes it). With *Edit margin* on, **drag a point** to
-  move it, **click the line** to add a point, **right-click a point** to remove it. *Remove* clears it.
-- **Thickness** (2 mm at first): the shell covers the passive model inside the margin, its top that far
-  over the model (a ball rolled over it), wherever there is a model under it. The tubes are merged in:
-  a tube standing above the shell is carried down to it by a **support** (a column of its outer Ø
-  along its axis, cut to fit the passive model). A tube outside the margin is a piece of its own, and
-  the panel says so.
-- Built, shown, listed and protected as the frame guide is (above): the tubes, bores and the drill's way
-  in are kept, the guide never enters the passive model, and its fitting surface lies on it.
+**3 – Supports (frame guide): contact surfaces**
 
-### Finishing (② Plan → Guide panel → Finishing)
+- **Suggested** for a new frame guide: the tooth next to each tube on both sides along the arch.
+- **Click teeth**: a click on a tooth gives it a **contact surface** that covers its occlusal surface and wraps
+  over the cusps down to the set **depth** (3 mm at first), stops at the gaps to the neighbouring teeth, and
+  never goes below the tooth's widest part along the path. A second click takes it off. **Thickness** of the
+  contact surfaces: 2 mm at first.
+- **Paint** / **Rub out**: drag over the model to paint contact surface – on teeth or on soft tissue – with a
+  brush of a set radius, or to rub painted surface out. A drag that starts off the model turns the view.
+- The contact surfaces are shown on the model (blue) and listed; *Remove* clears them (Ctrl+Z brings them back).
 
-- **Add**, **Remove**, **Smooth**: drag over the guide in 3D, as with the waxup's freeform tools; the brush
-  size is a setting (1.5 mm at first). A drag that starts off the guide turns the view as usual.
-- **Bar**: click two points on the guide or the passive model for a bar of the frame's bar Ø between them,
-  carried over the passive model, never through it (Esc cancels the first point). The bars are listed and
-  can be removed one by one.
-- After every stroke and bar the guide is fitted to the passive model again: material is never left inside
-  it, the fitting surface lies on it, and the tubes, sleeve seats, bores, pin channels and the drill's way
-  into each tube are cut again last, so no stroke can fill, move or bend them. If a removal cuts the guide
-  in two, the panel says so and lists the pieces.
-- Strokes and bars are saved with the project, and each one is undone and redone with Ctrl+Z / Ctrl+Y.
+**3 – Margin (shell guide)**
 
-### Export for printing (Export → Surgical guide (STL), or Guide panel → Export guide)
+- **Suggested** for a new shell guide: the margin follows the teeth along the arch at a set height **below the
+  cusps** (4 mm at first) on the buccal and the lingual side, over a chosen number of **teeth each side** of
+  the implants (2 at first, up to 4) or the **whole arch**; changing either suggests it again. Across the
+  edentulous space it runs on the gum, widened round each tube.
+- **Edit margin**: **drag a point** to move it, **click the line** to add a point, **right-click a point** to
+  remove it; with no margin, click points round the teeth and close it on the first point (or Enter).
+  Every point lies **on the model**, and the line between two points follows the model's surface – it never
+  runs through the air.
+
+**4 – Build and settings**
+
+- **Frame guide**: the tubes, pins and contact surfaces are ordered **along the dental arch** and
+  neighbours are joined by **wide, flat bars** (**width** 4 mm and **height** 2.5 mm at first) that run along
+  the arch over the model, carried on it, never through it; no bar cuts across the tongue space. A housing
+  with neighbours on both sides is joined on both sides, so the frame is **braced**: removing any one bar
+  leaves every such housing held. The panel says how many bars join how many parts, and flags a housing held
+  from one side only or not at all. **Add a bar** puts a bar where you click points on the model (Enter or a
+  click on the last point finishes it) – for a **cross-arch bar** for stability; bars by hand are listed and
+  removed one by one.
+- **Shell guide**: the shell has an **even thickness** (2 mm at first) over the model inside the margin, a
+  smoothed outer surface and a **rounded border**; the housings are merged in with smooth transitions, and
+  material bridges the edentulous space between a housing and the shell.
+- **Built automatically** in the background worker after every change (with progress), shown in 3D (cream)
+  and in the slices, listed under **Objects → Surgical guide** (*Guide*, *Passive model*, *Undercuts*), each
+  hidden and shown there or in the panel. The panel says when the guide is one piece, or how many pieces.
+- **Protected**: the housings and tubes are added after everything else (nothing fills, moves or deforms
+  them), then the passive model is taken away, then every **bore** (the tube's inner Ø, a sleeve's seat) as a
+  cylinder through the whole guide and the **drill's way in** above each tube's top – so both stay clear.
+- **Surfaces** are smoothed and rounded (a blended distance field, its free surface smoothed with the
+  fitting surface, bores and housings held), and the mesh is **reduced** for printing without losing what
+  is exact: no vertex moves, the bores and seats keep every vertex, the fitting surface is reduced only
+  where its triangles still lie on the passive model, and a housing's flat top stays flat. At most
+  **200 000 triangles**, flat areas reduced within 0.03 mm. 200 000 triangles is a binary STL of about 10 MB,
+  which every slicer loads without trouble; 0.03 mm is finer than a resin printer's pixel (0.035 – 0.05 mm),
+  so the reduction cannot be seen in a print. A guide still over 200 000 triangles is reduced with a
+  coarser tolerance on its free surface (doubled up to three times, to 0.24 mm). On the demo scan: a frame guide about 45 000 – 80 000
+  triangles, a shell over 2 teeth each side about 100 000, a whole-arch shell 200 000.
+
+**5 – Finishing**
+
+- **Inspection windows**: click a tooth for an opening in the guide over its top, to see that the guide is
+  seated; a second click closes it. A window never cuts a housing or a bar that holds one.
+- **Add**, **Remove**, **Smooth**: drag over the guide in 3D; the brush size is a setting (1.5 mm at first).
+  A drag that starts off the guide turns the view as usual.
+- After every edit the guide is fitted to the passive model again and the tubes, seats, bores, pin channels
+  and the drill's way into each tube are cut again last, so no stroke can fill, move or bend them. If a
+  removal cuts the guide in two, the panel says so.
+
+**6 – Export**: a summary (type, tubes, kinds of seat, one piece or not, triangles, the last export), the
+guide export and calibration pieces (below), and *Delete guide* (Ctrl+Z brings it back).
+
+Everything – the steps' settings, contact surfaces, paint, margin, bars, windows and strokes – is saved with
+the project and part of undo / redo. Guides saved by earlier versions open with their contacts, areas and
+bars carried over (contact points become tooth contact surfaces, areas painted surface, bars bars by hand).
+
+### Export for printing (Export → Surgical guide (STL), or Guide panel → step 6)
 
 - The guide as one **watertight STL** (every edge between exactly two triangles, all facing out – checked
   on the file as another program reads it), in the CBCT's DICOM patient coordinates (LPS) or an aligned
@@ -724,7 +756,7 @@ each seat in the STL file as read back:
 | Seat / bore Ø (nominal + offset) | within 0.02 mm | within 0.000001 mm |
 | Axis position | within 0.02 mm | within 0.000001 mm |
 | Axis direction | within 0.1° | within 0.00001° |
-| Fitting surface on the passive model | within 0.05 mm | within 0.000001 mm |
+| Fitting surface on the passive model | within 0.05 mm | on it (snapped exactly; checked within 0.05 mm) |
 | Calibration piece seats (7 offsets) | within 0.02 mm | within 0.000001 mm |
 
 ## Planning report (Export → Planning report (PDF))

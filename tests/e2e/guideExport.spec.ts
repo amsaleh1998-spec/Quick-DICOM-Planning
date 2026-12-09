@@ -1,4 +1,4 @@
-// Surgical guide, stage 8: export with a fit offset per sleeve, and calibration pieces. A library
+// The surgical guide on the demo's lower-jaw scan: export with a fit offset per sleeve, and calibration pieces. A library
 // sleeve's calibration piece is exported from the library (its seats measured from the file: nominal
 // + each offset); the guide is exported with an offset per sleeve – recorded in the file's name, its
 // note, the plan and the report, remembered in this browser (also as a named set) – and measured
@@ -6,7 +6,7 @@
 import { type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { expect, openGuide, test } from './fixtures';
-import { buildStatus, pdfText, planWithSleeves } from './guideHelpers';
+import { buildStatus, goStep, pdfText, planWithSleeves } from './guideHelpers';
 import { readZip } from '../../src/zip';
 import { readStl } from '../../src/meshio';
 import { checkEdges } from '../../src/guide/engine/export';
@@ -82,6 +82,7 @@ test('guide export: calibration piece from the library, offsets per sleeve, reco
   // ---- the guide
   await openGuide(page);
   await page.click('#btn-guide-start-frame');
+  await goStep(page, 3);
   await expect(buildStatus(page)).toContainText('one piece', { timeout: 120_000 });
   await page.click('#btn-export-menu');
   await page.click('#btn-export-guide');
@@ -163,7 +164,9 @@ test('guide export: calibration piece from the library, offsets per sleeve, reco
     ['Pin sleeve 2.0', 0.05],
   ]);
 
-  // ---- next time: the offsets are remembered, the set is there
+  // ---- next time (from the last step): the offsets are remembered, the set is there
+  await goStep(page, 5);
+  await expect(page.locator('#guide-summary')).toContainText('Last exported');
   await page.click('#btn-guide-export');
   await expect(dlg).toBeVisible();
   await expect.poll(() => offsetValues(page)).toEqual(['0.10', '0.05']);

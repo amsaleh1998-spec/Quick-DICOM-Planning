@@ -1,8 +1,45 @@
 // Shared steps of the surgical guide's browser tests: a plan with an implant and a pin with guide
-// tubes on a made-up scan; 3D screen points; the guide's state.
+// tubes on the demo's lower-jaw scan; 3D screen points; the guide's state.
 import { type Page } from '@playwright/test';
 import { constants as zlibConstants, inflateSync } from 'node:zlib';
-import { clickView, expect, importTestLibrary, openDemo, syntheticLowerScan } from './fixtures';
+import { addDemoScan, clickView, expect, importTestLibrary, openDemo } from './fixtures';
+
+/**
+ * Places on the demo's lower-jaw scan (world, mm): the edentulous space (its centre on the crest),
+ * and the tops of teeth along the arch (by arch position: 106 next to the gap mesially, 126 the
+ * molar distal of it, then 99 and 91 further mesial, 28 a molar on the other side).
+ */
+export const JAW = {
+  gap: [75.807, 54.767, 39.181],
+  tooth: { 126: [80.72, 66.6, 49.18], 106: [73.93, 45.85, 47.7], 99: [71.06, 38.74, 47.15], 91: [66.65, 32.75, 47.1], 28: [27.87, 54.37, 48.27] } as Record<number, number[]>,
+};
+
+/**
+ * The implant upright in the gap, its platform 0.5 mm under the crest; the pin (if any) on the
+ * buccal side 15 mm mesial, tilted 30°, in the bone with its tube out over the gum (as in the unit
+ * tests).
+ */
+export async function placeOnJaw(page: Page) {
+  await page.evaluate((g) => {
+    const a = window.app;
+    const imp = a.implants.find((i: { pin?: unknown }) => !i.pin);
+    imp.axis = [0, 0, -1];
+    imp.center = [g[0], g[1], g[2] - 0.5 - imp.length / 2];
+    const pin = a.implants.find((i: { pin?: unknown }) => i.pin);
+    if (pin) {
+      const n = [0.917, -0.4];
+      const ax = [-0.5 * n[0], -0.5 * n[1], -0.866];
+      // its tube's bottom at B (3 mm clear of the model), 17 mm out from its entry point
+      const B = [74.955, 38.44, 47.436];
+      const depth = pin.pin?.depth ?? pin.length;
+      const entry = B.map((c, k) => c + ax[k] * 17);
+      pin.axis = ax;
+      pin.center = entry.map((c: number, k: number) => c - ax[k] * (pin.length / 2 - depth));
+      if (pin.tube) pin.tube.offset = 17;
+    }
+    a.changed();
+  }, JAW.gap);
+}
 
 export async function plan(page: Page) {
   await openDemo(page);
@@ -21,7 +58,42 @@ export async function plan(page: Page) {
   await expect(page.locator('#tube-on-label')).toHaveText('Guide tube on this pin');
   await page.check('#tube-on');
   await expect.poll(() => page.evaluate(() => window.app.implants.filter((i: { tube?: unknown }) => i.tube).length)).toBe(2);
-  await syntheticLowerScan(page);
+  await placeOnJaw(page);
+  await addDemoScan(page);
+}
+
+/** The implant alone, with a tube, on the demo scan. */
+export async function planImplant(page: Page) {
+  await openDemo(page);
+  await page.keyboard.press('2');
+  for (const [x, y] of [[0.22, 0.72], [0.27, 0.45], [0.38, 0.3], [0.5, 0.26], [0.62, 0.3], [0.73, 0.45], [0.78, 0.72]]) await clickView(page, 'planAxial', x, y);
+  await page.keyboard.press('Enter');
+  await page.click('#btn-add-lower');
+  await clickView(page, 'pano', 0.45, 0.55);
+  await expect.poll(() => page.evaluate(() => window.app.implants.length)).toBe(1);
+  await page.locator('#tube-box > summary').click();
+  await page.check('#tube-on');
+  await placeOnJaw(page);
+  await addDemoScan(page);
+}
+
+/** Go to a step of the Guide panel (0 model … 5 export). */
+export async function goStep(page: Page, n: number) {
+  await page.click(`#guide-steps button[data-step="${n}"]`);
+  await expect(page.locator(`.guide-step[data-step="${n}"]`)).toBeVisible();
+}
+
+/** The guide built and nothing pending. */
+export async function settled(page: Page) {
+  await page.waitForTimeout(300);
+  await expect(page.locator('#guide-progress-row')).toBeHidden({ timeout: 120_000 });
+  await expect.poll(() => page.evaluate(() => !!window.app.guideView.guide), { timeout: 120_000 }).toBe(true);
+}
+
+/** Click a world point in the 3D view. */
+export async function click3d(page: Page, w: number[], opts: { button?: 'left' | 'right' } = {}) {
+  const s = await screenOf(page, w);
+  await page.mouse.click(s.x, s.y, opts);
 }
 
 /** An implant with a tube around a library sleeve, a library pin with its sleeve's tube, a made-up scan. */
@@ -49,7 +121,8 @@ export async function planWithSleeves(page: Page) {
   await expect.poll(() => page.locator('#pin-kind option').allTextContents()).toContain('Fixation 2.0 (Ø2 × 20)');
   await page.selectOption('#pin-kind', { label: 'Fixation 2.0 (Ø2 × 20)' });
   await expect.poll(() => page.evaluate(() => window.app.implants.map((i: { tube?: { sleeve?: { name: string } } }) => i.tube?.sleeve?.name))).toEqual(['Guided 5.0', 'Pin sleeve 2.0']);
-  await syntheticLowerScan(page);
+  await placeOnJaw(page);
+  await addDemoScan(page);
 }
 
 /** Screen point (page pixels) of a world point in the 3D view. */
@@ -62,22 +135,6 @@ export async function screenOf(page: Page, w: number[]) {
   }, w);
 }
 
-/** Tops of two crowns of the made-up scan, apart from each other (world). */
-export const crownTops = (page: Page) =>
-  page.evaluate(() => {
-    const a = window.app;
-    const sc = a.scans[a.scans.length - 1];
-    const P = sc.mesh.pos;
-    const up = a.frame[2];
-    const tops: number[][] = [];
-    const idx = [...Array(P.length / 3).keys()].sort((x, y) => P[y * 3] * up[0] + P[y * 3 + 1] * up[1] + P[y * 3 + 2] * up[2] - (P[x * 3] * up[0] + P[x * 3 + 1] * up[1] + P[x * 3 + 2] * up[2]));
-    for (const i of idx) {
-      const p = [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]];
-      if (tops.every((t) => Math.hypot(t[0] - p[0], t[1] - p[1], t[2] - p[2]) > 6)) tops.push(p);
-      if (tops.length === 3) break;
-    }
-    return tops;
-  });
 
 export const guideVersion = (page: Page) => page.evaluate(() => (window.app.guideView.guide ? window.app.guideView.version : -1));
 export const buildStatus = (page: Page) => page.locator('#guide-build-status');
