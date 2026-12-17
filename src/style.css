@@ -4746,3 +4746,17 @@ details.sub[open] > summary::before {
   flex: 1;
   min-width: 0;
 }
+
+/* the safety margin round the implants (Implants panel) */
+.safety-row {
+  align-items: center;
+}
+.safety-row .num-unit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.safety-row input[type='number'] {
+  width: 4.5em;
+}

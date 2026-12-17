@@ -9,7 +9,8 @@ import { drawPlaneGuide, drawPlaneImplants, isLibraryDrawn } from './implantSect
 import { libraryShape } from '../implantLibrary';
 import type { WaxViewAdapter, WaxupEditor } from './waxupEdit';
 import { waxEditorClass } from './waxEditorClass';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, radiusAt } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, radiusAt } from '../implant';
+import { coneRadius } from '../safety';
 import { ImplantEditor } from './implantEdit';
 import { Vec3, add, cross, distToSegment2, dot, length, normalize, scale, sub } from '../math';
 import { CropSpec, SlabSpec, samplePlane, windowToBytes } from '../render';
@@ -1534,6 +1535,7 @@ export abstract class PlaneView extends View {
     if (!this.app.implants.length) return;
     const n = cross(pl.u, pl.v);
     const edge = Math.max(0.12, pxmm * 1.3);
+    this.composeSafety(rgba, w, h, pl, p0, du, dv, pxmm, k, n);
     for (const part of this.app.allParts()) {
       const r = part.radius;
       const hl = part.half;
@@ -1596,6 +1598,56 @@ export abstract class PlaneView extends View {
               rgba[o] += (col[0] - rgba[o]) * alpha;
               rgba[o + 1] += (col[1] - rgba[o + 1]) * alpha;
               rgba[o + 2] += (col[2] - rgba[o + 2]) * alpha;
+            }
+          }
+          qx += du[0];
+          qy += du[1];
+          qz += du[2];
+        }
+      }
+    }
+  }
+
+  /**
+   * The safety margin: each implant's zone cut by the plane – a faint band round the implant in its
+   * colour (red where something comes inside it), outlined.
+   */
+  private composeSafety(rgba: Uint8ClampedArray, w: number, h: number, pl: Plane, p0: Vec3, du: Vec3, dv: Vec3, pxmm: number, k: number, n: Vec3) {
+    const edge = Math.max(0.1, pxmm * 1.2);
+    for (const z of this.app.safetyZones()) {
+      const r = Math.max(z.r0, z.r1);
+      if (Math.abs(dot(sub(z.center, pl.center), n)) > z.half + r) continue;
+      const imp = z.implant;
+      const col = this.app.safetyConflicts(imp).length ? COLLISION_COLOR : imp.id === this.app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      const sc = this.worldToScreen(z.center, pl)!;
+      const R = Math.hypot(z.half, r) / pxmm + 2;
+      const cx = sc[0] / k, cy = sc[1] / k;
+      const i0 = Math.max(0, Math.floor(cx - R)), i1 = Math.min(w - 1, Math.ceil(cx + R));
+      const j0 = Math.max(0, Math.floor(cy - R)), j1 = Math.min(h - 1, Math.ceil(cy + R));
+      const a = z.axis, c = z.center, b = z.body;
+      // the body's centre on the zone's axial coordinate
+      const bo = dot(sub(b.center, c), a);
+      for (let j = j0; j <= j1; j++) {
+        let qx = p0[0] + du[0] * i0 + dv[0] * j - c[0];
+        let qy = p0[1] + du[1] * i0 + dv[1] * j - c[1];
+        let qz = p0[2] + du[2] * i0 + dv[2] * j - c[2];
+        for (let i = i0; i <= i1; i++) {
+          const hh = qx * a[0] + qy * a[1] + qz * a[2];
+          if (Math.abs(hh) <= z.half) {
+            const rho = Math.sqrt(Math.max(0, qx * qx + qy * qy + qz * qz - hh * hh));
+            const rz = coneRadius(z.half, z.r0, z.r1, hh);
+            if (rho <= rz) {
+              const d = Math.max(rho - rz, Math.abs(hh) - z.half);
+              let alpha = d > -edge ? 0.6 : 0.1;
+              // inside the body: left to the implant
+              const hb = hh - bo;
+              if (alpha < 0.5 && Math.abs(hb) <= b.half && rho <= coneRadius(b.half, b.r0, b.r1, hb)) alpha = 0;
+              if (alpha > 0) {
+                const o = (j * w + i) * 4;
+                rgba[o] += (col[0] - rgba[o]) * alpha;
+                rgba[o + 1] += (col[1] - rgba[o + 1]) * alpha;
+                rgba[o + 2] += (col[2] - rgba[o + 2]) * alpha;
+              }
             }
           }
           qx += du[0];

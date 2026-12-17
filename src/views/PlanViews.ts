@@ -1,6 +1,6 @@
 import type { App, SegTool } from '../app';
 import type { NewCut } from '../segment';
-import { Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, platformOf } from '../implant';
+import { COLLISION_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, platformOf } from '../implant';
 import { Vec2, Vec3, add, addScaled, clamp, cross, distToSegment2, dot, fromFrame, neg, normalize, scale, sub, toFrame } from '../math';
 import { CropSpec, SlabSpec, sampleLine } from '../render';
 import { PanoJob, PanoSampler } from '../panoSampler';
@@ -1056,6 +1056,33 @@ export class PanoView extends View {
     return { u, v, n: cross(u, v) };
   }
 
+  /** The safety margin: each implant's zone projected across the panoramic, outlined (dashed) round it. */
+  private drawSafety(o: CanvasRenderingContext2D) {
+    const app = this.app;
+    for (const z of app.safetyZones()) {
+      const imp = z.implant;
+      const col = app.safetyConflicts(imp).length ? COLLISION_COLOR : imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      const a = this.project(addScaled(z.center, z.axis, -z.half));
+      const b = this.project(addScaled(z.center, z.axis, z.half));
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
+      const ra = z.r0 / this.vs.scale, rb = z.r1 / this.vs.scale;
+      o.beginPath();
+      o.moveTo(a.x + nx * ra, a.y + ny * ra);
+      o.lineTo(b.x + nx * rb, b.y + ny * rb);
+      o.lineTo(b.x - nx * rb, b.y - ny * rb);
+      o.lineTo(a.x - nx * ra, a.y - ny * ra);
+      o.closePath();
+      o.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.08)`;
+      o.fill();
+      o.setLineDash([4, 3]);
+      o.lineWidth = 1;
+      o.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.75)`;
+      o.stroke();
+      o.setLineDash([]);
+    }
+  }
+
   private partEnds(c: Cylinder) {
     const a = this.project(addScaled(c.center, c.axis, c.half));
     const b = this.project(addScaled(c.center, c.axis, -c.half));
@@ -1177,6 +1204,7 @@ export class PanoView extends View {
     // cross-sections); in a slab, each one whole as a shaded 3D model. The prosthetic axis guides
     // are outlined (projected along the curve normal) in both.
     const slab = app.panoMode === 'slab';
+    this.drawSafety(o);
     const solid = slab ? drawPanoSolids(app, o, (w) => this.project(w), this.vs.scale, this.dpr) : false;
     if (!slab) drawPanoCuts(app, o, (sv) => this.xOf(sv), (c) => this.yOf(c));
     const tops = new Map<number, { x: number; y: number }>();

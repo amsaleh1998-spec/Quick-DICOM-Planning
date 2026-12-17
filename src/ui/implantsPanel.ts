@@ -6,6 +6,7 @@ import type { Implant } from '../implant';
 import { toothOfName } from '../teeth';
 import { archTeeth } from './archChart';
 import { MAX_IMPLANT_LENGTH, MUA_HEIGHTS, apicalDiameterOf, isTapered, setApicalDiameter, setCoronalDiameter } from '../implant';
+import { safetyText } from '../safety';
 import { NERVE_SAFETY_MM } from '../nerve';
 import { LibSystem, findModel, implantIndex, loadImplantIndex, modelId, nearestSize, preloadSystems, setOnMeshesLoaded } from '../implantLibrary';
 import { $, EYE, EYE_OFF, app, clampNum, escapeHtml } from './shell';
@@ -250,6 +251,15 @@ loadImplantIndex()
   });
 
 // parallel placement
+// the safety margin round the implants (a preference of this browser)
+const safetyOn = $<HTMLInputElement>('safety-on');
+const safetyMm = $<HTMLInputElement>('safety-mm');
+safetyOn.onchange = () => app.setSafety({ on: safetyOn.checked });
+safetyMm.onchange = () => {
+  const v = parseFloat(safetyMm.value);
+  if (Number.isFinite(v)) app.setSafety({ mm: v });
+  safetyMm.value = String(app.safety.mm);
+};
 const placeParallel = $<HTMLInputElement>('place-parallel');
 placeParallel.onchange = () => (app.placeParallel = placeParallel.checked);
 const parallelTo = $<HTMLSelectElement>('parallel-to');
@@ -393,10 +403,12 @@ export function refreshImplantsPanel() {
     const near = app.nerveDistances(imp).some((x) => x.d < NERVE_SAFETY_MM);
     const tubeHit = app.tubeCollisions(imp).length > 0;
     const pinWarn = imp.pin ? app.pinWarnings(imp) : [];
+    const safe = app.safetyConflicts(imp);
     const warn =
       (near ? ' <span class="warn" title="Closer than 2 mm to the nerve">⚠</span>' : '') +
       (tubeHit ? ' <span class="warn" title="Its guide tube runs into something (see Guide tube)">⚠</span>' : '') +
-      (pinWarn.length ? ` <span class="warn" title="${escapeHtml(pinWarn.map((w) => w.with).join(', '))}">⚠</span>` : '');
+      (pinWarn.length ? ` <span class="warn" title="${escapeHtml(pinWarn.map((w) => w.with).join(', '))}">⚠</span>` : '') +
+      (safe.length ? ` <span class="warn safety-warn" title="${escapeHtml(`Inside the safety margin: ${safe.map((w) => w.with).join(', ')}`)}">⚠</span>` : '');
     const eye = `<button class="vis-btn${imp.hidden ? ' off' : ''}" data-id="${imp.id}" data-kind="imp" title="${imp.hidden ? 'Show' : 'Hide'} this implant">${imp.hidden ? EYE_OFF : EYE}</button>`;
     const muaBtn = imp.abutment
       ? `<button class="vis-btn mua${imp.abutmentHidden ? ' off' : ''}" data-id="${imp.id}" data-kind="ab" title="${imp.abutmentHidden ? 'Show' : 'Hide'} the abutment">${imp.abutment.lib ? 'AB' : 'MUA'}</button>`
@@ -453,7 +465,9 @@ export function refreshImplantsPanel() {
           d > 0 && d < NERVE_SAFETY_MM ? ` (&lt; ${NERVE_SAFETY_MM} mm)` : ''
         }</div>`,
     );
-    $('imp-info').innerHTML = lines.map((l) => `<div>${escapeHtml(l)}</div>`).join('') + nerveLines.join('');
+    const safeText = safetyText(app.safetyConflicts(sel), app.safety.mm);
+    $('imp-info').innerHTML =
+      lines.map((l) => `<div>${escapeHtml(l)}</div>`).join('') + nerveLines.join('') + (safeText ? `<div class="warn" id="imp-safety">${escapeHtml(safeText)}</div>` : '');
     // parallel-to options
     const prev = parallelTo.value;
     parallelTo.innerHTML = others.map((o) => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
@@ -480,6 +494,9 @@ export function refreshImplantsPanel() {
     refreshTubeSection(sel);
   }
   placeParallel.checked = app.placeParallel;
+  safetyOn.checked = app.safety.on;
+  safetyMm.disabled = !app.safety.on;
+  if (document.activeElement !== safetyMm) safetyMm.value = String(app.safety.mm);
 
   // angle table
   const rows = app.angleTable();

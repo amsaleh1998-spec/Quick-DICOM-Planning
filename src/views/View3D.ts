@@ -223,6 +223,9 @@ void main() {
   float tGuide = 1e20;
   vec3 nGuide = vec3(0.0);
   vec3 cGuide = vec3(0.0);
+  float tSafe = 1e20;
+  vec3 nSafe = vec3(0.0);
+  vec3 cSafe = vec3(0.0);
   // library implants (C.w < 0) are drawn from their meshes below, not as cones
   for (int i = 0; i < ${MAX_CYL}; i++) {
     if (i >= uNumCyl) break;
@@ -232,7 +235,10 @@ void main() {
     float half_ = abs(B.w);
     vec4 h = coneHit(ro, rd, A.xyz - B.xyz * half_, A.xyz + B.xyz * half_, A.w, abs(C.w));
     if (h.x <= 0.0) continue;
-    if (B.w < 0.0) {
+    if (B.w < 0.0 && C.w < 0.0) {
+      // a safety-margin zone (both marks negative)
+      if (h.x < tSafe) { tSafe = h.x; nSafe = h.yzw; cSafe = C.rgb; }
+    } else if (B.w < 0.0) {
       if (h.x < tGuide) { tGuide = h.x; nGuide = h.yzw; cGuide = C.rgb; }
     } else if (C.w < 0.0) {
       continue;
@@ -487,6 +493,11 @@ void main() {
   if (tCyl < 1e19) {
     bool covered = tCyl > tSurf + 0.05 || tS < tCyl - 0.05 || (uMode != 0 && acc.a > 0.3);
     if (covered) col = mix(col, shade(cCyl, nCyl, rd, L, 0.45), 0.8);
+  }
+  // safety margins: a faint shell round each implant, stronger at its rim, over everything
+  if (tSafe < 1e19) {
+    float rim = 1.0 - abs(dot(nSafe, rd));
+    col = mix(col, shade(cSafe, nSafe, rd, L, 0.15), 0.1 + 0.4 * rim * rim);
   }
   // prosthetic axes: always visible, over everything
   if (tGuide < 1e19) col = mix(col, shade(cGuide, nGuide, rd, L, 0.3), 0.42);
@@ -1585,7 +1596,13 @@ export class View3D extends View {
         c.kind === 'sleeve';
       cyl.set([...c.center, c.r0, ...c.axis, half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
     });
-    gl.uniform1i(u.uNumCyl, parts.length);
+    // the safety margins' zones after the parts (both marks negative: drawn as a faint shell)
+    const zones = app.safetyZones().slice(0, MAX_CYL - parts.length);
+    zones.forEach((z, k) => {
+      const col = app.safetyConflicts(z.implant).length ? COLLISION_COLOR : z.implant.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      cyl.set([...z.center, z.r0, ...z.axis, -z.half, col[0] / 255, col[1] / 255, col[2] / 255, -Math.max(z.r1, 1e-3)], (parts.length + k) * 12);
+    });
+    gl.uniform1i(u.uNumCyl, parts.length + zones.length);
     gl.uniform4fv(u.uCyl, cyl);
     const segOn = this.bindSegmentation();
     const scansOn = this.drawScans(cam.pos, W, H);

@@ -108,7 +108,9 @@ test('a guide tube: size and platform distance, every view, Objects, undo, STL, 
   });
   await expect(page.locator('#tube-warn')).toContainText('runs into the guide tube of B');
   await expect(page.locator('#tube-badge')).toBeVisible();
-  await expect(page.locator('#implant-list li').first().locator('.warn')).toHaveCount(1);
+  // (the list's tube warning; the two implants also stand inside each other's safety margin)
+  await expect(page.locator('#implant-list li').first().locator('.warn[title^="Its guide tube"]')).toHaveCount(1);
+  await expect(page.locator('#implant-list li').first().locator('.safety-warn')).toHaveCount(1);
   // apart again: no warning
   await page.evaluate(() => {
     const a = window.app;

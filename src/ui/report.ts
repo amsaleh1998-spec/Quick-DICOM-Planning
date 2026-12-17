@@ -172,6 +172,16 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
     pos.push([`Angle to ${other.name}`, `${r.implant.toFixed(1)}°${r.abutment !== null ? ` (abutments ${r.abutment.toFixed(1)}°)` : ''}`]);
   }
   for (const { nerve, d } of app.nerveDistances(imp)) pos.push([`Distance to ${nerve.name}`, d <= 0 ? 'touches the nerve!' : `${mm(d, 1)}${d < 2 ? ' (< 2 mm)' : ''}`]);
+  if (!imp.pin && app.safety.on) {
+    const hits = app.safetyConflicts(imp);
+    const m = app.safety.mm;
+    pos.push([
+      `Safety margin (${mm(m, 1)})`,
+      hits.length
+        ? hits.map((h) => (h.kind === 'root' ? `${h.with} inside it` : `${mm(h.d, 1)} from ${h.with} (< ${mm(2 * m, 1)}: the margins overlap)`)).join('; ')
+        : 'clear',
+    ]);
+  }
   if (imp.pin) for (const w of app.pinWarnings(imp).filter((x) => x.kind !== 'nerve')) pos.push(['Close to', `${w.with}${w.d > 0 ? ` (${mm(w.d, 1)})` : ''} < 1 mm`]);
   out.push({ title: 'Position', rows: pos });
   return out;

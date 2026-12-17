@@ -177,6 +177,18 @@ lower teeth and mandibular canals in one go, with the DentalSegmentator model by
 - Implants report their surface-to-surface distance to each nerve (the implant as it is: flat platform and apex, tapered
   side; the canal as a tube of its diameter); closer than 2 mm is flagged (⚠ in the list).
 
+**Safety margin round the implants** (Implants panel, under the list)
+- **On at 1.5 mm** at first; the box switches it off, the field sets the margin (0.1–10 mm). Kept in this browser
+  as a preference (not in the plan), so it stays as set for every patient.
+- Each implant (not an anchor pin) gets a **zone**: its body widened by the margin – from the platform to the margin
+  past the apex, as wide as the implant plus the margin all round. It is drawn in the implant's colour in every view:
+  a faint band outlined in the slices (axial, cross-sections, tangential, MPR), a dashed outline in the panoramic and a
+  faint shell in 3D that shows through the bone.
+- **Flagged** (⚠ in the list, a line under the selected implant, the zone drawn red, a row in the report) when two
+  implants stand closer than **twice the margin** – their zones overlap; 3 mm at 1.5 mm, the usual distance between
+  implants – or when a **tooth root** (a teeth segment) lies inside the zone. The distance is the shortest one between
+  the implants' bodies, taken at their widest diameter (on the safe side for tapered implants).
+
 **3Dconnexion SpaceMouse** (⚙ Settings)
 - *Connect SpaceMouse* once (Chrome / Edge, via WebHID: wired, wireless and Universal Receiver models); afterwards it
   reconnects automatically. Browsers without WebHID are supported only if they expose the device as a game controller.
@@ -770,7 +782,8 @@ A4 landscape, with the patient data and the scan in every header:
 - **Implant list**: position, library range, system / model, size, length, diameters, abutment and inclination of
   every implant.
 - **One page per implant**: its details (implant, measured length / diameters for library models, abutment, jaw,
-  inclination, abutment axis, angles to its neighbours, distance to the nerves with a warning under 2 mm) next to
+  inclination, abutment axis, angles to its neighbours, distance to the nerves with a warning under 2 mm, the safety
+  margin – clear, or what comes inside it – while it is on) next to
   the three cross-sections, the axial and tangential slices, the 3D view and the panoramic, each enlarged while it
   is captured and cut around the implant.
 
@@ -1132,6 +1145,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/volumeTexture.ts`, `src/volumeTexWorker.ts` | The 3D view's half-float volume texture and brick maxima (empty-space skipping), made in a background worker |
 | `src/segment.ts` | Label grid, threshold region growing (seeds replayed in order), separation cuts (plane / panoramic) |
 | `src/nerve.ts` | Nerve canal model: point insertion, smooth centre line, implant-to-nerve distance |
+| `src/safety.ts` | Safety margin round implants: the setting (kept in the browser), the zones, overlapping margins and tooth roots inside them |
 | `mobile.html`, `src/mobile.ts`, `src/mobile.css` | Phone UI: MPR / Plan / 3D layouts, touch gestures, settings sheet |
 | `src/uiMode.ts` | Phone detection and the desktop/mobile preference (mirrored inline in `index.html`) |
 | `src/spacemouse.ts` | 3Dconnexion SpaceMouse input (WebHID reports, game-controller fallback) |

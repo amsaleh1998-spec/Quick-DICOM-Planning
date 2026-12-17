@@ -24,6 +24,7 @@ import {
 } from './math';
 import { Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
+import { SafetyConflict, SafetySetting, Zone, clampMargin, loadSafety, safetyConflicts, saveSafety, zoneOf, zoned } from './safety';
 import { TubeCollision, tubeCollisions } from './guide/collisions';
 import { GuidePlan, newGuideView } from './guide/guidePlan';
 import { PinWarning, pinWarnings } from './guide/pins';
@@ -181,6 +182,8 @@ export class App {
   defaultModel: string | null = null;
   /** new implants copy the axis of the selected implant */
   placeParallel = true;
+  /** the safety margin around implants (a preference kept in this browser, not in the plan) */
+  safety: SafetySetting = loadSafety();
 
   /** 3D rendering settings */
   vr = { mode: 'surface' as RenderMode, lo: 0, hi: 0 };
@@ -991,6 +994,32 @@ export class App {
     this.changed();
   }
 
+  /** Switch the safety margin on or off, or change it (mm); kept in this browser. */
+  setSafety(s: Partial<SafetySetting>) {
+    const next = { on: s.on ?? this.safety.on, mm: clampMargin(s.mm ?? this.safety.mm) };
+    if (next.on === this.safety.on && next.mm === this.safety.mm) return;
+    this.safety = next;
+    saveSafety(next);
+    this.changed();
+  }
+
+  /** The zones of the safety margin (none while it is off). */
+  safetyZones(): Zone[] {
+    return this.safety.on ? this.implants.filter(zoned).map((imp) => zoneOf(imp, this.safety.mm)) : [];
+  }
+
+  private safetyCache = new Map<number, { key: string; list: SafetyConflict[] }>();
+  /** What comes inside an implant's safety margin: another implant's margin, a tooth root (none while it is off). */
+  safetyConflicts(imp: Implant): SafetyConflict[] {
+    if (!this.safety.on || imp.pin) return [];
+    const key = this.implantsKey() + this.segKey();
+    const c = this.safetyCache.get(imp.id);
+    if (c && c.key === key) return c.list;
+    const list = safetyConflicts(this.implants, this.seg, imp, this.safety.mm);
+    this.safetyCache.set(imp.id, { key, list });
+    return list;
+  }
+
   private pinWarnCache = new Map<number, { key: string; list: PinWarning[] }>();
   /** What an anchor pin comes too close to: a nerve, a tooth root, an implant. */
   pinWarnings(pin: Implant): PinWarning[] {
@@ -1520,7 +1549,7 @@ export class App {
     const hasAb = this.implants.some((i) => i.abutment);
     // a library mesh arriving changes how the implant (and its abutment) is drawn
     const shapes = this.implants.map((i) => [i.lib ? libraryShape(i.lib.id) : 0, i.abutment?.lib ? libraryShape(i.abutment.lib.id) : 0]);
-    return JSON.stringify([this.implants, this.selectedId, hasAb ? [this.curve?.ctrl, this.frame] : 0, shapes]);
+    return JSON.stringify([this.implants, this.selectedId, hasAb ? [this.curve?.ctrl, this.frame] : 0, shapes, this.safety]);
   }
 
   // ---- segmentation -----------------------------------------------------------
