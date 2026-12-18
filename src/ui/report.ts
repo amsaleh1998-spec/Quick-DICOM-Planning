@@ -171,14 +171,23 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
     const other = r.a === imp ? r.b : r.a;
     pos.push([`Angle to ${other.name}`, `${r.implant.toFixed(1)}°${r.abutment !== null ? ` (abutments ${r.abutment.toFixed(1)}°)` : ''}`]);
   }
-  for (const { nerve, d } of app.nerveDistances(imp)) pos.push([`Distance to ${nerve.name}`, d <= 0 ? 'touches the nerve!' : `${mm(d, 1)}${d < 2 ? ' (< 2 mm)' : ''}`]);
+  const lim = imp.pin ? 2 : app.nerveLimit();
+  for (const { nerve, d } of app.nerveDistances(imp)) pos.push([`Distance to ${nerve.name}`, d <= 0 ? 'touches the nerve!' : `${mm(d, 1)}${d < lim ? ` (< ${lim} mm)` : ''}`]);
   if (!imp.pin && app.safety.on) {
     const hits = app.safetyConflicts(imp);
     const m = app.safety.mm;
     pos.push([
       `Safety margin (${mm(m, 1)})`,
       hits.length
-        ? hits.map((h) => (h.kind === 'root' ? `${h.with} inside it` : `${mm(h.d, 1)} from ${h.with} (< ${mm(2 * m, 1)}: the margins overlap)`)).join('; ')
+        ? hits
+            .map((h) =>
+              h.kind === 'root'
+                ? `${h.with} inside it`
+                : h.kind === 'nerve'
+                  ? `${h.d <= 0 ? 'touches' : mm(h.d, 1)} ${h.d <= 0 ? '' : 'from '}${h.with}: inside it`
+                  : `${mm(h.d, 1)} from ${h.with} (< ${mm(2 * m, 1)}: the margins overlap)`,
+            )
+            .join('; ')
         : 'clear',
     ]);
   }
@@ -578,7 +587,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
       for (const [k, v] of sec.rows) {
         pdf.setTextColor(...INK);
         pdf.text(k, lx, y);
-        const warn = /nerve|< 2 mm|runs into/.test(v);
+        const warn = /nerve|< \d+(\.\d+)? mm|runs into|inside it|margins overlap/.test(v);
         if (warn) pdf.setTextColor(200, 60, 40);
         const vv = pdf.splitTextToSize(v, lw - pdf.getTextWidth(k) - 4);
         pdf.text(vv, lx + lw, y, { align: 'right' });

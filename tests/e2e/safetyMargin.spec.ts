@@ -103,3 +103,57 @@ test('safety margin: zones, overlapping margins flagged, switched off and resize
   await expect(page.locator('#safety-on')).not.toBeChecked();
   await expect(page.locator('#safety-mm')).toHaveValue('2');
 });
+
+/** A nerve running past the implant's apex, `gap` mm from it (surface to surface; the nerve Ø 2.5). */
+const nerveBeside = (page: Page, gap: number) =>
+  page.evaluate((gap) => {
+    const a = window.app;
+    const q = a.implants[0];
+    const tip = q.center.map((c: number, k: number) => c + (q.axis[k] * q.length) / 2);
+    const F = a.frame;
+    const r = (q.apicalDiameter ?? q.diameter) / 2 + gap + 1.25;
+    const at = (t: number) => tip.map((v: number, k: number) => v + F[1][k] * t + F[0][k] * r);
+    a.nerves = [{ id: 77, name: 'Right IAN', side: 'right', pts: [at(-10), at(10)], diameter: 2.5, visible: true }];
+    a.changed();
+    return a.nerveDistances(q)[0].d;
+  }, gap);
+
+test('safety margin: a nerve inside it is flagged; the nerve warning widens with the margin', async ({ page }) => {
+  test.setTimeout(240_000);
+  await twoImplants(page);
+  // one implant: the first
+  await page.evaluate(() => {
+    const a = window.app;
+    a.implants.splice(1);
+    a.selectImplant(a.implants[0].id, false);
+    a.changed();
+  });
+  const first = page.locator('#implant-list li').first();
+
+  // 1 mm from the nerve: inside the 1.5 mm margin – one ⚠ (the margin's), the zone red
+  const d1 = await nerveBeside(page, 1);
+  expect(d1).toBeCloseTo(1, 0);
+  await expect.poll(() => page.evaluate(() => window.app.safetyConflicts(window.app.implants[0]).map((c: { kind: string }) => c.kind))).toEqual(['nerve']);
+  await expect(first.locator('.warn')).toHaveCount(1);
+  await expect(first.locator('.safety-warn')).toHaveAttribute('title', /the nerve Right IAN/);
+  await expect(page.locator('#imp-safety')).toContainText('from the nerve Right IAN: inside the 1.5 mm safety margin');
+
+  // 1.8 mm: outside the margin, but under the 2 mm the nerve always keeps
+  await nerveBeside(page, 1.8);
+  await expect(first.locator('.safety-warn')).toHaveCount(0);
+  await expect(first.locator('.warn')).toHaveAttribute('title', 'Closer than 2 mm to the nerve');
+
+  // 2.5 mm: clear – until the margin is 3 mm, which then also widens the nerve warning
+  await nerveBeside(page, 2.5);
+  await expect(first.locator('.warn')).toHaveCount(0);
+  await page.fill('#safety-mm', '3');
+  await page.press('#safety-mm', 'Enter');
+  await expect(first.locator('.safety-warn')).toHaveCount(1);
+  await expect(first.locator('.warn')).toHaveCount(1);
+  await expect(page.locator('#imp-info')).toContainText('(< 3 mm)');
+
+  // the margin off: back to the nerve's own 2 mm – 2.5 mm is clear
+  await page.uncheck('#safety-on');
+  await expect(first.locator('.warn')).toHaveCount(0);
+  await expect(page.locator('#imp-info')).not.toContainText('(<');
+});

@@ -1,7 +1,8 @@
 // The safety margin around implants: a zone the implant's body widened by the margin (1.5 mm at
 // first; on by default, switched and sized in the Implants panel, kept in this browser). Drawn in
 // every view; flagged when two implants' zones overlap (they stand closer than twice the margin –
-// 3 mm at 1.5 mm, the usual distance between implants) or a tooth root lies in a zone.
+// 3 mm at 1.5 mm, the usual distance between implants), a tooth root lies in a zone, or a traced
+// nerve comes closer than the margin.
 
 import { Implant, apexOf, apicalDiameterOf, platformOf } from './implant';
 import { Vec3, addScaled } from './math';
@@ -39,6 +40,9 @@ export function saveSafety(s: SafetySetting) {
   }
 }
 
+/** A nerve closer than this to an implant is flagged (mm): 2 mm, or the safety margin when it is on and wider. */
+export const nerveLimit = (s: SafetySetting, fixed: number) => (s.on ? Math.max(fixed, s.mm) : fixed);
+
 /** The implants that get a zone: implants (not anchor pins) that are shown. */
 export const zoned = (imp: Implant) => !imp.pin && !imp.hidden;
 
@@ -73,7 +77,7 @@ export function zoneOf(imp: Implant, m: number): Zone {
 }
 
 export interface SafetyConflict {
-  kind: 'implant' | 'root';
+  kind: 'implant' | 'root' | 'nerve';
   /** what comes too close, for messages */
   with: string;
   /** surface-to-surface distance, mm (0: touching or inside); NaN for a root (found by sampling) */
@@ -128,10 +132,14 @@ export function rootInZone(seg: LabelSource, z: Zone): string | null {
   return null;
 }
 
-/** Everything that comes inside an implant's zone (with the margin `m`). */
-export function safetyConflicts(implants: Implant[], seg: LabelSource, imp: Implant, m: number): SafetyConflict[] {
+/**
+ * Everything that comes inside an implant's zone (with the margin `m`): another implant's zone, a
+ * tooth root, a nerve (`nerves`: each traced nerve's name and its surface distance to the implant).
+ */
+export function safetyConflicts(implants: Implant[], seg: LabelSource, imp: Implant, m: number, nerves: { name: string; d: number }[] = []): SafetyConflict[] {
   if (imp.pin) return [];
   const out: SafetyConflict[] = [];
+  for (const n of nerves) if (n.d < m) out.push({ kind: 'nerve', with: `the nerve ${n.name}`, d: Math.max(0, n.d) });
   for (const o of implants) {
     if (o === imp || o.pin) continue;
     const d = implantGap(imp, o);
@@ -148,7 +156,9 @@ export function safetyText(list: SafetyConflict[], m: number): string {
     .map((c) =>
       c.kind === 'root'
         ? `A tooth root lies within the ${fmt(m)} mm safety margin (${c.with.replace(/^a tooth root \((.*)\)$/, '$1')}).`
-        : `${fmt(c.d)} mm from ${c.with}: closer than ${fmt(2 * m)} mm (the two safety margins overlap).`,
+        : c.kind === 'nerve'
+          ? `${c.d <= 0 ? 'Touches' : `${fmt(c.d)} mm from`} ${c.with}: inside the ${fmt(m)} mm safety margin.`
+          : `${fmt(c.d)} mm from ${c.with}: closer than ${fmt(2 * m)} mm (the two safety margins overlap).`,
     )
     .join(' ');
 }

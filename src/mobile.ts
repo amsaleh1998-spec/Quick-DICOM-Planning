@@ -5,7 +5,6 @@
 import { App } from './app';
 import { loadDicomFiles, setMaxVoxels } from './dicom';
 import { apicalDiameterOf, isTapered } from './implant';
-import { NERVE_SAFETY_MM } from './nerve';
 import { applyProjectState, readProject } from './project';
 import { setLabelGridBudget } from './segment';
 import { setUiPreference } from './uiMode';
@@ -382,10 +381,10 @@ function refresh() {
   // implants
   const imps = app.implants;
   $('m-implants-box').classList.toggle('hidden', !imps.length);
-  setList($('m-implants'), JSON.stringify([imps, app.selectedId, app.nerves.map((n) => n.pts)]), () =>
+  setList($('m-implants'), JSON.stringify([imps, app.selectedId, app.nerves.map((n) => n.pts), app.safety]), () =>
     imps.map((imp) => {
       const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
-      const near = app.nerveDistances(imp).filter((x) => x.d < NERVE_SAFETY_MM);
+      const near = app.nerveDistances(imp).filter((x) => x.d < app.nerveLimit());
       const warn = near.length ? `<span class="m-warn">⚠ ${near.map((x) => `${Math.max(0, x.d).toFixed(1)} mm to ${esc(x.nerve.name)}`).join(', ')}</span>` : '';
       const ab = imp.abutment ? ` · ${imp.abutment.lib ? esc(imp.abutment.lib.name) : `MUA ${imp.abutment.angle}°`}` : '';
       const e = li(

@@ -1,9 +1,9 @@
 // The safety margin round implants: the zone's shape, when two implants' margins overlap, a tooth
-// root inside a zone, and the setting kept in the browser.
+// root or a nerve inside a zone, and the setting kept in the browser.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createImplant } from '../../src/implant';
 import type { Vec3 } from '../../src/math';
-import { LabelSource, SAFETY_DEFAULT, clampMargin, implantGap, loadSafety, rootInZone, safetyConflicts, safetyText, saveSafety, zoneOf } from '../../src/safety';
+import { LabelSource, SAFETY_DEFAULT, clampMargin, implantGap, loadSafety, nerveLimit, rootInZone, safetyConflicts, safetyText, saveSafety, zoneOf } from '../../src/safety';
 
 /** An implant standing upright (platform up), its platform centre at (x, y, 0). */
 function upright(x: number, y: number, d = 4, length = 10) {
@@ -75,6 +75,22 @@ describe('the safety margin', () => {
     // a segment not named as teeth does not count
     const other: LabelSource = { ...teeth(0), segments: [{ id: 7, name: 'Mandible', voxels: 1000 }] };
     expect(rootInZone(other, zoneOf(imp, 1.5))).toBeNull();
+  });
+
+  it('a nerve closer than the margin is flagged; the nerve warning widens with the margin', () => {
+    const imp = upright(0, 0);
+    const hit = safetyConflicts([imp], noLabels, imp, 1.5, [{ name: 'Right IAN', d: 1.2 }, { name: 'Left IAN', d: 1.6 }]);
+    expect(hit).toEqual([{ kind: 'nerve', with: 'the nerve Right IAN', d: 1.2 }]);
+    expect(safetyText(hit, 1.5)).toBe('1.2 mm from the nerve Right IAN: inside the 1.5 mm safety margin.');
+    // touching (or inside): told so
+    const touch = safetyConflicts([imp], noLabels, imp, 1.5, [{ name: 'Right IAN', d: -0.3 }]);
+    expect(safetyText(touch, 1.5)).toBe('Touches the nerve Right IAN: inside the 1.5 mm safety margin.');
+    // a wider margin reaches further
+    expect(safetyConflicts([imp], noLabels, imp, 2, [{ name: 'Left IAN', d: 1.6 }])).toHaveLength(1);
+    // the nerve warning: 2 mm, or the margin while it is on and wider
+    expect(nerveLimit({ on: true, mm: 1.5 }, 2)).toBe(2);
+    expect(nerveLimit({ on: true, mm: 3 }, 2)).toBe(3);
+    expect(nerveLimit({ on: false, mm: 3 }, 2)).toBe(2);
   });
 
   describe('the setting', () => {

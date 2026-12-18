@@ -7,7 +7,6 @@ import { toothOfName } from '../teeth';
 import { archTeeth } from './archChart';
 import { MAX_IMPLANT_LENGTH, MUA_HEIGHTS, apicalDiameterOf, isTapered, setApicalDiameter, setCoronalDiameter } from '../implant';
 import { safetyText } from '../safety';
-import { NERVE_SAFETY_MM } from '../nerve';
 import { LibSystem, findModel, implantIndex, loadImplantIndex, modelId, nearestSize, preloadSystems, setOnMeshesLoaded } from '../implantLibrary';
 import { $, EYE, EYE_OFF, app, clampNum, escapeHtml } from './shell';
 import { chooseLibraryFile } from './libraryPanel';
@@ -400,12 +399,15 @@ export function refreshImplantsPanel() {
     }
     const ab = imp.abutment ? (imp.abutment.lib ? ` · ${imp.abutment.lib.name}` : ` · MUA ${imp.abutment.angle}°/${imp.abutment.gingivalHeight}`) : '';
     const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
-    const near = app.nerveDistances(imp).some((x) => x.d < NERVE_SAFETY_MM);
+    const lim = app.nerveLimit();
+    const near = app.nerveDistances(imp).some((x) => x.d < lim);
     const tubeHit = app.tubeCollisions(imp).length > 0;
     const pinWarn = imp.pin ? app.pinWarnings(imp) : [];
     const safe = app.safetyConflicts(imp);
+    // a nerve inside the safety margin is told there (one ⚠, not two)
+    const nerveInMargin = safe.some((w) => w.kind === 'nerve');
     const warn =
-      (near ? ' <span class="warn" title="Closer than 2 mm to the nerve">⚠</span>' : '') +
+      (near && !nerveInMargin ? ` <span class="warn" title="Closer than ${lim} mm to the nerve">⚠</span>` : '') +
       (tubeHit ? ' <span class="warn" title="Its guide tube runs into something (see Guide tube)">⚠</span>' : '') +
       (pinWarn.length ? ` <span class="warn" title="${escapeHtml(pinWarn.map((w) => w.with).join(', '))}">⚠</span>` : '') +
       (safe.length ? ` <span class="warn safety-warn" title="${escapeHtml(`Inside the safety margin: ${safe.map((w) => w.with).join(', ')}`)}">⚠</span>` : '');
@@ -459,11 +461,10 @@ export function refreshImplantsPanel() {
       const t = (Math.acos(Math.min(1, Math.abs(d[0] * app.frame[2][0] + d[1] * app.frame[2][1] + d[2] * app.frame[2][2]))) * 180) / Math.PI;
       lines.push(`Abutment axis ${t.toFixed(1)}° from vertical`);
     }
+    const lim = app.nerveLimit();
     const nerveLines = app.nerveDistances(sel).map(
       ({ nerve, d }) =>
-        `<div class="${d < NERVE_SAFETY_MM ? 'warn' : ''}">${escapeHtml(nerve.name)}: ${d <= 0 ? 'touches the nerve!' : `${d.toFixed(1)} mm`}${
-          d > 0 && d < NERVE_SAFETY_MM ? ` (&lt; ${NERVE_SAFETY_MM} mm)` : ''
-        }</div>`,
+        `<div class="${d < lim ? 'warn' : ''}">${escapeHtml(nerve.name)}: ${d <= 0 ? 'touches the nerve!' : `${d.toFixed(1)} mm`}${d > 0 && d < lim ? ` (&lt; ${lim} mm)` : ''}</div>`,
     );
     const safeText = safetyText(app.safetyConflicts(sel), app.safety.mm);
     $('imp-info').innerHTML =

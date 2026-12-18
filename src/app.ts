@@ -22,9 +22,9 @@ import {
   toFrame,
   addScaled,
 } from './math';
-import { Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
+import { NERVE_SAFETY_MM, Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
-import { SafetyConflict, SafetySetting, Zone, clampMargin, loadSafety, safetyConflicts, saveSafety, zoneOf, zoned } from './safety';
+import { SafetyConflict, SafetySetting, Zone, clampMargin, loadSafety, nerveLimit, safetyConflicts, saveSafety, zoneOf, zoned } from './safety';
 import { TubeCollision, tubeCollisions } from './guide/collisions';
 import { GuidePlan, newGuideView } from './guide/guidePlan';
 import { PinWarning, pinWarnings } from './guide/pins';
@@ -1003,6 +1003,11 @@ export class App {
     this.changed();
   }
 
+  /** How close to a nerve an implant may come before it is flagged (mm): 2 mm, or a wider safety margin while it is on. */
+  nerveLimit(): number {
+    return nerveLimit(this.safety, NERVE_SAFETY_MM);
+  }
+
   /** The zones of the safety margin (none while it is off). */
   safetyZones(): Zone[] {
     return this.safety.on ? this.implants.filter(zoned).map((imp) => zoneOf(imp, this.safety.mm)) : [];
@@ -1015,7 +1020,8 @@ export class App {
     const key = this.implantsKey() + this.segKey();
     const c = this.safetyCache.get(imp.id);
     if (c && c.key === key) return c.list;
-    const list = safetyConflicts(this.implants, this.seg, imp, this.safety.mm);
+    const nerves = this.nerveDistances(imp).map(({ nerve, d }) => ({ name: nerve.name, d }));
+    const list = safetyConflicts(this.implants, this.seg, imp, this.safety.mm, nerves);
     this.safetyCache.set(imp.id, { key, list });
     return list;
   }
