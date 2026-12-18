@@ -26,6 +26,7 @@ in vec3 vCol;
 uniform vec3 uEye;
 uniform vec3 uColor;
 uniform float uOpacity;
+uniform float uRim;
 uniform int uUseVertexColor;
 out vec4 outColor;
 void main() {
@@ -37,7 +38,9 @@ void main() {
   vec3 base = uUseVertexColor == 1 ? vCol : uColor;
   vec3 h = normalize(L + L);
   float spec = pow(max(abs(dot(n, h)), 0.0), 40.0) * 0.18;
-  outColor = vec4(base * (0.28 + 0.72 * diff) + spec, uOpacity);
+  // uRim: more opaque where the surface turns away (a translucent shell's outline)
+  float rim = 1.0 - abs(d);
+  outColor = vec4(base * (0.28 + 0.72 * diff) + spec, min(1.0, uOpacity + uRim * rim * rim));
 }`;
 
 // picking: distance from the eye packed into rgb (24 bit), mesh id in alpha
@@ -93,7 +96,7 @@ export class MeshGL {
       return p;
     };
     this.prog = link(FS);
-    for (const n of ['uMVP', 'uEye', 'uColor', 'uOpacity', 'uUseVertexColor']) this.loc[n] = gl.getUniformLocation(this.prog, n);
+    for (const n of ['uMVP', 'uEye', 'uColor', 'uOpacity', 'uRim', 'uUseVertexColor']) this.loc[n] = gl.getUniformLocation(this.prog, n);
     this.pickProg = link(PICK_FS);
     for (const n of ['uMVP', 'uEye', 'uFar', 'uId']) this.pickLoc[n] = gl.getUniformLocation(this.pickProg, n);
   }
@@ -169,7 +172,7 @@ export class MeshGL {
     gl.bindVertexArray(null);
   }
 
-  draw(key: unknown, mvp: Float32Array, eye: Vec3, opts: { color: [number, number, number]; opacity: number; vertexColors: boolean }) {
+  draw(key: unknown, mvp: Float32Array, eye: Vec3, opts: { color: [number, number, number]; opacity: number; vertexColors: boolean; rim?: number }) {
     const m = this.meshes.get(key);
     if (!m) return;
     const gl = this.gl;
@@ -178,6 +181,7 @@ export class MeshGL {
     gl.uniform3fv(this.loc.uEye, eye);
     gl.uniform3f(this.loc.uColor, opts.color[0] / 255, opts.color[1] / 255, opts.color[2] / 255);
     gl.uniform1f(this.loc.uOpacity, opts.opacity);
+    gl.uniform1f(this.loc.uRim, opts.rim ?? 0);
     gl.uniform1i(this.loc.uUseVertexColor, opts.vertexColors && m.hasCol ? 1 : 0);
     gl.bindVertexArray(m.vao);
     gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);

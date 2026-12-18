@@ -181,15 +181,17 @@ lower teeth and mandibular canals in one go, with the DentalSegmentator model by
 **Safety margin round the implants** (Implants panel, under the list)
 - **On at 1.5 mm** at first; the box switches it off, the field sets the margin (0.1–10 mm). Kept in this browser
   as a preference (not in the plan), so it stays as set for every patient.
-- Each implant (not an anchor pin) gets a **zone**: its body widened by the margin – from the platform to the margin
-  past the apex, as wide as the implant plus the margin all round. It is drawn in the implant's colour in every view:
-  a faint band outlined in the slices (axial, cross-sections, tangential, MPR), a dashed outline in the panoramic and a
-  faint shell in 3D that shows through the bone.
+- Each implant (not an anchor pin) gets a **zone**: every point within the margin of the implant – its outline
+  widened by the margin all round, following its shape: the taper of a tapered implant (the sides stay parallel to
+  the body), a library implant's real outline from its model (collar, shoulders, threads), the margin above the
+  platform and past the apex with rounded ends. It is drawn in the implant's colour in every view: a faint band
+  outlined in the slices (axial, cross-sections, tangential, MPR), a dashed outline in the panoramic and a faint shell
+  in 3D that shows through the bone.
 - **Flagged** (⚠ in the list, a line under the selected implant, the zone drawn red, a row in the report) when two
   implants stand closer than **twice the margin** – their zones overlap; 3 mm at 1.5 mm, the usual distance between
   implants – when a **tooth root** (a teeth segment) lies inside the zone, or when a **traced nerve** comes closer
-  than the margin. The distance between implants is the shortest one between their bodies, taken at their widest
-  diameter (on the safe side for tapered implants); to a nerve, the same surface-to-surface distance as below.
+  than the margin. The distance between implants is the shortest one between their bodies, following their outlines
+  (a library implant's model included); to a nerve, the same surface-to-surface distance as below.
 - Nerves keep their own **2 mm** warning whatever the margin; a margin wider than 2 mm widens it (a 3 mm margin flags
   a nerve 2.5 mm away). Switched off, the nerve warning is 2 mm again.
 
@@ -1150,7 +1152,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/volumeTexture.ts`, `src/volumeTexWorker.ts` | The 3D view's half-float volume texture and brick maxima (empty-space skipping), made in a background worker |
 | `src/segment.ts` | Label grid, threshold region growing (seeds replayed in order), separation cuts (plane / panoramic) |
 | `src/nerve.ts` | Nerve canal model: point insertion, smooth centre line, implant-to-nerve distance |
-| `src/safety.ts` | Safety margin round implants: the setting (kept in the browser), the zones, overlapping margins, tooth roots and nerves inside them |
+| `src/safety.ts` | Safety margin round implants: the setting (kept in the browser), implant outlines (generic or from a library model), the zones as true offsets of them (and their 3D mesh), overlapping margins, tooth roots and nerves inside them |
 | `mobile.html`, `src/mobile.ts`, `src/mobile.css` | Phone UI: MPR / Plan / 3D layouts, touch gestures, settings sheet |
 | `src/uiMode.ts` | Phone detection and the desktop/mobile preference (mirrored inline in `index.html`) |
 | `src/spacemouse.ts` | 3Dconnexion SpaceMouse input (WebHID reports, game-controller fallback) |

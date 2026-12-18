@@ -16,6 +16,7 @@ import { Reorient3d } from './reorient3d';
 import { ImplantEditor } from './implantEdit';
 import { Implant, implantParts, platformOf } from '../implant';
 import { vertexNormals } from '../meshio';
+import { zoneMesh } from '../safety';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { reducedMotion } from '../ui/motion';
 
@@ -67,6 +68,8 @@ uniform int uScanOn;
 uniform sampler2D uImpCol;
 uniform sampler2D uImpDepth;
 uniform int uImpOn;
+uniform sampler2D uZoneCol;
+uniform int uZoneOn;
 uniform float uNear, uFar;
 // empty-space skipping: the largest value of every brick (8 texels a side); a ray jumps over bricks
 // that cannot reach what it looks for – to the first of its regular steps beyond, so every sample it
@@ -223,9 +226,6 @@ void main() {
   float tGuide = 1e20;
   vec3 nGuide = vec3(0.0);
   vec3 cGuide = vec3(0.0);
-  float tSafe = 1e20;
-  vec3 nSafe = vec3(0.0);
-  vec3 cSafe = vec3(0.0);
   // library implants (C.w < 0) are drawn from their meshes below, not as cones
   for (int i = 0; i < ${MAX_CYL}; i++) {
     if (i >= uNumCyl) break;
@@ -235,10 +235,7 @@ void main() {
     float half_ = abs(B.w);
     vec4 h = coneHit(ro, rd, A.xyz - B.xyz * half_, A.xyz + B.xyz * half_, A.w, abs(C.w));
     if (h.x <= 0.0) continue;
-    if (B.w < 0.0 && C.w < 0.0) {
-      // a safety-margin zone (both marks negative)
-      if (h.x < tSafe) { tSafe = h.x; nSafe = h.yzw; cSafe = C.rgb; }
-    } else if (B.w < 0.0) {
+    if (B.w < 0.0) {
       if (h.x < tGuide) { tGuide = h.x; nGuide = h.yzw; cGuide = C.rgb; }
     } else if (C.w < 0.0) {
       continue;
@@ -494,10 +491,10 @@ void main() {
     bool covered = tCyl > tSurf + 0.05 || tS < tCyl - 0.05 || (uMode != 0 && acc.a > 0.3);
     if (covered) col = mix(col, shade(cCyl, nCyl, rd, L, 0.45), 0.8);
   }
-  // safety margins: a faint shell round each implant, stronger at its rim, over everything
-  if (tSafe < 1e19) {
-    float rim = 1.0 - abs(dot(nSafe, rd));
-    col = mix(col, shade(cSafe, nSafe, rd, L, 0.15), 0.1 + 0.4 * rim * rim);
+  // safety margins: a faint shell following each implant, stronger at its rim, over everything
+  if (uZoneOn == 1) {
+    vec4 zc = texture(uZoneCol, gl_FragCoord.xy / uRes);
+    if (zc.a > 0.0) col = mix(col, zc.rgb, zc.a);
   }
   // prosthetic axes: always visible, over everything
   if (tGuide < 1e19) col = mix(col, shade(cGuide, nGuide, rd, L, 0.3), 0.42);
@@ -555,6 +552,11 @@ export class View3D extends View {
   private impColTex: WebGLTexture | null = null;
   private impDepthTex: WebGLTexture | null = null;
   private impFboSize = '';
+  /** the safety margins' zones, rasterised on their own (colour with opacity, the nearest surface) */
+  private zoneFbo: WebGLFramebuffer | null = null;
+  private zoneColTex: WebGLTexture | null = null;
+  private zoneDepthRb: WebGLRenderbuffer | null = null;
+  private zoneFboSize = '';
   private uploaded = new WeakMap<object, string>();
   /** the world vertices a library abutment's GPU mesh was made from (new ones: uploaded again) */
   private uploadedAb = new WeakMap<object, Float32Array>();
@@ -620,7 +622,7 @@ export class View3D extends View {
         'uVol', 'uTexScale', 'uTexOffset', 'uTexel', 'uBoxMax', 'uCam', 'uRight', 'uUp', 'uFwd', 'uTanHalf', 'uRes',
         'uFrame', 'uOrigin', 'uCropMin', 'uCropMax', 'uLo', 'uHi', 'uStep', 'uOpac', 'uWC', 'uWW', 'uMode', 'uNumCyl', 'uCyl',
         'uLab', 'uSegTab', 'uLabInv', 'uLabMax', 'uSegOn', 'uShowUnseg', 'uMarg', 'uNerve', 'uNumNerve', 'uNerveMin', 'uNerveMax', 'uNerveCol',
-        'uScanCol', 'uScanDepth', 'uScanOn', 'uNear', 'uFar', 'uImpCol', 'uImpDepth', 'uImpOn',
+        'uScanCol', 'uScanDepth', 'uScanOn', 'uNear', 'uFar', 'uImpCol', 'uImpDepth', 'uImpOn', 'uZoneCol', 'uZoneOn',
         'uBrick', 'uBrickSize', 'uBrickMax', 'uSkip', 'uSkipThr',
       ];
       for (const n of names) this.uni[n] = gl.getUniformLocation(p, n);
@@ -642,6 +644,9 @@ export class View3D extends View {
         this.impFbo = gl.createFramebuffer();
         this.impColTex = this.makeTex(gl.TEXTURE_2D);
         this.impDepthTex = this.makeTex(gl.TEXTURE_2D);
+        this.zoneFbo = gl.createFramebuffer();
+        this.zoneColTex = this.makeTex(gl.TEXTURE_2D);
+        this.zoneDepthRb = gl.createRenderbuffer();
       } catch (e) {
         console.warn('Scan rendering unavailable', e);
         this.meshGl = null;
@@ -1596,17 +1601,12 @@ export class View3D extends View {
         c.kind === 'sleeve';
       cyl.set([...c.center, c.r0, ...c.axis, half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
     });
-    // the safety margins' zones after the parts (both marks negative: drawn as a faint shell)
-    const zones = app.safetyZones().slice(0, MAX_CYL - parts.length);
-    zones.forEach((z, k) => {
-      const col = app.safetyConflicts(z.implant).length ? COLLISION_COLOR : z.implant.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
-      cyl.set([...z.center, z.r0, ...z.axis, -z.half, col[0] / 255, col[1] / 255, col[2] / 255, -Math.max(z.r1, 1e-3)], (parts.length + k) * 12);
-    });
-    gl.uniform1i(u.uNumCyl, parts.length + zones.length);
+    gl.uniform1i(u.uNumCyl, parts.length);
     gl.uniform4fv(u.uCyl, cyl);
     const segOn = this.bindSegmentation();
     const scansOn = this.drawScans(cam.pos, W, H);
     const impOn = this.drawImplantMeshes(cam.pos, W, H);
+    const zoneOn = this.drawZones(cam.pos, W, H);
     gl.useProgram(this.prog);
     gl.viewport(0, 0, W, H);
     gl.uniform1i(u.uScanOn, scansOn ? 1 : 0);
@@ -1623,6 +1623,10 @@ export class View3D extends View {
     gl.activeTexture(gl.TEXTURE9);
     gl.bindTexture(gl.TEXTURE_2D, this.impDepthTex);
     gl.uniform1i(u.uImpDepth, 9);
+    gl.uniform1i(u.uZoneOn, zoneOn ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE11);
+    gl.bindTexture(gl.TEXTURE_2D, this.zoneColTex);
+    gl.uniform1i(u.uZoneCol, 11);
     gl.uniform1f(u.uNear, SCAN_NEAR);
     gl.uniform1f(u.uFar, SCAN_FAR);
     // empty-space skipping: below the lowest threshold anything visible is drawn from, a brick is empty
@@ -1644,6 +1648,48 @@ export class View3D extends View {
     gl.uniform1f(u.uSkipThr, thr);
     gl.activeTexture(gl.TEXTURE0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  /** Rasterise the safety margins' zones (their nearest surface, translucent) into their own target. */
+  private drawZones(camPos: Vec3, W: number, H: number): boolean {
+    const gl = this.gl!;
+    const mg = this.meshGl;
+    const app = this.app;
+    if (!mg || !this.zoneFbo) return false;
+    const zones = app.safetyZones();
+    if (!zones.length) return false;
+    const size = `${W}x${H}`;
+    if (size !== this.zoneFboSize) {
+      gl.bindTexture(gl.TEXTURE_2D, this.zoneColTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this.zoneDepthRb);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, H);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.zoneFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.zoneColTex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.zoneDepthRb);
+      this.zoneFboSize = size;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.zoneFbo);
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearDepth(1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    const mvp = viewProjection(camPos, this.right, this.up, this.fwd, FOV, W / Math.max(1, H), SCAN_NEAR, SCAN_FAR);
+    for (const z of zones) {
+      // keyed by the zone (a moved implant or a new margin makes a new one)
+      if (!mg.has(z)) {
+        const m = zoneMesh(z);
+        mg.upload(z, m.pos, vertexNormals(m.pos, m.idx), m.idx, null);
+      }
+      const imp = z.implant;
+      const col = app.safetyConflicts(imp).length ? COLLISION_COLOR : imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      mg.draw(z, mvp, camPos, { color: col, opacity: 0.1, rim: 0.4, vertexColors: false });
+    }
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return true;
   }
 
   /** Rasterise the library implants' meshes into their own colour / depth target. */
@@ -1740,7 +1786,7 @@ export class View3D extends View {
       onModel && gv.windows ? { m: gv.windows, color: WINDOW_COLOR, opacity: 0.9 } : null,
       gv.showGuide && gv.guide ? { m: gv.guide, color: GUIDE_COLOR, opacity: 0.96 } : null,
     ].filter((x) => x !== null);
-    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes, ...guideMeshes.map((g) => g.m)]));
+    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes, ...guideMeshes.map((g) => g.m), ...app.safetyZones()]));
     if (!scans.length && !teeth.length && !guideMeshes.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.scanFboSize) {

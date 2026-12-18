@@ -12,6 +12,7 @@ import { drawPanoWax, waxAt } from './waxContours';
 import { silhouette, sideOf, silhouetteOf } from './implantSections';
 import { drawPanoCuts, drawPanoSolids, partColor } from './panoImplants';
 import { libraryShape, meshOf } from '../implantLibrary';
+import { profileAt, profileEnd } from '../safety';
 import type { WaxViewAdapter } from './waxupEdit';
 import { CURVE_COLOR } from '../colors';
 
@@ -1062,16 +1063,23 @@ export class PanoView extends View {
     for (const z of app.safetyZones()) {
       const imp = z.implant;
       const col = app.safetyConflicts(imp).length ? COLLISION_COLOR : imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
-      const a = this.project(addScaled(z.center, z.axis, -z.half));
-      const b = this.project(addScaled(z.center, z.axis, z.half));
+      // the outline: the zone's radius each side of the projected axis, every 0.2 mm along it
+      const Z = z.zone;
+      const lo = Z.h0, hi = profileEnd(Z);
+      const n = Math.max(2, Math.ceil((hi - lo) / 0.2));
+      const a = this.project(addScaled(z.origin, z.axis, lo));
+      const b = this.project(addScaled(z.origin, z.axis, hi));
       const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
       const nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
-      const ra = z.r0 / this.vs.scale, rb = z.r1 / this.vs.scale;
+      const side: [number, number, number][] = [];
+      for (let i = 0; i <= n; i++) {
+        const hh = lo + ((hi - lo) * i) / n;
+        const q = this.project(addScaled(z.origin, z.axis, hh));
+        side.push([q.x, q.y, Math.max(0, profileAt(Z, hh)) / this.vs.scale]);
+      }
       o.beginPath();
-      o.moveTo(a.x + nx * ra, a.y + ny * ra);
-      o.lineTo(b.x + nx * rb, b.y + ny * rb);
-      o.lineTo(b.x - nx * rb, b.y - ny * rb);
-      o.lineTo(a.x - nx * ra, a.y - ny * ra);
+      side.forEach(([x, y, r], i) => (i ? o.lineTo(x + nx * r, y + ny * r) : o.moveTo(x + nx * r, y + ny * r)));
+      for (let i = side.length - 1; i >= 0; i--) o.lineTo(side[i][0] - nx * side[i][2], side[i][1] - ny * side[i][2]);
       o.closePath();
       o.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.08)`;
       o.fill();

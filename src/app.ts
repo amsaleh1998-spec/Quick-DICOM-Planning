@@ -24,7 +24,7 @@ import {
 } from './math';
 import { NERVE_SAFETY_MM, Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
-import { SafetyConflict, SafetySetting, Zone, clampMargin, loadSafety, nerveLimit, safetyConflicts, saveSafety, zoneOf, zoned } from './safety';
+import { Profile, SafetyConflict, SafetySetting, Zone, clampMargin, genericProfile, loadSafety, meshProfile, nerveLimit, safetyConflicts, saveSafety, zoneOf, zoned } from './safety';
 import { TubeCollision, tubeCollisions } from './guide/collisions';
 import { GuidePlan, newGuideView } from './guide/guidePlan';
 import { PinWarning, pinWarnings } from './guide/pins';
@@ -1008,9 +1008,25 @@ export class App {
     return nerveLimit(this.safety, NERVE_SAFETY_MM);
   }
 
+  /** An implant's outline round its axis: its library mesh's, or its generic shape's. */
+  implantProfile(imp: Implant): Profile {
+    const m = imp.lib ? meshOf(imp.lib.id) : null;
+    return m ? meshProfile(m) : genericProfile(imp);
+  }
+
+  private zoneCache = new WeakMap<Implant, { key: string; zone: Zone }>();
   /** The zones of the safety margin (none while it is off). */
   safetyZones(): Zone[] {
-    return this.safety.on ? this.implants.filter(zoned).map((imp) => zoneOf(imp, this.safety.mm)) : [];
+    if (!this.safety.on) return [];
+    const m = this.safety.mm;
+    return this.implants.filter(zoned).map((imp) => {
+      const key = JSON.stringify([imp.center, imp.axis, imp.length, imp.diameter, imp.apicalDiameter, imp.lib?.id, imp.lib ? libraryShape(imp.lib.id) : 0, m]);
+      const c = this.zoneCache.get(imp);
+      if (c && c.key === key) return c.zone;
+      const zone = zoneOf(imp, m, this.implantProfile(imp));
+      this.zoneCache.set(imp, { key, zone });
+      return zone;
+    });
   }
 
   private safetyCache = new Map<number, { key: string; list: SafetyConflict[] }>();
@@ -1021,7 +1037,7 @@ export class App {
     const c = this.safetyCache.get(imp.id);
     if (c && c.key === key) return c.list;
     const nerves = this.nerveDistances(imp).map(({ nerve, d }) => ({ name: nerve.name, d }));
-    const list = safetyConflicts(this.implants, this.seg, imp, this.safety.mm, nerves);
+    const list = safetyConflicts(this.implants, this.seg, imp, this.safety.mm, nerves, (i) => this.implantProfile(i));
     this.safetyCache.set(imp.id, { key, list });
     return list;
   }
