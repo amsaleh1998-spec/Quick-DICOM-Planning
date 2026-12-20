@@ -960,7 +960,10 @@ oriented.
 
 ## Windows app (Quick DICOM Planning for Windows)
 
-The same app as a program of its own: [download the installer](https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/latest)
+The same app as a program of its own. On Windows the website offers it – **Get the Windows app** on the start screen,
+**Settings → Desktop → Windows app**, and first in the install instructions – with a button that downloads the latest
+installer straight away (looked up on GitHub when offered; the release page when GitHub cannot be reached). Or
+[download the installer](https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/latest)
 (`Quick-DICOM-Planning-Setup-<version>.exe`) and run it – for the current user, no admin rights, into
 `%LOCALAPPDATA%\Programs\QuickDICOMPlanning` (another folder can be chosen). Start menu and desktop shortcuts, and `.qdp` projects open in it with a double-click.
 
@@ -1176,7 +1179,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/main.ts` | Desktop entry: top bar, window / level, and the redraw that refreshes every panel when the state changes |
 | `src/ui/shell.ts` | The `App` instance, status bar, loading overlay and small HTML helpers shared by all panels |
 | `src/ui/layout.ts`, `src/ui/planLayout.ts` | The two layouts, mode tabs, panel rail and start screen visibility; ② Plan's resizable tiles |
-| `desktop/`, `src/desktop.ts`, `src/ui/desktopUi.ts` | The Windows app: the Electron program (serving the app, graphics card, files, update look-up), its installer settings and tests; the app's side (Settings section, new-version note) |
+| `desktop/`, `src/desktop.ts`, `src/ui/desktopUi.ts`, `src/ui/windowsApp.ts` | The Windows app: the Electron program (serving the app, graphics card, files, update look-up), its installer settings and tests; the app's side (Settings section, new-version note) |
 | `src/offline.ts`, `src/ui/offlineUi.ts`, `src/ai/modelCache.ts` | Offline use: the build's file list, downloading it into the cache, the AI model's own cache; the Settings section |
 | `src/ui/lazy.ts`, `src/ui/waxLoad.ts`, `src/views/waxEditorClass.ts`, `src/viewerRegistry.ts` | Parts loaded when first used: loading note, offline message; the waxup editing and panel; the open mesh viewers (for the SpaceMouse) |
 | `src/ui/files.ts`, `src/ui/save.ts` | Opening scans and projects (Open menu, Recent, drag & drop, files double-clicked in Explorer / Finder), saving and file delivery |

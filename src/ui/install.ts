@@ -2,6 +2,8 @@
 
 import { $, escapeHtml, setStatus } from './shell';
 import { IS_DESKTOP } from '../desktop';
+import { bindWindowsAppDownload, windowsAppSection } from './windowsApp';
+import { closePopovers } from './popover';
 
 export const OS_WIN = /Windows/.test(navigator.userAgent);
 export const OS_MAC = !OS_WIN && /Macintosh|Mac OS X/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
@@ -22,6 +24,13 @@ if (isStandalone() && (OS_WIN || OS_MAC)) {
   $('btn-helper').textContent = OS_MAC ? 'Mac helper' : 'Windows helper';
 }
 $('btn-helper').onclick = () => showHelperHelp();
+// on Windows, in the browser: offer the Windows app (start screen and Settings)
+if (OS_WIN && !IS_DESKTOP) {
+  $('btn-winapp-get').classList.remove('hidden');
+  $('start-winapp').classList.remove('hidden');
+}
+$('btn-winapp-get').onclick = () => showWindowsApp();
+$('btn-start-winapp').onclick = () => showWindowsApp();
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   if (IS_DESKTOP) return;
@@ -40,6 +49,7 @@ function hideInstallHelp() {
   if (infoModal) infoModal.style.display = 'none';
 }
 function showInfoModal(title: string, body: string) {
+  closePopovers(); // (opened from Settings: Esc then closes this, not the menu behind it)
   if (!infoModal) {
     infoModal = document.createElement('div');
     infoModal.className = 'modal-backdrop';
@@ -119,6 +129,7 @@ async function downloadHelper() {
   }
 }
 function bindHelperButtons() {
+  infoModal?.querySelectorAll<HTMLButtonElement>('.winapp-open').forEach((b) => (b.onclick = () => showWindowsApp()));
   infoModal?.querySelectorAll<HTMLButtonElement>('.dl-helper').forEach((b) => (b.onclick = () => downloadHelper()));
   infoModal?.querySelectorAll<HTMLButtonElement>('.copy-cmd').forEach(
     (b) =>
@@ -135,6 +146,10 @@ function bindHelperButtons() {
         setTimeout(() => (b.textContent = 'Copy'), 2000);
       }),
   );
+}
+export function showWindowsApp() {
+  showInfoModal('Quick DICOM Planning for Windows', windowsAppSection());
+  if (infoModal) void bindWindowsAppDownload(infoModal);
 }
 export function showHelperHelp() {
   showInfoModal('Open whole scans with a double-click', helperSection());
@@ -171,9 +186,15 @@ function showInstallHelp() {
     : `After installing, right-click any <b>.dcm</b> file in Windows Explorer → <b>Open with</b> →
         <b>Choose another app</b> → <b>QDP</b> (the installed app) and tick <b>Always use this app</b> – and the same
         once for a <b>.qdp</b> project.`;
+  const winApp =
+    OS_WIN && !inFrame
+      ? `<p><b>On Windows, simplest:</b> the Windows app – it works offline and uses the fast graphics card by itself.
+          <button class="winapp-open">Get the Windows app</button></p>
+        <h3>Or install it from the browser</h3>`
+      : '';
   showInfoModal(
     'Install Quick DICOM Planning',
-    `${steps}
+    `${winApp}${steps}
       <p class="muted">${after}</p>
       ${(OS_WIN || OS_MAC) && !inFrame ? helperSection() : ''}`,
   );

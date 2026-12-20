@@ -723,6 +723,7 @@
               </div>
             </div>
             <p class="start-note"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>Scans are opened from your computer and stay there – nothing is uploaded.</p>
+            <p id="start-winapp" class="start-winapp hidden"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3.2l5-.7v5H2zM8 2.4l6-.9v6H8zM2 8.5h5v5l-5-.7zM8 8.5h6v6l-6-.9z" fill="currentColor"/></svg>On Windows? The Windows app works offline and uses your graphics card. <button id="btn-start-winapp">Get the Windows app</button></p>
             <p class="start-disclaimer" role="note"><b>For demonstration and educational purposes only.</b> Not a medical device – not for diagnosis,
               treatment planning or any clinical use. It works with open-source or generic libraries only (implants, teeth, AI model).</p>
           </div>
@@ -825,6 +826,7 @@
       <div id="settings-desktop">
       <div class="pop-hd">Desktop</div>
       <div class="row">
+        <button id="btn-winapp-get" class="hidden" title="Quick DICOM Planning as a Windows program: offline, on the fast graphics card">Windows app</button>
         <button id="btn-install" class="hidden" title="Install as a desktop app – then double-clicking a .dcm scan or a .qdp project opens it here">Install app</button>
         <button id="btn-helper" class="hidden" title="Helper: double-click a DICOM file to open the whole series with no questions">Windows helper</button>
         <a id="btn-mobile" class="btn-link hidden" href="mobile.html?ui=mobile" title="Simplified version for phones">Mobile version</a>

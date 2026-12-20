@@ -4799,3 +4799,49 @@ body.desktop-app #settings-offline {
 .update-note .un-later {
   margin-left: auto;
 }
+
+/* ---- the Windows app, offered on the website ---- */
+.install-help .winapp-points {
+  margin: 8px 0 14px;
+  padding-left: 20px;
+}
+.install-help .winapp-get {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 0 6px;
+}
+.install-help a.winapp-dl {
+  display: inline-block;
+  padding: 8px 16px;
+  border-radius: 7px;
+  background: var(--titanium);
+  color: #111113;
+  font-weight: 600;
+  text-decoration: none;
+  word-break: normal;
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.install-help a.winapp-dl:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #f0f0f3 55%, #dcdce1 100%);
+}
+.start-winapp {
+  margin: -16px 0 0; /* a pair with the note above it */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: #a6a6ae;
+}
+.start-winapp button {
+  padding: 3px 10px;
+}
+@media (max-height: 760px) {
+  .start-screen {
+    gap: 18px;
+  }
+  .start-winapp {
+    margin-top: -10px;
+  }
+}

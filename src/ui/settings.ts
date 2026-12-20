@@ -123,7 +123,7 @@ refreshSpaceMouse();
 spaceMouse.autoConnect();
 
 export function refreshSettings() {
-  const desktopVisible = ['btn-install', 'btn-helper', 'btn-mobile'].some((id) => !$(id).classList.contains('hidden'));
+  const desktopVisible = ['btn-winapp-get', 'btn-install', 'btn-helper', 'btn-mobile'].some((id) => !$(id).classList.contains('hidden'));
   $('settings-desktop').classList.toggle('hidden', !desktopVisible);
   rdButtons.forEach((b) => b.classList.toggle('active', b.dataset.rd === app.rightDrag));
   inputButtons.forEach((b) => b.classList.toggle('active', b.dataset.input === app.input));
