@@ -62,7 +62,8 @@ try {
   console.log('demo opened');
   if (process.platform === 'win32') {
     const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences'], { encoding: 'utf8' });
-    const line = out.split(/\r?\n/).find((l) => /QuickDICOMPlanning\.exe/i.test(l)) ?? '';
+    const want = (exe.includes(':') ? exe : join(process.cwd(), exe)).replace(/\//g, '\\').toLowerCase();
+    const line = out.split(/\r?\n/).find((l) => l.toLowerCase().includes(want)) ?? '';
     console.log(`graphics preference: ${line.trim() || '(none)'}`);
     if (!/GpuPreference=2;/.test(line)) fail('the program did not set itself to High performance');
   }

@@ -10,7 +10,13 @@ on:
     workflows: ['Deploy to GitHub Pages']
     types: [completed]
     branches: [main]
+  # by hand: build and test; publish only when asked
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish it as a new release
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -57,11 +63,16 @@ jobs:
           echo "key=$app-$own" >> "$GITHUB_OUTPUT"
           last=$(gh release view --repo "$GITHUB_REPOSITORY" --json body,tagName -q '.tagName + " " + .body' 2>/dev/null || true)
           echo "prev=${last%% *}" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" != workflow_dispatch ] && grep -q "qdp-build: $app-$own" <<< "$last"; then
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "publish=${{ inputs.publish }}" >> "$GITHUB_OUTPUT"
+          elif grep -q "qdp-build: $app-$own" <<< "$last"; then
             echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "The latest release already has this build: nothing to publish."
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build the installer
@@ -82,6 +93,30 @@ jobs:
         if: steps.v.outputs.new == 'true'
         run: node desktop/tests/smoke.mjs "$GITHUB_WORKSPACE/desktop/release/win-unpacked/QuickDICOMPlanning.exe"
 
+      # the installer as a user runs it (silently here): installs for the user, the installed program
+      # starts and has its graphics setting; the uninstaller removes it again
+      - name: Install, start and uninstall
+        if: steps.v.outputs.new == 'true'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/release/*.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Quick DICOM Planning'
+          $exe = Join-Path $dir 'QuickDICOMPlanning.exe'
+          if (-not (Test-Path $exe)) { throw "not installed: $exe" }
+          $key = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+          $pref = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe
+          Write-Host "graphics preference set by the installer: $pref"
+          if ($pref -ne 'GpuPreference=2;') { throw 'the installer did not set High performance' }
+          node desktop/tests/smoke.mjs $exe
+          if ($LASTEXITCODE -ne 0) { throw 'the installed program failed its smoke test' }
+          Start-Process -FilePath (Join-Path $dir 'Uninstall Quick DICOM Planning.exe') -ArgumentList '/S' -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe) { throw 'the uninstaller left the program' }
+          $left = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe
+          if ($left) { throw 'the uninstaller left the graphics setting' }
+          Write-Host 'installed, started and uninstalled'
+
       - name: Keep the test results
         if: failure()
         uses: actions/upload-artifact@v4
@@ -91,7 +126,7 @@ jobs:
           retention-days: 14
 
       - name: Publish the release
-        if: steps.v.outputs.new == 'true'
+        if: steps.v.outputs.new == 'true' && steps.v.outputs.publish == 'true'
         run: |
           v=${{ steps.v.outputs.version }}
           prev=${{ steps.v.outputs.prev }}
@@ -102,7 +137,7 @@ jobs:
               echo "What changed since $prev:"
               git log --no-merges --format='- %s' "$prev..$SHA" | head -40
             else
-              echo "What is in it: $(git log -1 --format=%s "$SHA")"
+              echo "The first release of the Windows app."
             fi
             echo
             echo "<!-- qdp-build: ${{ steps.v.outputs.key }} -->"
