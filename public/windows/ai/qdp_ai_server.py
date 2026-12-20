@@ -40,12 +40,16 @@ import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.3.0'
+VERSION = '1.3.1'
 DEFAULT_PORT = 47423
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_MODEL = os.path.join(HERE, 'model', 'Dataset112_DentalSegmentator_v100', 'nnUNetTrainer__nnUNetPlans__3d_fullres')
-# web pages allowed to use the service: the app, and a local copy of it (development, tests)
-ALLOWED_ORIGINS = [re.compile(r'^https://quickdicom\.app$'), re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$')]
+# web pages allowed to use the service: the app, the Windows app, and a local copy (development, tests)
+ALLOWED_ORIGINS = [
+    re.compile(r'^https://quickdicom\.app$'),
+    re.compile(r'^app://quickdicom$'),
+    re.compile(r'^http://(localhost|127\.0\.0\.1)(:\d+)?$'),
+]
 MAX_VOXELS = 400_000_000
 JOB_KEEP_S = 600
 # closing by itself: this long after the app has the last result (a further region within it uses

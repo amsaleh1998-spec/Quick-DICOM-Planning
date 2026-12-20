@@ -1,0 +1,40 @@
+{
+  "name": "quick-dicom-planning-desktop",
+  "productName": "Quick DICOM Planning",
+  "version": "0.1.0",
+  "description": "Quick DICOM Planning for Windows: the planning app on this computer, offline, on the graphics card",
+  "author": "Quick DICOM Planning",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "stage": "node stage.cjs",
+    "start": "npm run stage && electron .",
+    "dist": "npm run stage && electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.quickdicom.planning",
+    "productName": "Quick DICOM Planning",
+    "executableName": "QuickDICOMPlanning",
+    "directories": { "output": "release", "buildResources": "build" },
+    "files": ["main.cjs", "preload.cjs", "package.json", "app/**/*"],
+    "asar": true,
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "app/icons/icon-512.png" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Quick DICOM Planning",
+      "include": "build/installer.nsh",
+      "artifactName": "Quick-DICOM-Planning-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    },
+    "fileAssociations": [{ "ext": "qdp", "name": "QDP project", "description": "Quick DICOM Planning project", "role": "Editor" }]
+  }
+}

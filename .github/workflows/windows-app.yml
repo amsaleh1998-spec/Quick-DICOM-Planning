@@ -1,0 +1,107 @@
+name: Windows app
+
+# The Windows program (desktop/): built on Windows after every successful deploy of the site – the
+# same app the site now serves, tested – and published as a GitHub release. The installed programs
+# look for the newest release and tell their users; nothing is installed until they choose to.
+# A deploy that changes nothing in the app or the program publishes nothing.
+
+on:
+  workflow_run:
+    workflows: ['Deploy to GitHub Pages']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm ci
+        working-directory: desktop
+
+      - name: Version, and whether it is new
+        id: v
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          echo "version=$base.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          # what this program is made of: the app's build and the program's own files
+          app=$(node -p "require('./dist/build.json').version")
+          own=$(cat desktop/main.cjs desktop/preload.cjs desktop/package.json desktop/build/installer.nsh | sha256sum | cut -c1-12)
+          echo "key=$app-$own" >> "$GITHUB_OUTPUT"
+          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json body,tagName -q '.tagName + " " + .body' 2>/dev/null || true)
+          echo "prev=${last%% *}" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" != workflow_dispatch ] && grep -q "qdp-build: $app-$own" <<< "$last"; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "The latest release already has this build: nothing to publish."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build the installer
+        if: steps.v.outputs.new == 'true'
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run stage && npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=${{ steps.v.outputs.version }}
+
+      - name: Test the program
+        if: steps.v.outputs.new == 'true'
+        env:
+          CI: '1'
+        run: |
+          export QDP_EXE="$GITHUB_WORKSPACE\\desktop\\release\\win-unpacked\\QuickDICOMPlanning.exe"
+          npx playwright test -c desktop/playwright.config.ts
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-app-test-results
+          path: desktop/test-results
+          retention-days: 14
+
+      - name: Publish the release
+        if: steps.v.outputs.new == 'true'
+        run: |
+          v=${{ steps.v.outputs.version }}
+          prev=${{ steps.v.outputs.prev }}
+          {
+            echo "Install it over the version you have: your settings, implant libraries and projects are kept."
+            echo
+            if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" > /dev/null; then
+              echo "What changed since $prev:"
+              git log --no-merges --format='- %s' "$prev..$SHA" | head -40
+            else
+              echo "What is in it: $(git log -1 --format=%s "$SHA")"
+            fi
+            echo
+            echo "<!-- qdp-build: ${{ steps.v.outputs.key }} -->"
+          } > notes.md
+          gh release create "v$v" desktop/release/*.exe --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Quick DICOM Planning $v" --notes-file notes.md --latest

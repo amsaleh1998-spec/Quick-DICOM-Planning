@@ -372,11 +372,12 @@ runs work offline.
   working.
 - The dialog names the graphics card that will be used. **Laptops with two GPUs**: Chrome / Edge on Windows use the GPU
   that Windows assigns to the browser program, not the one a web page asks for, so they often run on the slow integrated
-  Intel graphics. Windows assigns GPUs per program and the installed app runs inside its browser, so to give **only
+  Intel graphics. Simplest: the **Windows app** (below) is a program of its own and uses the NVIDIA card by itself.
+  In the browser: Windows assigns GPUs per program and the installed app runs inside its browser, so to give **only
   this app** the NVIDIA card, install it from **Microsoft Edge** and set just Edge to *High performance* in Windows
   *Settings → System → Display → Graphics* (Chrome stays on the integrated graphics); run the double-click helper again
   so it opens scans in the Edge copy (it prefers the Edge copy when the app is installed in both browsers). The dialog
-  shows these steps when it detects integrated Intel graphics.
+  shows these steps (and the Windows app) when it detects integrated Intel graphics.
 - **The mandibular canals become nerve paths**: right after the segmentation, a nerve path is traced along each canal
   (one per side, with the canal's diameter; sides that already have a traced nerve are left alone) and the canal
   segment is removed – the nerves are what the implant distance warnings use. Check them on the cross-sections; they
@@ -957,6 +958,47 @@ inside the bone for smaller printable models); one STL per object in a ZIP or ev
 are extracted with marching tetrahedra into a shared-vertex mesh, so they are closed, manifold and consistently
 oriented.
 
+## Windows app (Quick DICOM Planning for Windows)
+
+The same app as a program of its own: [download the installer](https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/latest)
+(`Quick-DICOM-Planning-Setup-<version>.exe`) and run it – for the current user, no admin rights; it can be installed
+in another folder. Start menu and desktop shortcuts, and `.qdp` projects open in it with a double-click.
+
+- **Works offline, from the start.** Everything is installed with it – the app, every part the web version loads on
+  demand (waxup, scan alignment, mesh editor, PDF report, image codecs) and the AI segmentation model with its runtime.
+  It never downloads anything to start or to work: no browser, no offline download, no service worker.
+- **On the fast graphics card, by itself.** Windows chooses the graphics card per program; this is its own program
+  (`QuickDICOMPlanning.exe`), so it gets the NVIDIA / AMD card without touching Edge or Chrome. It sets itself to
+  *High performance* in Windows' graphics settings (Settings → System → Display → Graphics) before it draws anything –
+  the installer does too – and asks Chromium for the high-performance card as well, for the 3D view and for the AI
+  (WebGPU). A choice made there later by the user is kept, also through updates. ⚙ Settings → *Windows app* names the
+  graphics card it is using (with what to do when it is the Intel one on a computer that has another).
+- **New versions: told, never forced.** When it starts (and every 12 hours while it stays open) it asks GitHub whether
+  a newer version is published – one small request, nothing else is sent. A newer one is announced in a note in the
+  corner (version, date): **Download** opens the installer in the browser, *What's new* its release page, **Later**
+  hides the note until the next version. Settings keeps a dot and a *Download the new version* button meanwhile. The
+  user installs it when it suits them, over the version they have – settings, implant libraries, Recent and projects
+  are kept. *Check now* looks at once; the box *Look for new versions when the app starts* switches the look-up off
+  (then it only looks when asked). Without a connection it says so and carries on.
+- **Unsigned:** the first time, Windows SmartScreen may show *Windows protected your PC* – *More info → Run anyway*.
+- The SpaceMouse connects without the browser's device question; links open in the browser; the desktop AI service
+  works with it too (version 1.3.1 of the service or later: run its installer again once).
+- **How it is made** (`desktop/`): Electron runs the built app from inside the program at `app://quickdicom`
+  (`desktop/main.cjs`), with the headers the web version's service worker adds (cross-origin isolation: several
+  threads for the AI and the panoramic). `desktop/preload.cjs` gives the page its version, the update look-up, opening a
+  download in the browser and the files Windows hands over; `src/desktop.ts` and `src/ui/desktopUi.ts` are the app's
+  side. `.github/workflows/windows-app.yml` builds the installer on Windows after every successful deploy of the site
+  (the same, tested app), tests the packaged program and publishes it as a release `v0.1.<run>` with the changes
+  since the last one; a deploy that changes neither the app nor the program publishes nothing. Locally:
+
+  ```bash
+  npm run build && cd desktop && npm ci && npm start          # run it (any system)
+  npm run dist                                                # the Windows installer, in desktop/release (on Windows)
+  ```
+
+  Its tests (`desktop/tests/`, Playwright driving the real program): `npx playwright test -c desktop/playwright.config.ts`
+  after `npm run stage` in `desktop/` (on Linux without a screen: `xvfb-run -a` in front).
+
 ## Open DICOM files by double-clicking (Windows)
 
 The app can be installed from Chrome or Microsoft Edge and then registered for `.dcm`, `.dicom`, `.dic` and `.ima` files –
@@ -1131,6 +1173,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/main.ts` | Desktop entry: top bar, window / level, and the redraw that refreshes every panel when the state changes |
 | `src/ui/shell.ts` | The `App` instance, status bar, loading overlay and small HTML helpers shared by all panels |
 | `src/ui/layout.ts`, `src/ui/planLayout.ts` | The two layouts, mode tabs, panel rail and start screen visibility; ② Plan's resizable tiles |
+| `desktop/`, `src/desktop.ts`, `src/ui/desktopUi.ts` | The Windows app: the Electron program (serving the app, graphics card, files, update look-up), its installer settings and tests; the app's side (Settings section, new-version note) |
 | `src/offline.ts`, `src/ui/offlineUi.ts`, `src/ai/modelCache.ts` | Offline use: the build's file list, downloading it into the cache, the AI model's own cache; the Settings section |
 | `src/ui/lazy.ts`, `src/ui/waxLoad.ts`, `src/views/waxEditorClass.ts`, `src/viewerRegistry.ts` | Parts loaded when first used: loading note, offline message; the waxup editing and panel; the open mesh viewers (for the SpaceMouse) |
 | `src/ui/files.ts`, `src/ui/save.ts` | Opening scans and projects (Open menu, Recent, drag & drop, files double-clicked in Explorer / Finder), saving and file delivery |

@@ -1,6 +1,7 @@
 // "Install app", and the Windows / Mac helper that opens whole series with a double-click.
 
 import { $, escapeHtml, setStatus } from './shell';
+import { IS_DESKTOP } from '../desktop';
 
 export const OS_WIN = /Windows/.test(navigator.userAgent);
 export const OS_MAC = !OS_WIN && /Macintosh|Mac OS X/.test(navigator.userAgent) && navigator.maxTouchPoints < 2;
@@ -13,7 +14,7 @@ export const HELPER_LOG = OS_MAC
 let installPrompt: (Event & { prompt(): Promise<{ outcome: string } | void>; userChoice?: Promise<{ outcome: string }> }) | null = null;
 const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: window-controls-overlay)').matches;
-if (isStandalone()) $('btn-install').classList.add('hidden');
+if (isStandalone() || IS_DESKTOP) $('btn-install').classList.add('hidden');
 else $('btn-install').classList.remove('hidden');
 // inside the installed app on Windows: keep the helper one click away
 if (isStandalone() && (OS_WIN || OS_MAC)) {
@@ -23,6 +24,7 @@ if (isStandalone() && (OS_WIN || OS_MAC)) {
 $('btn-helper').onclick = () => showHelperHelp();
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
+  if (IS_DESKTOP) return;
   installPrompt = e as typeof installPrompt;
   $('btn-install').classList.remove('hidden');
 });

@@ -586,7 +586,7 @@ export class View3D extends View {
     // any new input takes over from a flick at once
     for (const ev of ['pointerdown', 'wheel'] as const) this.el.addEventListener(ev, () => this.stopCoast(), { capture: true, passive: true });
     try {
-      this.gl = this.glCanvas.getContext('webgl2', { antialias: false, depth: false, alpha: false });
+      this.gl = this.glCanvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, powerPreference: 'high-performance' });
     } catch {
       this.gl = null;
     }

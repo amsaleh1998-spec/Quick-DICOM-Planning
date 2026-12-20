@@ -4760,3 +4760,42 @@ details.sub[open] > summary::before {
 .safety-row input[type='number'] {
   width: 4.5em;
 }
+
+/* ---- the Windows app ---- */
+/* (everything is installed with it: no offline download, no browser install) */
+body.desktop-app #settings-desktop,
+body.desktop-app #settings-offline {
+  display: none;
+}
+/* a new version is available: a note in the corner, until Download or Later */
+.update-note {
+  position: fixed;
+  right: 16px;
+  bottom: 40px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+.update-note .un-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.update-note .un-text .muted {
+  font-size: var(--fs-sm);
+}
+.update-note .un-actions {
+  display: flex;
+  gap: 8px;
+}
+.update-note .un-later {
+  margin-left: auto;
+}

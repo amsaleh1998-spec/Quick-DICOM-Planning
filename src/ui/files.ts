@@ -1,6 +1,7 @@
 // Opening scans and projects: Open menu and pickers, Recent, the start screen, drag & drop,
 // files double-clicked in Explorer / Finder (installed app), and saving projects.
 
+import { desktop } from '../desktop';
 import { applyProjectState, buildProject, projectFileName, projectHasWaxup, readProject } from '../project';
 import { volumeToDicom } from '../dicomWrite';
 import { ensureLibrary } from '../waxup/library';
@@ -210,6 +211,15 @@ let openGen = 0;
 // when the consumer is set (during loading) – state set up further down must not be initialised
 // after that (it would forget the opened file: no Recent entry, Save not knowing its file).
 queueMicrotask(() => launchQueue?.setConsumer(onLaunch));
+// the Windows app hands over a double-clicked project (or one dropped on its icon)
+queueMicrotask(() =>
+  desktop?.onOpenFiles((list) => {
+    const files = list.map((f) => new File([f.data as Uint8Array<ArrayBuffer>], f.name));
+    if (!files.length) return;
+    hideLaunchBanner();
+    void loadFiles(files).then((err) => err && showLaunchBanner('error', err));
+  }),
+);
 
 async function onLaunch(params: { files?: FileSystemFileHandle[] }) {
   const handles = params.files ?? [];

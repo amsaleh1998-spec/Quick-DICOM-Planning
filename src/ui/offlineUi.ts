@@ -6,6 +6,7 @@
 
 import { BuildInfo, askPersistent, currentBuild, downloadBytes, downloadForOffline, modelBytes, offlineState, savedOffline } from '../offline';
 import { $, setStatus } from './shell';
+import { IS_DESKTOP } from '../desktop';
 
 const section = $('settings-offline');
 const status = $('offline-status');
@@ -24,6 +25,8 @@ let persisted: boolean | null = null;
 
 /** Show what is kept (the popover is opened, or a download ended). */
 export async function refreshOffline() {
+  // the Windows app: everything is installed with it
+  if (IS_DESKTOP) return;
   build ??= await currentBuild();
   // (the development server has no build list: nothing to download)
   section.classList.toggle('hidden', !build || typeof caches === 'undefined');

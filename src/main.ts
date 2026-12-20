@@ -11,6 +11,8 @@ import './ui/install';
 import { refreshPatient } from './ui/patient';
 import { openTrackpadGuide, refreshSettings } from './ui/settings';
 import { refreshOffline } from './ui/offlineUi';
+import { IS_DESKTOP } from './desktop';
+import { initDesktop } from './ui/desktopUi';
 import { refreshReorientPanel } from './ui/reorientPanel';
 import { refreshCurvePanel } from './ui/curvePanel';
 import { refreshImplantsPanel } from './ui/implantsPanel';
@@ -65,9 +67,12 @@ window.addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passi
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, (e) => e.preventDefault());
 
 // offline support + installability (production build only; the dev server reloads too often)
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// (the Windows app has everything installed with it: no service worker)
+if ('serviceWorker' in navigator && import.meta.env.PROD && !IS_DESKTOP) {
   navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker not registered', e));
 }
+
+void initDesktop();
 
 // ---- state -> UI -----------------------------------------------------------------
 /** Sliders are filled up to their thumb (style.css): keep that in step with their values. */
