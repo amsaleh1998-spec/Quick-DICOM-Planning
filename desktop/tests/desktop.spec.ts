@@ -1,10 +1,11 @@
 // The Windows program (Electron): the app served from inside it (cross-origin isolated, no service
 // worker, no offline download), its version in Settings, new versions looked for at start and only
 // announced (Download opens the installer in the browser; Later), the look-up switched off, and a
-// project handed over on the command line – at start and to the running program.
+// project handed over on the command line – at start and to the running program – and a DICOM file
+// handed over the same way, which opens with the whole scan of its folder.
 import { chromium, expect, test, type Browser, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -245,6 +246,56 @@ test('the Windows program: a project double-clicked in Explorer opens – at sta
     expect(code).toBe(0);
     await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 60_000 });
     expect(page.context().pages().filter((p) => p.url().startsWith('app://')).length).toBe(1);
+    await close();
+  } finally {
+    cleanUp(data);
+  }
+});
+
+/** A made-up scan as DICOM files in a folder, with other files beside it (as exports have). */
+async function scanFolder(dir: string, opts: Record<string, unknown> = {}): Promise<string[]> {
+  const { makeTestSeries } = (await import(join(DESKTOP, '..', 'scripts', 'make-test-dicom.mjs'))) as {
+    makeTestSeries(o: Record<string, unknown>): { name: string; data: Uint8Array }[];
+  };
+  mkdirSync(dir, { recursive: true });
+  const files = makeTestSeries(opts).map((f) => (writeFileSync(join(dir, f.name), f.data), join(dir, f.name)));
+  writeFileSync(join(dir, 'Read me.txt'), 'exported by a scanner');
+  writeFileSync(join(dir, 'empty.dcm'), '');
+  return files;
+}
+
+test('the Windows program: a double-clicked DICOM file opens the whole scan of its folder – at start and in the running program', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'qdp-desktop-'));
+  try {
+    release = newRelease(VERSION);
+    const first = await scanFolder(join(data, 'Scan one'));
+    const second = await scanFolder(join(data, 'Scan two'), { slices: 30, patient: { name: 'Other^Patient', id: 'PAT-0099' }, uid: '1.2.826.0.1.3680043.2.1125.42.2' });
+    expect(first.length).toBe(50);
+    // started with one slice of the scan (as Windows does for a double-click): all 50 open
+    const { page, close } = await start(data, [first[17]]);
+    await page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });
+    expect(await page.evaluate(() => window.app.vol.nz)).toBe(50);
+    // only on Windows: the Settings option for double-clicking
+    await openSettings(page);
+    await expect(page.locator('#winapp-dicom-row')).toBeHidden();
+    await page.keyboard.press('Escape');
+
+    // while it runs, another scan double-clicked: handed over, it replaces the one open
+    await page.evaluate(() => (window.app.vol.marked = true));
+    const run = (file: string) =>
+      new Promise<number | null>((r) => spawn(executable, args([file]), { env: env(data), stdio: 'ignore' }).on('exit', r));
+    expect(await run(second[3])).toBe(0);
+    await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 60_000 });
+    expect(await page.evaluate(() => window.app.vol.nz)).toBe(30);
+    expect(page.context().pages().filter((p) => p.url().startsWith('app://')).length).toBe(1);
+
+    // the file Windows' "open with" window is shown for opens nothing
+    await page.evaluate(() => (window.app.vol.marked = true));
+    mkdirSync(join(data, 'example'), { recursive: true });
+    writeFileSync(join(data, 'example', 'example.dcm'), Buffer.from([0]));
+    expect(await run(join(data, 'example', 'example.dcm'))).toBe(0);
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.app.vol.marked)).toBe(true);
     await close();
   } finally {
     cleanUp(data);

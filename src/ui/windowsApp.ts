@@ -48,7 +48,7 @@ export function windowsAppSection(): string {
     <li><b>Works offline.</b> Everything, the AI segmentation included, is installed on the computer – nothing is fetched from the internet while you work.</li>
     <li><b>Uses the fast graphics card</b> (NVIDIA or AMD rather than the built-in Intel graphics) by itself – no Windows or browser settings to change.</li>
     <li><b>Tells you when a new version is out</b> – you choose whether and when to install it.</li>
-    <li>Start menu and desktop shortcuts; <b>.qdp</b> projects open in it with a double-click.</li>
+    <li><b>Double-click any DICOM file of a scan</b> in Explorer and the whole CBCT opens (switched on in its Settings) – no helper needed; <b>.qdp</b> projects open with a double-click too.</li>
   </ul>
   <div class="winapp-get">
     <a class="winapp-dl" href="${RELEASES_PAGE}" target="_blank" rel="noopener">Download for Windows</a>

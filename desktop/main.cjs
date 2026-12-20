@@ -81,6 +81,7 @@ async function serve(request) {
   const url = new URL(request.url);
   if (url.host !== HOST) return new Response('Not found', { status: 404 });
   let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
+  if (rel.startsWith('__open/')) return serveHanded(rel);
   if (!rel || rel.endsWith('/')) rel += 'index.html';
   const file = path.normalize(path.join(ROOT, rel));
   if (!file.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 });
@@ -157,24 +158,222 @@ function openable(u) {
   }
 }
 
+// ---- DICOM files open here with a double-click (Windows; the user's choice in Settings) ---------
+
+const PROGID = 'QuickDICOMPlanning.Dicom';
+const CLASSES = 'HKCU\\Software\\Classes';
+const CAN_REGISTER = process.platform === 'win32' && (app.isPackaged || !!process.env.QDP_REGISTER_UNPACKED);
+
+function reg(args) {
+  const { execFile } = require('node:child_process');
+  return new Promise((resolve) =>
+    execFile('reg', args, { encoding: 'utf8', windowsHide: true }, (err, out) => resolve(err ? null : String(out))),
+  );
+}
+/** a value from `reg query` output (the default value when name is omitted) */
+async function regValue(key, name) {
+  const out = await reg(['query', key, ...(name ? ['/v', name] : ['/ve'])]);
+  if (!out) return null;
+  const m = out.match(/REG_(?:SZ|EXPAND_SZ)\s+(.*)$/m);
+  return m ? m[1].trim() : '';
+}
+const openCommand = () => `"${process.execPath}" "%1"`;
+
+/** Tell Explorer that file types changed (icons, "open with"). */
+function notifyShell() {
+  const { execFile } = require('node:child_process');
+  execFile(
+    'powershell.exe',
+    ['-NoProfile', '-NonInteractive', '-Command',
+      "Add-Type -Namespace QDP -Name Shell -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b);'; [QDP.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)"],
+    { windowsHide: true },
+    () => {},
+  );
+}
+
+/** Whether DICOM files open here: set up at all, and whether Windows uses it for .dcm (or another program). */
+async function dicomStatus() {
+  if (!CAN_REGISTER) return { supported: false };
+  const cmd = await regValue(`${CLASSES}\\${PROGID}\\shell\\open\\command`);
+  const registered = !!cmd && cmd.toLowerCase().includes(process.execPath.toLowerCase());
+  // the user's own choice ("Always use this app") wins over the registered default
+  const choice = await regValue('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.dcm\\UserChoice', 'ProgId');
+  const current = choice || (await regValue(`${CLASSES}\\.dcm`)) || (await regValue('HKLM\\Software\\Classes\\.dcm')) || '';
+  let other = null;
+  if (current && current !== PROGID) {
+    other =
+      (await regValue(`${CLASSES}\\${current}\\Application`, 'ApplicationName')) ||
+      (await regValue(`HKLM\\Software\\Classes\\${current}\\Application`, 'ApplicationName')) ||
+      (/^Applications\\/i.test(current) ? current.replace(/^Applications\\/i, '') : null) ||
+      (await regValue(`${CLASSES}\\${current}`)) ||
+      current;
+  }
+  return { supported: true, registered, isDefault: registered && current === PROGID, other };
+}
+
+/** Windows' own "How do you want to open .dcm files?" window (the choice is the user's to make). */
+function askWindows() {
+  if (process.env.QDP_NO_OPENAS) return;
+  const dir = exampleDir();
+  fs.mkdirSync(dir, { recursive: true });
+  const ex = path.join(dir, 'example.dcm');
+  if (!fs.existsSync(ex)) fs.writeFileSync(ex, Buffer.from([0]));
+  require('node:child_process').spawn('rundll32.exe', ['shell32.dll,OpenAs_RunDLL', ex], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+}
+
+/** Register the program for DICOM files (for this Windows user). */
+async function register() {
+  const k = `${CLASSES}\\${PROGID}`;
+  const icon = `"${process.execPath}",0`;
+  for (const a of [
+    ['add', k, '/ve', '/d', 'DICOM image', '/f'],
+    ['add', k, '/v', 'FriendlyTypeName', '/d', 'DICOM image', '/f'],
+    ['add', `${k}\\DefaultIcon`, '/ve', '/d', icon, '/f'],
+    ['add', `${k}\\Application`, '/v', 'ApplicationName', '/d', 'Quick DICOM Planning', '/f'],
+    ['add', `${k}\\Application`, '/v', 'ApplicationIcon', '/d', icon, '/f'],
+    ['add', `${k}\\shell\\open`, '/v', 'FriendlyAppName', '/d', 'Quick DICOM Planning', '/f'],
+    ['add', `${k}\\shell\\open\\command`, '/ve', '/d', openCommand(), '/f'],
+  ])
+    await reg(a);
+  for (const e of DICOM_EXTS) {
+    await reg(['add', `${CLASSES}\\${e}\\OpenWithProgids`, '/v', PROGID, '/d', '', '/f']);
+    // the default for this file type when the user has not chosen one (never replacing another)
+    if (!(await regValue(`${CLASSES}\\${e}`))) await reg(['add', `${CLASSES}\\${e}`, '/ve', '/d', PROGID, '/f']);
+  }
+  notifyShell();
+}
+
+/** Set up: registered, and Windows asked to use it for .dcm when it does not yet. */
+async function dicomOn() {
+  await register();
+  const st = await dicomStatus();
+  if (st.supported && !st.isDefault) askWindows();
+  return { ...st, asked: st.supported && !st.isDefault };
+}
+
+async function dicomOff() {
+  await reg(['delete', `${CLASSES}\\${PROGID}`, '/f']);
+  for (const e of DICOM_EXTS) {
+    await reg(['delete', `${CLASSES}\\${e}\\OpenWithProgids`, '/v', PROGID, '/f']);
+    if ((await regValue(`${CLASSES}\\${e}`)) === PROGID) await reg(['delete', `${CLASSES}\\${e}`, '/ve', '/f']);
+  }
+  notifyShell();
+  return dicomStatus();
+}
+
+/** Installed somewhere else since it was set up (or updated): the command follows the program. */
+async function dicomRefresh() {
+  if (!CAN_REGISTER) return;
+  const cmd = await regValue(`${CLASSES}\\${PROGID}\\shell\\open\\command`);
+  if (cmd && cmd !== openCommand()) await register().catch(() => {});
+}
+
 // ---- the window --------------------------------------------------------------------------
 
-/** Files handed over on the command line (a double-clicked .qdp project). */
-const filesIn = (argv) => argv.slice(1).filter((a) => !a.startsWith('-') && /\.(qdp|zip)$/i.test(a) && fs.existsSync(a));
+/** A double-clicked DICOM file opens with the rest of its folder (the whole scan). */
+const DICOM_EXTS = ['.dcm', '.dicom', '.dic', '.ima'];
+/** never part of a scan (the same list as the web version's Windows helper) */
+const NOT_DICOM = /\.(txt|xml|ini|htm|html|pdf|jpg|jpeg|png|bmp|gif|tif|tiff|exe|dll|lnk|zip|rar|7z|db|log|json|csv|inf|bat|cmd|ps1|vbs|url|iso|stl|ply|obj|mp4|avi|doc|docx|xls|xlsx|qdp|qdplib)$/i;
+/** a folder much larger than any scan is not read whole (only the clicked file) */
+const MAX_FILES = 20000;
+const MAX_BYTES = 8 * 1024 ** 3;
+/** the empty file Windows' "open with" window is shown for (opening it does nothing) */
+const exampleDir = () => path.join(app.getPath('userData'), 'example');
+
+const isFile = (p) => {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+/** Files handed over on the command line: a double-clicked project, library or DICOM file. */
+function filesIn(argv) {
+  const ex = exampleDir().toLowerCase() + path.sep;
+  return argv
+    .slice(1)
+    .filter((a) => a && !a.startsWith('-') && path.resolve(a) !== process.execPath && isFile(a) && !path.resolve(a).toLowerCase().startsWith(ex));
+}
+
+/**
+ * What to open for a file: a project or library as it is; a DICOM file with all files of its folder
+ * that may belong to the scan (the app sorts them into series and patients). `folder` is set when a
+ * folder was read.
+ */
+function toOpen(file) {
+  file = path.resolve(file);
+  if (/\.(qdp|zip|qdplib)$/i.test(file)) return { paths: [file], folder: null };
+  const dir = path.dirname(file);
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return { paths: [file], folder: null };
+  }
+  const paths = [];
+  let bytes = 0;
+  for (const n of names) {
+    if (NOT_DICOM.test(n) || n.startsWith('._')) continue;
+    const p = path.join(dir, n);
+    let st;
+    try {
+      st = fs.statSync(p);
+    } catch {
+      continue;
+    }
+    if (!st.isFile() || !st.size) continue;
+    paths.push(p);
+    bytes += st.size;
+    if (paths.length > MAX_FILES || bytes > MAX_BYTES) return { paths: [file], folder: null };
+  }
+  if (!paths.some((p) => p.toLowerCase() === file.toLowerCase())) paths.push(file);
+  return paths.length > 1 ? { paths, folder: dir } : { paths: [file], folder: null };
+}
+
 let win = null;
 let pending = filesIn(process.argv);
+/** files handed to the page, read by it from app://quickdicom/__open/<token>/<i> (the last two openings) */
+const handed = new Map();
 
 function sendFiles(list) {
   if (!win || !list.length) return;
+  // one thing at a time: the first file says what (a project, or a scan with its folder)
+  const { paths, folder } = toOpen(list[0]);
+  const token = require('node:crypto').randomUUID();
+  handed.set(token, paths);
+  while (handed.size > 2) handed.delete(handed.keys().next().value);
   const files = [];
-  for (const f of list) {
+  paths.forEach((p, i) => {
     try {
-      files.push({ name: path.basename(f), data: fs.readFileSync(f) });
+      files.push({ name: path.basename(p), size: fs.statSync(p).size, url: `${ORIGIN}/__open/${token}/${i}` });
     } catch (e) {
-      console.warn('cannot read', f, e);
+      console.warn('cannot read', p, e);
     }
+  });
+  if (files.length) win.webContents.send('qdp:open-files', { files, folder: folder ? path.basename(folder) : null, clicked: path.basename(list[0]) });
+}
+
+/** A handed-over file, streamed to the page. */
+function serveHanded(rel) {
+  const [, token, i] = rel.split('/');
+  const p = handed.get(token)?.[Number(i)];
+  if (!p) return new Response('Not found', { status: 404 });
+  let size;
+  try {
+    size = fs.statSync(p).size;
+  } catch {
+    return new Response('Not found', { status: 404 });
   }
-  if (files.length) win.webContents.send('qdp:open-files', files);
+  const { Readable } = require('node:stream');
+  return new Response(Readable.toWeb(fs.createReadStream(p)), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(size),
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'Cache-Control': 'no-store',
+    },
+  });
 }
 
 function createWindow() {
@@ -241,6 +440,14 @@ if (!app.requestSingleInstanceLock()) {
 
     ipcMain.handle('qdp:info', () => ({ version: app.getVersion(), releases: RELEASES_PAGE, platform: process.platform }));
     ipcMain.handle('qdp:check-update', () => checkForUpdate());
+    ipcMain.handle('qdp:dicom-status', () => dicomStatus());
+    ipcMain.handle('qdp:dicom-set', (_e, on) => (on ? dicomOn() : dicomOff()));
+    ipcMain.handle('qdp:dicom-ask', async () => {
+      const st = await dicomStatus();
+      if (st.supported && st.registered) askWindows();
+      return st;
+    });
+    void dicomRefresh();
     ipcMain.handle('qdp:open-external', (_e, url) => {
       // only a release download or page of this app
       if (typeof url === 'string' && /^https:\/\/(github\.com|objects\.githubusercontent\.com)\//.test(url)) return openOutside(url);

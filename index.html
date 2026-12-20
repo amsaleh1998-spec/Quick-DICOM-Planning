@@ -812,6 +812,11 @@
         <div class="pop-hd">Windows app</div>
         <div id="winapp-status" class="small offline-status" role="status"></div>
         <div id="winapp-gpu" class="small offline-status"></div>
+        <div id="winapp-dicom-row" class="hidden">
+          <label class="check small" title="For this Windows user: .dcm, .dicom, .dic and .ima files"><input id="winapp-dicom" type="checkbox" /> Double-clicking a DICOM file opens the whole scan here</label>
+          <div id="winapp-dicom-status" class="small offline-status" role="status"></div>
+          <div class="row"><button id="btn-winapp-dicom-ask" class="hidden" title="Windows' own window: choose Quick DICOM Planning and Always">Choose in Windows…</button></div>
+        </div>
         <div id="winapp-update" class="small offline-status"></div>
         <label class="check small" title="Only to tell you: nothing is downloaded or installed until you choose to"><input id="winapp-auto" type="checkbox" checked /> Look for new versions when the app starts</label>
         <div class="row"><button id="btn-winapp-check">Check now</button><button id="btn-winapp-download" class="primary hidden">Download the new version</button></div>

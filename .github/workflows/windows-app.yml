@@ -125,8 +125,10 @@ jobs:
           $pref = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe
           Write-Host "graphics preference set by the installer: $pref"
           if ($pref -ne 'GpuPreference=2;') { throw 'the installer did not set High performance' }
+          $env:QDP_SMOKE_KEEP_DICOM = '1'
           node desktop/tests/smoke.mjs $exe
           if ($LASTEXITCODE -ne 0) { throw 'the installed program failed its smoke test' }
+          $env:QDP_SMOKE_KEEP_DICOM = ''
           $cmd = $entry.QuietUninstallString; if (-not $cmd) { $cmd = $entry.UninstallString }
           Write-Host "uninstall command: $cmd"
           if ($cmd -notmatch '^"([^"]+)"') { throw "unexpected uninstall command: $cmd" }
@@ -136,6 +138,10 @@ jobs:
           if (Test-Path $exe) { throw 'the uninstaller left the program' }
           $left = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe
           if ($left) { throw 'the uninstaller left the graphics setting' }
+          if (Test-Path 'HKCU:\Software\Classes\QuickDICOMPlanning.Dicom') { throw 'the uninstaller left the DICOM file registration' }
+          $withs = (Get-ItemProperty 'HKCU:\Software\Classes\.dcm\OpenWithProgids' -ErrorAction SilentlyContinue).'QuickDICOMPlanning.Dicom'
+          if ($null -ne $withs) { throw 'the uninstaller left the program listed for .dcm files' }
+          if ((Get-ItemProperty 'HKCU:\Software\Classes\.dcm' -ErrorAction SilentlyContinue).'(default)' -eq 'QuickDICOMPlanning.Dicom') { throw 'the uninstaller left .dcm files pointing at the program' }
           Write-Host 'installed, started and uninstalled'
 
       - name: Keep the test results

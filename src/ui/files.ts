@@ -1,7 +1,7 @@
 // Opening scans and projects: Open menu and pickers, Recent, the start screen, drag & drop,
 // files double-clicked in Explorer / Finder (installed app), and saving projects.
 
-import { desktop } from '../desktop';
+import { desktop, type OpenedFiles } from '../desktop';
 import { applyProjectState, buildProject, projectFileName, projectHasWaxup, readProject } from '../project';
 import { volumeToDicom } from '../dicomWrite';
 import { ensureLibrary } from '../waxup/library';
@@ -211,15 +211,46 @@ let openGen = 0;
 // when the consumer is set (during loading) – state set up further down must not be initialised
 // after that (it would forget the opened file: no Recent entry, Save not knowing its file).
 queueMicrotask(() => launchQueue?.setConsumer(onLaunch));
-// the Windows app hands over a double-clicked project (or one dropped on its icon)
+// the Windows app hands over a double-clicked project, or a DICOM file with the files of its folder
 queueMicrotask(() =>
-  desktop?.onOpenFiles((list) => {
-    const files = list.map((f) => new File([f.data as Uint8Array<ArrayBuffer>], f.name));
-    if (!files.length) return;
+  desktop?.onOpenFiles((msg) => {
+    if (!msg.files.length) return;
     hideLaunchBanner();
-    void loadFiles(files).then((err) => err && showLaunchBanner('error', err));
+    void openHanded(msg).then((err) => err && showLaunchBanner('error', err));
   }),
 );
+
+/** Read the files the Windows app hands over (from the program, a few at a time), then open them. */
+async function openHanded(msg: OpenedFiles): Promise<string | null> {
+  const what = msg.folder ? `the folder “${msg.folder}” (${msg.files.length} files)` : `“${msg.clicked}”`;
+  setStatus(`Opening ${what}…`);
+  const total = msg.files.reduce((a, f) => a + f.size, 0) || 1;
+  let done = 0;
+  showLoading(`Reading ${what}…`, 0);
+  const out: File[] = new Array(msg.files.length);
+  let next = 0;
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(8, msg.files.length) }, async () => {
+        while (next < msg.files.length) {
+          const i = next++;
+          const f = msg.files[i];
+          const res = await fetch(f.url);
+          if (!res.ok) throw new Error(`could not read ${f.name}`);
+          out[i] = new File([await res.blob()], f.name);
+          done += f.size;
+          showLoading(`Reading ${what}…`, done / total);
+        }
+      }),
+    );
+  } catch (e) {
+    hideLoading();
+    const m = `Could not open ${what}: ${(e as Error).message}`;
+    setStatus(m, true);
+    return m;
+  }
+  return loadFiles(out);
+}
 
 async function onLaunch(params: { files?: FileSystemFileHandle[] }) {
   const handles = params.files ?? [];

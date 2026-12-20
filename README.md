@@ -983,6 +983,15 @@ installer straight away (looked up on GitHub when offered; the release page when
   user installs it when it suits them, over the version they have – settings, implant libraries, Recent and projects
   are kept. *Check now* looks at once; the box *Look for new versions when the app starts* switches the look-up off
   (then it only looks when asked). Without a connection it says so and carries on.
+- **Double-click a DICOM file, the whole CBCT opens.** ⚙ Settings → *Windows app* → *Double-clicking a DICOM file
+  opens the whole scan here* registers the program for `.dcm`, `.dicom`, `.dic` and `.ima` files (this Windows user
+  only, no admin rights). When Windows already opens `.dcm` files with another program, its own *How do you want to
+  open this file?* window appears: choose **Quick DICOM Planning** and tick *Always use this app* (Settings says which
+  program Windows uses meanwhile, with *Choose in Windows…* to ask again). From then on, a double-click on any file of
+  a scan reads every file of its folder (other files – text, images, PDFs – left out) and opens the whole scan, into the
+  running program if it is open; several patients in the folder are offered to choose from. Nothing is copied or
+  packed – the program reads the folder itself, so the web version's helper below is not needed. Switching it off, or
+  uninstalling, removes the registration (another program's is never touched).
 - **Unsigned:** the first time, Windows SmartScreen may show *Windows protected your PC* – *More info → Run anyway*.
 - The SpaceMouse connects without the browser's device question; links open in the browser; the desktop AI service
   works with it too (version 1.3.1 of the service or later: run its installer again once).
@@ -1003,9 +1012,13 @@ installer straight away (looked up on GitHub when offered; the release page when
   Its tests (`desktop/tests/`, Playwright driving the real program): `npx playwright test -c desktop/playwright.config.ts`
   after `npm run stage` in `desktop/` (on Linux without a screen: `xvfb-run -a` in front); `desktop/tests/smoke.mjs`
   starts a packaged program as a user would and checks its window, the app inside it and (Windows) its graphics
-  setting – the Windows build runs both before it publishes.
+  setting and the DICOM double-click: switched on in Settings, a made-up scan's file opened the way Explorer opens it
+  must open the whole scan in the running program – the Windows build runs both before it publishes, and checks that
+  the uninstaller removes the registration.
 
 ## Open DICOM files by double-clicking (Windows)
+
+*(For the web version installed from the browser. The Windows app does this by itself – see above.)*
 
 The app can be installed from Chrome or Microsoft Edge and then registered for `.dcm`, `.dicom`, `.dic` and `.ima` files –
 and for `.qdp` projects (a project is one file, so it opens directly, without a scans folder or the helper):

@@ -8,8 +8,22 @@
   ${EndIf}
 !macroend
 
+; DICOM files opened with a double-click (set up in the app's Settings): removed with the program
+!macro qdpForgetDicomType EXT
+  DeleteRegValue HKCU "Software\Classes\${EXT}\OpenWithProgids" "QuickDICOMPlanning.Dicom"
+  ReadRegStr $0 HKCU "Software\Classes\${EXT}" ""
+  ${If} $0 == "QuickDICOMPlanning.Dicom"
+    DeleteRegValue HKCU "Software\Classes\${EXT}" ""
+  ${EndIf}
+!macroend
+
 !macro customUnInstall
   ${IfNot} ${isUpdated}
     DeleteRegValue HKCU "Software\Microsoft\DirectX\UserGpuPreferences" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    DeleteRegKey HKCU "Software\Classes\QuickDICOMPlanning.Dicom"
+    !insertmacro qdpForgetDicomType ".dcm"
+    !insertmacro qdpForgetDicomType ".dicom"
+    !insertmacro qdpForgetDicomType ".dic"
+    !insertmacro qdpForgetDicomType ".ima"
   ${EndIf}
 !macroend

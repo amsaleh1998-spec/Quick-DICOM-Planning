@@ -1,9 +1,10 @@
 // The Windows program: its version in ⚙ Settings, and new versions. It looks for one when it starts
 // (and every 12 hours while it runs) unless that is switched off, and only tells the user: a note
 // with Download (the installer opens in their browser) and Later; a dot on the Settings button while
-// a newer version is there. Nothing is downloaded or installed by the app itself.
+// a newer version is there. Nothing is downloaded or installed by the app itself. Also: whether a
+// double-clicked DICOM file opens here with its whole folder (the user's choice; Windows only).
 
-import { UpdateCheck, desktop } from '../desktop';
+import { DicomStatus, UpdateCheck, desktop } from '../desktop';
 import { $, setStatus } from './shell';
 
 const AUTO_KEY = 'qdp.desktopAutoUpdate';
@@ -130,6 +131,57 @@ export async function checkNow(asked = false): Promise<UpdateCheck | null> {
   return last;
 }
 
+// ---- DICOM files: a double-click opens the whole scan (Windows) ----
+
+let dicom: DicomStatus | null = null;
+let dicomAsked = false;
+
+function renderDicom() {
+  const row = $('winapp-dicom-row');
+  row.classList.toggle('hidden', !dicom?.supported);
+  if (!dicom?.supported) return;
+  const box = $<HTMLInputElement>('winapp-dicom');
+  const st = $('winapp-dicom-status');
+  box.checked = !!dicom.registered;
+  const waiting = !!dicom.registered && !dicom.isDefault;
+  $('btn-winapp-dicom-ask').classList.toggle('hidden', !waiting);
+  st.classList.toggle('warn', waiting && !dicomAsked);
+  if (!dicom.registered) st.textContent = 'Off. Switch it on to open a CBCT by double-clicking any of its files.';
+  else if (dicom.isDefault) st.textContent = 'On: double-click any .dcm file of a scan in Explorer – the whole folder opens here.';
+  else if (dicomAsked)
+    st.textContent = 'Windows now asks which app opens .dcm files: choose Quick DICOM Planning and tick “Always use this app”.';
+  else
+    st.textContent = `Windows still opens .dcm files with ${dicom.other ?? 'another app'}. Click “Choose in Windows…”, choose Quick DICOM Planning and tick “Always use this app”.`;
+}
+
+async function refreshDicom() {
+  if (!desktop) return;
+  try {
+    dicom = await desktop.dicomStatus();
+  } catch {
+    dicom = null;
+  }
+  if (dicom?.isDefault) dicomAsked = false;
+  renderDicom();
+}
+
+async function setDicom(on: boolean) {
+  if (!desktop) return;
+  const box = $<HTMLInputElement>('winapp-dicom');
+  box.disabled = true;
+  try {
+    const r = await desktop.setDicom(on);
+    dicomAsked = !!r.asked;
+    dicom = r;
+    setStatus(on ? (r.isDefault ? 'DICOM files now open here with a double-click (the whole scan).' : 'Set up – choose Quick DICOM Planning in the window Windows shows.') : 'DICOM files no longer open here with a double-click.');
+  } catch {
+    setStatus('Could not change how DICOM files open.', true);
+  } finally {
+    box.disabled = false;
+  }
+  renderDicom();
+}
+
 export async function initDesktop() {
   if (!desktop) return;
   document.body.classList.add('desktop-app');
@@ -146,6 +198,15 @@ export async function initDesktop() {
   $('btn-winapp-check').onclick = () => void checkNow(true);
   $('btn-winapp-download').onclick = () => last && void download(last);
   render();
+  $<HTMLInputElement>('winapp-dicom').onchange = (e) => void setDicom((e.target as HTMLInputElement).checked);
+  $('btn-winapp-dicom-ask').onclick = async () => {
+    dicomAsked = true;
+    dicom = await desktop!.askDicom().catch(() => dicom);
+    renderDicom();
+  };
+  // the choice is made in Windows' window: look again when the user comes back to the app
+  window.addEventListener('focus', () => void refreshDicom());
+  void refreshDicom();
   if (autoCheck()) {
     // a moment after starting (the app first), then twice a day while it stays open
     setTimeout(() => void checkNow(), 3000);

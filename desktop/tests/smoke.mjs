@@ -1,10 +1,13 @@
 // The packaged program as a user starts it (the Windows build runs this on the installer's program):
 // it opens its window and serves the app from inside it (cross-origin isolated, the bridge there,
 // its graphics card named in Settings), and on Windows it has set itself to High performance in
-// Windows' graphics settings. Usage: node desktop/tests/smoke.mjs <path to the program>
+// Windows' graphics settings; and, set up in its Settings, a DICOM file opened the way Explorer opens
+// it (with the user's default app) opens the whole scan of its folder in the running program – then
+// switched off again (unless QDP_SMOKE_KEEP_DICOM=1: the uninstaller's clean-up is tested next).
+// Usage: node desktop/tests/smoke.mjs <path to the program>
 import { chromium } from '@playwright/test';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -18,7 +21,7 @@ const fail = (msg) => {
 };
 
 const data = mkdtempSync(join(tmpdir(), 'qdp-smoke-'));
-const env = { ...process.env, QDP_USER_DATA: data, QDP_NO_MAXIMIZE: '1', QDP_RELEASES_URL: 'http://127.0.0.1:9/none' };
+const env = { ...process.env, QDP_USER_DATA: data, QDP_NO_MAXIMIZE: '1', QDP_RELEASES_URL: 'http://127.0.0.1:9/none', QDP_NO_OPENAS: '1' };
 delete env.NODE_OPTIONS;
 const child = spawn(exe, [`--remote-debugging-port=${PORT}`, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env, stdio: 'inherit' });
 let exited = null;
@@ -66,6 +69,52 @@ try {
     const line = out.split(/\r?\n/).find((l) => l.toLowerCase().includes(want)) ?? '';
     console.log(`graphics preference: ${line.trim() || '(none)'}`);
     if (!/GpuPreference=2;/.test(line)) fail('the program did not set itself to High performance');
+
+    // DICOM files: switched on in Settings
+    const regq = (...a) => {
+      try {
+        return execFileSync('reg', ['query', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+      } catch {
+        return null;
+      }
+    };
+    const PROG = 'HKCU\\Software\\Classes\\QuickDICOMPlanning.Dicom';
+    await page.click('#btn-settings');
+    await page.waitForSelector('#winapp-dicom-row:not(.hidden)', { timeout: 20_000 });
+    await page.click('#winapp-dicom');
+    await page.waitForFunction(() => /^On:|Windows/.test(document.getElementById('winapp-dicom-status')?.textContent ?? '') && !document.getElementById('winapp-dicom').disabled, null, { timeout: 30_000 });
+    const dicomText = await page.textContent('#winapp-dicom-status');
+    console.log(`DICOM files: ${dicomText}`);
+    if (!/^On:/.test(dicomText)) fail('Windows does not open .dcm files with the program');
+    const cmd = regq(`${PROG}\\shell\\open\\command`, '/ve') ?? '';
+    console.log(`open command: ${cmd.split(/\r?\n/).find((l) => /REG_SZ/.test(l))?.trim() ?? '(none)'}`);
+    if (!cmd.toLowerCase().includes(want)) fail('the open command does not start this program');
+    if (!regq('HKCU\\Software\\Classes\\.dcm\\OpenWithProgids', '/v', 'QuickDICOMPlanning.Dicom')) fail('not listed for .dcm files');
+    await page.keyboard.press('Escape');
+
+    // a made-up scan's file opened as Explorer opens it: the whole folder opens in the running program
+    const { makeTestSeries } = await import(new URL('../../scripts/make-test-dicom.mjs', import.meta.url).href);
+    const scan = join(data, 'Exported scan');
+    mkdirSync(scan, { recursive: true });
+    const files = makeTestSeries({ slices: 30 }).map((f) => (writeFileSync(join(scan, f.name), f.data), join(scan, f.name)));
+    writeFileSync(join(scan, 'Read me.txt'), 'exported by a scanner');
+    await page.evaluate(() => (window.app.vol.marked = true));
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath '${files[12].replace(/'/g, "''")}'`], { stdio: 'inherit' });
+    await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 90_000 });
+    const nz = await page.evaluate(() => window.app.vol.nz);
+    console.log(`double-clicked ${files[12]}: ${nz} slices open`);
+    if (nz !== 30) fail(`expected the whole scan (30 slices), got ${nz}`);
+    const windows = ctx.pages().filter((p) => p.url().startsWith('app://')).length;
+    if (windows !== 1) fail(`${windows} windows`);
+
+    if (process.env.QDP_SMOKE_KEEP_DICOM !== '1') {
+      await page.click('#btn-settings');
+      await page.click('#winapp-dicom');
+      await page.waitForFunction(() => /^Off/.test(document.getElementById('winapp-dicom-status')?.textContent ?? ''), null, { timeout: 30_000 });
+      if (regq(PROG)) fail('switched off, but still registered');
+      if (regq('HKCU\\Software\\Classes\\.dcm\\OpenWithProgids', '/v', 'QuickDICOMPlanning.Dicom')) fail('switched off, but still listed for .dcm files');
+      console.log('DICOM files switched off again');
+    }
   }
 } catch (e) {
   fail(e instanceof Error ? e.message : String(e));

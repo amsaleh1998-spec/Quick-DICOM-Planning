@@ -22,7 +22,33 @@ export interface DesktopBridge {
   checkForUpdate(): Promise<UpdateCheck>;
   /** open a release download or page in the user's browser */
   openExternal(url: string): Promise<void>;
-  onOpenFiles(cb: (files: { name: string; data: Uint8Array }[]) => void): void;
+  /** files opened with the program (a project, or a DICOM file with the files of its folder), read from their url */
+  onOpenFiles(cb: (msg: OpenedFiles) => void): void;
+  /** whether DICOM files open here with a double-click (Windows only) */
+  dicomStatus(): Promise<DicomStatus>;
+  /** set it up (Windows may then ask which app to use) or remove it */
+  setDicom(on: boolean): Promise<DicomStatus & { asked?: boolean }>;
+  /** show Windows' "open with" choice again */
+  askDicom(): Promise<DicomStatus>;
+}
+
+export interface OpenedFiles {
+  files: { name: string; size: number; url: string }[];
+  /** the folder that was read, for a DICOM file */
+  folder: string | null;
+  /** the file that was double-clicked */
+  clicked: string;
+}
+
+export interface DicomStatus {
+  /** only on Windows */
+  supported: boolean;
+  /** set up for this program */
+  registered?: boolean;
+  /** Windows opens .dcm files with it */
+  isDefault?: boolean;
+  /** the program Windows uses for .dcm files instead */
+  other?: string | null;
 }
 
 // (globalThis: also read in workers, which have no bridge)
