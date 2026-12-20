@@ -67,7 +67,7 @@ export function dedicatedGpuHelp(appUrl: string): string {
     return `
   <ol>
     <li>Windows ${WIN_GRAPHICS} → <b>Quick DICOM Planning</b> (missing? <i>Add desktop app → Browse</i>: the program in
-      <code>%LOCALAPPDATA%\\Programs\\Quick DICOM Planning</code>) → <b>High performance</b> (your NVIDIA card) → Save.
+      <code>%LOCALAPPDATA%\\Programs\\QuickDICOMPlanning\\QuickDICOMPlanning.exe</code>) → <b>High performance</b> (your NVIDIA card) → Save.
       The installer sets this when it first installs the app.</li>
     <li>Close Quick DICOM Planning and open it again.</li>
   </ol>

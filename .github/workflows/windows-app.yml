@@ -119,7 +119,7 @@ jobs:
           Write-Host "installed to: $dir"
           $exe = Join-Path $dir 'QuickDICOMPlanning.exe'
           if (-not (Test-Path $exe)) { throw "not installed: $exe" }
-          $want = Join-Path $env:LOCALAPPDATA 'Programs\Quick DICOM Planning'
+          $want = Join-Path $env:LOCALAPPDATA 'Programs\QuickDICOMPlanning'
           if ((Resolve-Path $dir).Path.TrimEnd('\') -ne $want) { throw "expected a per-user install in $want" }
           $key = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
           $pref = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe

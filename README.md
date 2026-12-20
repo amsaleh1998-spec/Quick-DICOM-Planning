@@ -961,8 +961,8 @@ oriented.
 ## Windows app (Quick DICOM Planning for Windows)
 
 The same app as a program of its own: [download the installer](https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/latest)
-(`Quick-DICOM-Planning-Setup-<version>.exe`) and run it – for the current user, no admin rights; it can be installed
-in another folder. Start menu and desktop shortcuts, and `.qdp` projects open in it with a double-click.
+(`Quick-DICOM-Planning-Setup-<version>.exe`) and run it – for the current user, no admin rights, into
+`%LOCALAPPDATA%\Programs\QuickDICOMPlanning` (another folder can be chosen). Start menu and desktop shortcuts, and `.qdp` projects open in it with a double-click.
 
 - **Works offline, from the start.** Everything is installed with it – the app, every part the web version loads on
   demand (waxup, scan alignment, mesh editor, PDF report, image codecs) and the AI segmentation model with its runtime.
@@ -988,7 +988,8 @@ in another folder. Start menu and desktop shortcuts, and `.qdp` projects open in
   threads for the AI and the panoramic). `desktop/preload.cjs` gives the page its version, the update look-up, opening a
   download in the browser and the files Windows hands over; `src/desktop.ts` and `src/ui/desktopUi.ts` are the app's
   side. `.github/workflows/windows-app.yml` builds the installer on Windows after every successful deploy of the site
-  (the same, tested app), tests the packaged program and publishes it as a release `v0.1.<run>` with the changes
+  (the same, tested app), tests the packaged program, installs it silently with the real installer, starts and checks the
+  installed program and uninstalls it again, and publishes it as a release `v0.1.<run>` with the changes
   since the last one; a deploy that changes neither the app nor the program publishes nothing. Locally:
 
   ```bash
