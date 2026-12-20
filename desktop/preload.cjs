@@ -11,6 +11,17 @@ contextBridge.exposeInMainWorld('qdpDesktop', {
   onOpenFiles: (cb) => {
     ipcRenderer.on('qdp:open-files', (_e, msg) => cb(msg));
   },
+  /** write a project to its path (one the program handed over or its save dialog gave), in parts */
+  saveBegin: (path) => ipcRenderer.invoke('qdp:save-begin', String(path)),
+  saveChunk: (id, data) => ipcRenderer.invoke('qdp:save-chunk', id, data),
+  saveEnd: (id, ok) => ipcRenderer.invoke('qdp:save-end', id, !!ok),
+  /** the program's save dialog: the chosen path, or null */
+  saveDialog: (suggested) => ipcRenderer.invoke('qdp:save-dialog', suggested == null ? null : String(suggested)),
+  /** closing was asked with unsaved changes: the page asks, then closeNow() */
+  onCloseRequested: (cb) => {
+    ipcRenderer.on('qdp:close-requested', () => cb());
+  },
+  closeNow: () => ipcRenderer.invoke('qdp:close-now'),
   /** DICOM files open here with a double-click (Windows): status, switch on / off, ask Windows again */
   dicomStatus: () => ipcRenderer.invoke('qdp:dicom-status'),
   setDicom: (on) => ipcRenderer.invoke('qdp:dicom-set', !!on),

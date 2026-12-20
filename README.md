@@ -992,6 +992,10 @@ installer straight away (looked up on GitHub when offered; the release page when
   running program if it is open; several patients in the folder are offered to choose from. Nothing is copied or
   packed – the program reads the folder itself, so the web version's helper below is not needed. Switching it off, or
   uninstalling, removes the registration (another program's is never touched).
+- **Saving and closing as in the web version.** A project opened from its file (a double-click, or *Open*) is saved
+  to that same file again with **Save** (Ctrl+S) – *Save as…* asks where, in Windows' own save window. Closing the
+  window with changes not saved asks first (**Save** / *Don't save* / *Cancel*); *Save* saves, then closes. Implant
+  libraries import as on the website and stay imported.
 - **Unsigned:** the first time, Windows SmartScreen may show *Windows protected your PC* – *More info → Run anyway*.
 - The SpaceMouse connects without the browser's device question; links open in the browser; the desktop AI service
   works with it too (version 1.3.1 of the service or later: run its installer again once).

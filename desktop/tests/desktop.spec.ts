@@ -2,10 +2,12 @@
 // worker, no offline download), its version in Settings, new versions looked for at start and only
 // announced (Download opens the installer in the browser; Later), the look-up switched off, and a
 // project handed over on the command line – at start and to the running program – and a DICOM file
-// handed over the same way, which opens with the whole scan of its folder.
+// handed over the same way, which opens with the whole scan of its folder. An implant library imports
+// and stays; closing with unsaved changes asks (Save / Don't save / Cancel); a project opened from its
+// file is saved to that file again.
 import { chromium, expect, test, type Browser, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -297,6 +299,88 @@ test('the Windows program: a double-clicked DICOM file opens the whole scan of i
     await page.waitForTimeout(1500);
     expect(await page.evaluate(() => window.app.vol.marked)).toBe(true);
     await close();
+  } finally {
+    cleanUp(data);
+  }
+});
+
+/** The program's process has ended (within `ms`). */
+const exited = (proc: ChildProcess, ms = 20_000) =>
+  new Promise<boolean>((r) => {
+    if (proc.exitCode !== null) return r(true);
+    const t = setTimeout(() => r(false), ms);
+    proc.once('exit', () => (clearTimeout(t), r(true)));
+  });
+
+test('the Windows program: an implant library imports and stays, closing asks to save, a project is saved to its own file', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'qdp-desktop-'));
+  try {
+    release = newRelease(VERSION);
+    const { makeTestImplantLibrary } = (await import(join(DESKTOP, '..', 'scripts', 'make-test-implant-library.mjs'))) as {
+      makeTestImplantLibrary(o?: Record<string, unknown>): Uint8Array;
+    };
+    const libFile = join(data, 'testco-implant-library-v1.qdplib');
+    writeFileSync(libFile, makeTestImplantLibrary({ library: 1 }));
+    const scan = await scanFolder(join(data, 'Scan'));
+
+    // the library: imported (the browser's cache storage takes no app:// keys – they are made https)
+    let p = await start(data, [scan[0]]);
+    await p.page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });
+    await p.page.setInputFiles('#lib-input', libFile);
+    await expect(p.page.locator('#lib-status')).toContainText('Version 1 · imported', { timeout: 30_000 });
+
+    // closing with unsaved changes: the app's own question (the window stays until it is answered)
+    await p.page.evaluate(() => window.app.markUnsaved());
+    expect(await p.page.evaluate(() => window.app.unsaved)).toBe(true);
+    // (the page's "leave?" check is reported to DevTools as a dialog that the program never shows)
+    const ignoreUnload = (page: Page) => page.on('dialog', (d) => void d.dismiss().catch(() => {}));
+    ignoreUnload(p.page);
+    await p.page.evaluate(() => window.close());
+    const ask = p.page.locator('.modal.ask-save');
+    await expect(ask.locator('h2')).toHaveText('Save the plan before closing?');
+    await ask.locator('.as-cancel').click();
+    await expect(ask).toBeHidden();
+    expect(await exited(p.proc, 1500)).toBe(false);
+    // … Don't save: it closes
+    await p.page.evaluate(() => window.close());
+    await ask.locator('.as-discard').click();
+    expect(await exited(p.proc)).toBe(true);
+    await p.browser.close().catch(() => {});
+
+    // started again: the library is still there
+    p = await start(data, [scan[0]]);
+    await p.page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });
+    await expect(p.page.locator('#lib-status')).toContainText('Version 1 · imported');
+    // the plan saved as a project (a download here: the browser's save dialog cannot be answered by a test)
+    await p.page.evaluate(() => ((window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined));
+    const [dl] = await Promise.all([p.page.waitForEvent('download', { timeout: 60_000 }), p.page.click('#btn-save-project')]);
+    const project = join(data, 'plan.qdp');
+    await dl.saveAs(project);
+    await p.close();
+
+    // the project opened from its file (as a double-click does): Save writes to that file again
+    p = await start(data, [project]);
+    ignoreUnload(p.page);
+    await p.page.waitForFunction(() => !!window.app.vol && !!window.app.projectPath, null, { timeout: 60_000 });
+    expect(await p.page.evaluate(() => window.app.projectPath)).toBe(project);
+    const before = statSync(project).mtimeMs;
+    await p.page.evaluate(() => window.app.markUnsaved());
+    let downloads = 0;
+    p.page.on('download', () => downloads++);
+    await p.page.click('#btn-save-project');
+    await expect(p.page.locator('#status-msg')).toContainText('Project saved to plan.qdp');
+    expect(statSync(project).mtimeMs).toBeGreaterThan(before);
+    expect(await p.page.evaluate(() => window.app.unsaved)).toBe(false);
+    // closing with changes, answered Save: saved to its file, then it closes
+    const saved = statSync(project).mtimeMs;
+    await p.page.evaluate(() => window.app.markUnsaved());
+    await p.page.evaluate(() => window.close());
+    await p.page.locator('.modal.ask-save .as-save').click();
+    expect(await exited(p.proc, 60_000)).toBe(true);
+    expect(statSync(project).mtimeMs).toBeGreaterThan(saved);
+    expect(downloads).toBe(0);
+    expect(readFileSync(project).subarray(0, 2).toString()).toBe('PK');
+    await p.browser.close().catch(() => {});
   } finally {
     cleanUp(data);
   }

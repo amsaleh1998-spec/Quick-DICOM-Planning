@@ -359,6 +359,7 @@ export class App {
   setVolume(vol: Volume) {
     this.vol = vol;
     this.projectFile = null; // another scan: saved to a new file
+    this.projectPath = null;
     this.O = vol.center;
     this.frame = identityFrame();
     this.psi = [0, 0, 0];
@@ -565,9 +566,10 @@ export class App {
     const ai: AiLayer | null = oldAi && { ...oldAi, toWorld: composeAffine(oldToNew, oldAi.toWorld ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]) };
     const { activeSegId, activeNerveId, showUnsegmented, show3dSegments, showSegOverlay, cutDepth } = this;
 
-    const projectFile = this.projectFile; // the same plan: still saved to its file
+    const { projectFile, projectPath } = this; // the same plan: still saved to its file
     this.setVolume(nv);
     this.projectFile = projectFile;
+    this.projectPath = projectPath;
     this.X = X2;
     this.implants = implants;
     this.measurements = measurements;
@@ -1150,6 +1152,8 @@ export class App {
   private savedKey: string | null = null;
   /** The project file the plan was saved to or opened from (Chrome / Edge): Save writes to it again. */
   projectFile: FileSystemFileHandle | null = null;
+  /** The same in the Windows app, for a project it was handed (double-clicked) or saved by path. */
+  projectPath: string | null = null;
 
   /** The current plan is what is in the project file (just saved or opened). */
   markSaved() {

@@ -1,7 +1,7 @@
 // Opening scans and projects: Open menu and pickers, Recent, the start screen, drag & drop,
 // files double-clicked in Explorer / Finder (installed app), and saving projects.
 
-import { desktop, type OpenedFiles } from '../desktop';
+import { desktop, writeByPath, type OpenedFiles } from '../desktop';
 import { applyProjectState, buildProject, projectFileName, projectHasWaxup, readProject } from '../project';
 import { volumeToDicom } from '../dicomWrite';
 import { ensureLibrary } from '../waxup/library';
@@ -249,8 +249,15 @@ async function openHanded(msg: OpenedFiles): Promise<string | null> {
     setStatus(m, true);
     return m;
   }
-  return loadFiles(out);
+  handedPath = msg.path ?? null;
+  try {
+    return await loadFiles(out);
+  } finally {
+    handedPath = null;
+  }
 }
+/** the path of the project being opened from the Windows app (Save writes to it again) */
+let handedPath: string | null = null;
 
 async function onLaunch(params: { files?: FileSystemFileHandle[] }) {
   const handles = params.files ?? [];
@@ -353,6 +360,8 @@ export async function openProject(file: File): Promise<string | null> {
     // opened from a .qdp file (double-click, Open, Recent): Save writes to it again
     const h = pendingRecent?.kind === 'project' ? pendingRecent.handles[0] : null;
     if (h?.kind === 'file' && /\.qdp$/i.test(h.name)) app.projectFile = h as FileSystemFileHandle;
+    // handed over by the Windows app (double-clicked in Explorer): its path
+    if (handedPath) app.projectPath = handedPath;
     noteRecent();
     return null;
   } catch (e) {
@@ -383,6 +392,17 @@ export async function saveProject(saveAs = false): Promise<boolean> {
     const blob = await buildProject(app, (f) => showLoading('Compressing volume…', f));
     hideLoading();
     const size = `${(blob.size / 1e6).toFixed(1)} MB`;
+    // the Windows app: a project it opened by its path is written there again; Save as… (or a project
+    // whose file cannot be written by the browser) asks with the program's own save dialog
+    if (desktop && app.projectPath && !own) {
+      if (!saveAs && (await savedByPath(app.projectPath, blob, size))) return true;
+      const target = await desktop.saveDialog(app.projectPath);
+      if (!target) {
+        setStatus('Save cancelled');
+        return false;
+      }
+      return savedByPath(target, blob, size);
+    }
     if (file) {
       try {
         await writeFile(file, blob);
@@ -406,6 +426,7 @@ export async function saveProject(saveAs = false): Promise<boolean> {
       (h) => {
         saved = h;
         app.projectFile = h;
+        app.projectPath = null;
         void addRecent({ kind: 'project', handles: [h], depth: 0 }, ...recentLabel('project', h.name)).then(() => renderRecent());
       },
       own && !file ? own : undefined,
@@ -416,6 +437,25 @@ export async function saveProject(saveAs = false): Promise<boolean> {
   } catch (e) {
     console.error(e);
     setStatus((e as Error).message, true);
+    return false;
+  } finally {
+    hideLoading();
+  }
+}
+
+/** Write the project to a path through the Windows app; false when that failed. */
+async function savedByPath(path: string, blob: Blob, size: string): Promise<boolean> {
+  try {
+    showLoading('Saving…', 0);
+    await writeByPath(path, blob, (f) => showLoading('Saving…', f));
+    app.projectPath = path;
+    app.projectFile = null;
+    app.markSaved();
+    setStatus(`Project saved to ${path.split(/[\\/]/).pop()} (${size})`);
+    return true;
+  } catch (e) {
+    console.warn('[save] could not write', path, e);
+    setStatus(`Could not write ${path.split(/[\\/]/).pop()}: ${(e as Error).message} – choose where to save`, true);
     return false;
   } finally {
     hideLoading();
@@ -762,29 +802,48 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = ''; // older browsers
 });
 
+// The Windows app: closing its window with unsaved changes asks the same question (Electron shows no
+// "leave?" question of its own – the window would just stay open). Then the window closes.
+let askingToClose = false;
+desktop?.onCloseRequested(async () => {
+  if (askingToClose) return;
+  askingToClose = true;
+  try {
+    if (!(await askToSave(true))) return;
+    const creator = (window as unknown as { libraryCreator?: { dirty?: boolean; m?: HTMLElement } }).libraryCreator;
+    if (creator?.dirty && creator.m?.isConnected && !confirm('The library creator has changes that are not saved. Close the app anyway?')) return;
+    await desktop!.closeNow();
+  } finally {
+    askingToClose = false;
+  }
+});
+
 // Opening another scan replaces the plan: ask first when it has unsaved changes.
 let mayReplace: number | null = null; // volume whose plan the user chose to save or leave
 
-/** Resolves to true when the current plan may be replaced (saved, not wanted, or nothing to save). */
-function askToSave(): Promise<boolean> {
+/**
+ * Resolves to true when the current plan may be replaced (saved, not wanted, or nothing to save) –
+ * or, `closing`, when the Windows app may close.
+ */
+function askToSave(closing = false): Promise<boolean> {
   const vol = app.vol;
-  if (!vol || !app.unsaved || mayReplace === vol.id) return Promise.resolve(true);
+  if (!vol || !app.unsaved || (!closing && mayReplace === vol.id)) return Promise.resolve(true);
   hideLoading();
   return new Promise((resolve) => {
     const m = document.createElement('div');
     m.className = 'modal-backdrop';
     m.innerHTML = `
       <div class="modal ask-save" role="alertdialog" aria-modal="true" aria-labelledby="as-title">
-        <header><h2 id="as-title">Save the plan first?</h2><button class="modal-close" title="Cancel (Esc)">×</button></header>
+        <header><h2 id="as-title">${closing ? 'Save the plan before closing?' : 'Save the plan first?'}</h2><button class="modal-close" title="Cancel (Esc)">×</button></header>
         <p>The plan of <b>${escapeHtml(formatPatientName(vol.info.patientName) || vol.info.seriesDescription || 'this scan')}</b> has changes that are not saved.
-          Opening another scan replaces it.</p>
+          ${closing ? 'Closing the app loses them.' : 'Opening another scan replaces it.'}</p>
         <footer><button class="as-cancel">Cancel</button><span class="grow"></span><button class="as-discard danger">Don't save</button><button class="as-save primary">Save…</button></footer>
       </div>`;
     const done = (ok: boolean) => {
       window.removeEventListener('keydown', onKey, true);
       m.remove();
-      if (ok) mayReplace = vol.id;
-      else setStatus('Kept the current plan.');
+      if (ok && !closing) mayReplace = vol.id;
+      else if (!ok) setStatus(closing ? 'Not closed.' : 'Kept the current plan.');
       resolve(ok);
     };
     const onKey = (e: KeyboardEvent) => {

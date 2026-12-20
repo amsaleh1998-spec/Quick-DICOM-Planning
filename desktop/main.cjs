@@ -8,7 +8,7 @@
 // - Looks for a new version when it starts (and twice a day while it runs) – only to tell the user;
 //   they download and install it themselves when they want to. Switched off in Settings.
 
-const { app, BrowserWindow, Menu, ipcMain, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -378,6 +378,8 @@ function toOpen(file) {
 }
 
 let win = null;
+/** the page said the window may close (its unsaved changes saved or not wanted) */
+let closeAnyway = false;
 let pending = filesIn(process.argv);
 /** files handed to the page, read by it from app://quickdicom/__open/<token>/<i> (the last two openings) */
 const handed = new Map();
@@ -397,7 +399,53 @@ function sendFiles(list) {
       console.warn('cannot read', p, e);
     }
   });
-  if (files.length) win.webContents.send('qdp:open-files', { files, folder: folder ? path.basename(folder) : null, clicked: path.basename(list[0]) });
+  // a project: its path, so Save writes to it again
+  const project = !folder && /\.qdp$/i.test(paths[0]) ? paths[0] : null;
+  if (project) writable.add(project);
+  if (files.length) win.webContents.send('qdp:open-files', { files, folder: folder ? path.basename(folder) : null, clicked: path.basename(list[0]), path: project });
+}
+
+// ---- saving a project by its path (one the program handed over, or chosen in its save dialog) ----
+
+/** the only files the page may write: projects it was handed or that were chosen in the save dialog */
+const writable = new Set();
+/** saves under way: id → { target, temp, fd } */
+const saving = new Map();
+let saveIds = 0;
+
+async function saveBegin(target) {
+  if (typeof target !== 'string' || !writable.has(target)) throw new Error('not allowed');
+  // written next to it first, then put in its place: a save that fails half-way leaves the old file
+  const temp = `${target}.saving`;
+  const fh = await fs.promises.open(temp, 'w');
+  const id = ++saveIds;
+  saving.set(id, { target, temp, fh });
+  return id;
+}
+async function saveChunk(id, data) {
+  const s = saving.get(id);
+  if (!s) throw new Error('no such save');
+  await s.fh.write(Buffer.from(data.buffer, data.byteOffset, data.byteLength));
+}
+async function saveEnd(id, ok) {
+  const s = saving.get(id);
+  if (!s) throw new Error('no such save');
+  saving.delete(id);
+  await s.fh.close();
+  if (!ok) return void (await fs.promises.rm(s.temp, { force: true }));
+  await fs.promises.rename(s.temp, s.target);
+}
+/** The program's own save dialog (opening on the project's file: Save there replaces it). */
+async function saveDialog(suggested) {
+  const r = await dialog.showSaveDialog(win, {
+    title: 'Save project',
+    defaultPath: typeof suggested === 'string' ? suggested : undefined,
+    filters: [{ name: 'Quick DICOM Planning project', extensions: ['qdp'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const p = /\.qdp$/i.test(r.filePath) ? r.filePath : `${r.filePath}.qdp`;
+  writable.add(p);
+  return p;
 }
 
 /** A handed-over file, streamed to the page. */
@@ -454,6 +502,13 @@ function createWindow() {
     e.preventDefault();
     if (openable(url)) void openOutside(url);
   });
+  // closing with unsaved changes: the page's "leave?" question is not shown by Electron (the close is
+  // only cancelled) – the page asks its own question instead (Save / Don't save / Cancel) and closes
+  // the window itself when it may
+  win.webContents.on('will-prevent-unload', (e) => {
+    if (closeAnyway) return e.preventDefault(); // (asked and answered already: close)
+    win.webContents.send('qdp:close-requested');
+  });
   win.on('closed', () => (win = null));
   void win.loadURL(`${ORIGIN}/index.html`);
 }
@@ -487,6 +542,14 @@ if (!app.requestSingleInstanceLock()) {
 
     ipcMain.handle('qdp:info', () => ({ version: app.getVersion(), releases: RELEASES_PAGE, platform: process.platform }));
     ipcMain.handle('qdp:check-update', () => checkForUpdate());
+    ipcMain.handle('qdp:save-begin', (_e, p) => saveBegin(p));
+    ipcMain.handle('qdp:save-chunk', (_e, id, data) => saveChunk(id, data));
+    ipcMain.handle('qdp:save-end', (_e, id, ok) => saveEnd(id, ok));
+    ipcMain.handle('qdp:save-dialog', (_e, suggested) => saveDialog(suggested));
+    ipcMain.handle('qdp:close-now', () => {
+      closeAnyway = true;
+      win?.close();
+    });
     ipcMain.handle('qdp:dicom-status', () => dicomStatus());
     ipcMain.handle('qdp:dicom-set', (_e, on) => (on ? dicomOn() : dicomOff()));
     ipcMain.handle('qdp:dicom-ask', async () => {

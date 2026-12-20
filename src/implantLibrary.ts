@@ -107,7 +107,9 @@ const INDEX_KEY = BASE + 'index.json';
 /** Written last into a store: a store without it is an unfinished import. */
 const META_KEY = BASE + '__installed.json';
 const hasCaches = () => typeof caches !== 'undefined';
-const abs = (u: string) => new URL(u, location.href).href;
+// (the Windows app's page is app://quickdicom/, and the browser's cache storage takes http(s) keys
+// only: there they are made under the website's address – names in the store, never fetched)
+const abs = (u: string) => new URL(u, location.protocol === 'app:' ? 'https://quickdicom.app/' : location.href).href;
 
 /** The imported library in use (null: none – generic implants only). */
 let local: { meta: InstalledLibrary; store: string } | null = null;
