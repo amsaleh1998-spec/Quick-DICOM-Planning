@@ -30,11 +30,15 @@ child.on('error', (e) => {
 
 let browser = null;
 try {
-  for (let i = 0; i < 120 && !browser; i++) {
+  // its window's page first (connecting while the window is still being made can stall), then connect
+  for (let i = 0; i < 120; i++) {
     if (exited !== null) throw new Error(`the program exited (code ${exited})`);
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`).catch(() => null);
-    if (!browser) await sleep(500);
+    const list = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json()).catch(() => []);
+    if (list.some((t) => String(t.url).startsWith('app://'))) break;
+    await sleep(500);
   }
+  for (let attempt = 1; attempt <= 3 && !browser; attempt++)
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 20_000 }).catch((e) => (console.warn(e.message), null));
   if (!browser) throw new Error('the program did not open its window within a minute');
   const ctx = browser.contexts()[0];
   const page = ctx.pages().find((p) => p.url().startsWith('app://')) ?? (await ctx.waitForEvent('page', { timeout: 60_000 }));

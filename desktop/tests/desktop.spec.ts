@@ -2,8 +2,8 @@
 // worker, no offline download), its version in Settings, new versions looked for at start and only
 // announced (Download opens the installer in the browser; Later), the look-up switched off, and a
 // project handed over on the command line – at start and to the running program.
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { chromium, expect, test, type Browser, type Page } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
@@ -42,7 +42,7 @@ const newRelease = (tag: string) => ({
 const env = (data: string) => {
   const e: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'NODE_OPTIONS') e[k] = v;
-  return { ...e, QDP_RELEASES_URL: releasesUrl, QDP_USER_DATA: data, QDP_NO_MAXIMIZE: '1' };
+  return { ...e, QDP_RELEASES_URL: releasesUrl, QDP_USER_DATA: data, QDP_NO_MAXIMIZE: '1', QDP_TEST_LINKS: join(data, 'links.txt') };
 };
 const args = (extra: string[] = []) => [DESKTOP, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...extra];
 const executable = ELECTRON;
@@ -55,13 +55,73 @@ const cleanUp = (dir: string) => {
   }
 };
 
-async function start(data: string, extra: string[] = []): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({ executablePath: executable, args: args(extra), env: env(data) });
-  VERSION = await app.evaluate(({ app }) => app.getVersion());
-  const page = await app.firstWindow();
-  await page.setViewportSize({ width: 1440, height: 900 }).catch(() => {});
+/** The running program: its process, and its window through the DevTools port. */
+interface Program {
+  proc: ChildProcess;
+  browser: Browser;
+  page: Page;
+  data: string;
+  close(): Promise<void>;
+}
+
+/**
+ * Start the program as Windows does (a plain process start) and connect to its window. (Playwright's
+ * Electron launcher hangs on Windows, so the program is driven through its DevTools port.)
+ */
+async function start(data: string, extra: string[] = []): Promise<Program> {
+  const proc = spawn(executable, [...args(extra), '--remote-debugging-port=0'], { env: env(data), stdio: ['ignore', 'pipe', 'pipe'] });
+  proc.stdout!.resume();
+  const ws = await new Promise<string>((resolve, reject) => {
+    let err = '';
+    const timer = setTimeout(() => reject(new Error(`no DevTools port: ${err}`)), 60_000);
+    proc.stderr!.on('data', (b: Buffer) => {
+      err += b.toString();
+      const m = err.match(/DevTools listening on (ws:\/\/\S+)/);
+      if (m) {
+        clearTimeout(timer);
+        resolve(m[1]);
+      }
+    });
+    proc.on('exit', (code) => reject(new Error(`the program exited (${code}): ${err}`)));
+  });
+  const browser = await connect(ws);
+  const ctx = browser.contexts()[0];
+  let page = ctx.pages().find((p) => p.url().startsWith('app://'));
+  for (let i = 0; !page && i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    page = ctx.pages().find((p) => p.url().startsWith('app://'));
+  }
+  if (!page) throw new Error('the program opened no window');
   await page.waitForFunction(() => !!(window as unknown as { app?: unknown }).app);
-  return { app, page };
+  VERSION = await page.evaluate(async () => (await (window as unknown as { qdpDesktop: { info(): Promise<{ version: string }> } }).qdpDesktop.info()).version);
+  const close = async () => {
+    const gone = new Promise<void>((r) => (proc.exitCode !== null ? r() : proc.once('exit', () => r())));
+    await page!.evaluate(() => window.close()).catch(() => {});
+    await Promise.race([gone, new Promise((r) => setTimeout(r, 15_000))]);
+    if (proc.exitCode === null) proc.kill();
+    await browser.close().catch(() => {});
+  };
+  return { proc, browser, page, data, close };
+}
+
+/**
+ * Connect to the program's DevTools port once its window's page is there (connecting while the
+ * window is still being made can stall), again if it does.
+ */
+async function connect(ws: string): Promise<Browser> {
+  const port = new URL(ws).port;
+  for (let i = 0; i < 120; i++) {
+    const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json() as Promise<{ url: string }[]>).catch(() => []);
+    if (list.some((t) => t.url.startsWith('app://'))) break;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await chromium.connectOverCDP(ws, { timeout: 20_000 });
+    } catch (e) {
+      if (attempt >= 3) throw e;
+    }
+  }
 }
 
 /** ⚙ Settings open (its button toggles it). */
@@ -70,26 +130,25 @@ async function openSettings(page: Page) {
   await expect(page.locator('#pop-settings')).toBeVisible();
 }
 
-/** What the program asked the system to open in the browser. */
-const watchOpened = (app: ElectronApplication) =>
-  app.evaluate(({ shell }) => {
-    const g = globalThis as unknown as { opened: string[] };
-    g.opened = [];
-    shell.openExternal = async (u: string) => void g.opened.push(u);
-  });
-const opened = (app: ElectronApplication) => app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened);
+/** What the program opened in the browser (a test writes the links to a file instead). */
+const opened = (data: string) => {
+  try {
+    return readFileSync(join(data, 'links.txt'), 'utf8').split('\n').filter(Boolean);
+  } catch {
+    return [];
+  }
+};
 
 test('the Windows program: served from inside, its version, new versions announced (not forced), Later, switched off', async () => {
   const data = mkdtempSync(join(tmpdir(), 'qdp-desktop-'));
   try {
     release = newRelease('99.0.1');
     requests = 0;
-    let { app, page } = await start(data);
+    let { page, close } = await start(data);
     // the graphics card it draws with, named in Settings
     await openSettings(page);
     await expect(page.locator('#winapp-gpu')).toContainText('Graphics card: ');
     await page.keyboard.press('Escape');
-    await watchOpened(app);
     // the app from inside the program: isolated (threads), no service worker, the bridge there
     expect(await page.evaluate(() => [location.origin, crossOriginIsolated, !!navigator.serviceWorker?.controller, 'qdpDesktop' in window])).toEqual(['app://quickdicom', true, false, true]);
     // a new version: announced in the corner a moment after starting
@@ -112,17 +171,17 @@ test('the Windows program: served from inside, its version, new versions announc
     // Download: the installer opens in the browser – nothing is installed by the program
     await note().locator('.un-download').click();
     await expect(note()).toBeHidden();
-    expect(await opened(app)).toEqual([newRelease('99.0.1').assets[0].browser_download_url]);
+    await expect.poll(() => opened(data)).toEqual([newRelease('99.0.1').assets[0].browser_download_url]);
     await expect(page.locator('#status')).toContainText('downloading in your browser');
     // What's new: its release page
     await page.evaluate(() => document.getElementById('update-note')!.classList.remove('hidden'));
     await note().locator('.un-notes').click();
-    await expect.poll(() => opened(app)).toContain(newRelease('99.0.1').html_url);
+    await expect.poll(() => opened(data)).toContain(newRelease('99.0.1').html_url);
     // Later: not shown again for this version (still in Settings, with the dot)
     await note().locator('.un-later').click();
     await expect(note()).toBeHidden();
-    await app.close();
-    ({ app, page } = await start(data));
+    await close();
+    ({ page, close } = await start(data));
     await expect.poll(() => requests).toBe(2);
     await expect(page.locator('#btn-settings')).toHaveClass(/notice/);
     await expect(note()).toBeHidden();
@@ -140,9 +199,9 @@ test('the Windows program: served from inside, its version, new versions announc
     await expect(page.locator('#btn-winapp-download')).toBeHidden();
     // switched off: no look-up at the next start
     await page.uncheck('#winapp-auto');
-    await app.close();
+    await close();
     const before = requests;
-    ({ app, page } = await start(data));
+    ({ page, close } = await start(data));
     await page.waitForTimeout(5000);
     expect(requests).toBe(before);
     await openSettings(page);
@@ -153,7 +212,7 @@ test('the Windows program: served from inside, its version, new versions announc
     await page.click('#btn-winapp-check');
     await expect(page.locator('#winapp-update')).toContainText('Could not look for a new version: no connection to the update server');
     await new Promise<void>((r) => server.listen(Number(new URL(releasesUrl).port), '127.0.0.1', r));
-    await app.close();
+    await close();
   } finally {
     cleanUp(data);
   }
@@ -163,20 +222,19 @@ test('the Windows program: a project double-clicked in Explorer opens – at sta
   const data = mkdtempSync(join(tmpdir(), 'qdp-desktop-'));
   try {
     release = newRelease(VERSION);
-    let { app, page } = await start(data);
-    // the demo with an implant, saved as a project (downloaded to a known place)
+    let { page, close } = await start(data);
+    // the demo, saved as a project (downloaded to a known place)
     await page.click('[data-act="demo"]');
     await page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });
-    const file = join(data, 'plan.qdp');
-    await app.evaluate(({ session }, file) => {
-      session.defaultSession.on('will-download', (_e: unknown, item: { setSavePath(p: string): void }) => item.setSavePath(file));
-    }, file);
     await page.evaluate(() => ((window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined));
-    await page.click('#btn-save-project');
-    await expect.poll(() => { try { return readFileSync(file).subarray(0, 2).toString(); } catch { return ''; } }, { timeout: 60_000 }).toBe('PK');
-    await app.close();
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.click('#btn-save-project')]);
+    expect(dl.suggestedFilename()).toMatch(/\.qdp$/);
+    const file = join(data, 'plan.qdp');
+    await dl.saveAs(file);
+    expect(readFileSync(file).subarray(0, 2).toString()).toBe('PK');
+    await close();
     // started with the project (as Windows does for a double-click)
-    ({ app, page } = await start(data, [file]));
+    ({ page, close } = await start(data, [file]));
     await page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });
     await expect(page.locator('#patient-badge')).not.toBeEmpty();
     // a second double-click while it runs: handed to the running program (no second window)
@@ -186,8 +244,8 @@ test('the Windows program: a project double-clicked in Explorer opens – at sta
     const code = await new Promise<number | null>((r) => second.on('exit', r));
     expect(code).toBe(0);
     await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 60_000 });
-    expect(app.windows().length).toBe(1);
-    await app.close();
+    expect(page.context().pages().filter((p) => p.url().startsWith('app://')).length).toBe(1);
+    await close();
   } finally {
     cleanUp(data);
   }

@@ -46,8 +46,14 @@ function preferFastGpu() {
 preferFastGpu();
 // and Chromium asked for the high-performance GPU as well
 app.commandLine.appendSwitch('force_high_performance_gpu');
-// a test runs several copies side by side, each with its own data
+// tests: each run with its own data; links written to a file instead of opening the browser
 if (process.env.QDP_USER_DATA) app.setPath('userData', process.env.QDP_USER_DATA);
+const TEST_LINKS = process.env.QDP_TEST_LINKS;
+/** Open a link in the user's browser. */
+function openOutside(url) {
+  if (TEST_LINKS) return fs.promises.appendFile(TEST_LINKS, url + '\n');
+  return shell.openExternal(url);
+}
 
 protocol.registerSchemesAsPrivileged([
   { scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true, codeCache: true } },
@@ -194,13 +200,13 @@ function createWindow() {
   // links to other places open in the user's browser; the app itself never leaves app://
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(ORIGIN + '/')) return { action: 'allow' };
-    if (openable(url)) void shell.openExternal(url);
+    if (openable(url)) void openOutside(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
     if (url.startsWith(ORIGIN + '/')) return;
     e.preventDefault();
-    if (openable(url)) void shell.openExternal(url);
+    if (openable(url)) void openOutside(url);
   });
   win.on('closed', () => (win = null));
   void win.loadURL(`${ORIGIN}/index.html`);
@@ -237,7 +243,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('qdp:check-update', () => checkForUpdate());
     ipcMain.handle('qdp:open-external', (_e, url) => {
       // only a release download or page of this app
-      if (typeof url === 'string' && /^https:\/\/(github\.com|objects\.githubusercontent\.com)\//.test(url)) return shell.openExternal(url);
+      if (typeof url === 'string' && /^https:\/\/(github\.com|objects\.githubusercontent\.com)\//.test(url)) return openOutside(url);
       throw new Error('not allowed');
     });
     createWindow();
