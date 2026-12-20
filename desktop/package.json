@@ -20,10 +20,28 @@
     "appId": "app.quickdicom.planning",
     "productName": "Quick DICOM Planning",
     "executableName": "QuickDICOMPlanning",
-    "directories": { "output": "release", "buildResources": "build" },
-    "files": ["main.cjs", "preload.cjs", "package.json", "app/**/*"],
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "package.json",
+      "app/**/*"
+    ],
     "asar": true,
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "app/icons/icon-512.png" },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "app/icons/icon-512.png"
+    },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
@@ -35,6 +53,18 @@
       "artifactName": "Quick-DICOM-Planning-Setup-${version}.exe",
       "deleteAppDataOnUninstall": false
     },
-    "fileAssociations": [{ "ext": "qdp", "name": "QDP project", "description": "Quick DICOM Planning project", "role": "Editor" }]
+    "fileAssociations": [
+      {
+        "ext": "qdp",
+        "name": "QDP project",
+        "description": "Quick DICOM Planning project",
+        "role": "Editor"
+      }
+    ],
+    "publish": null
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/amsaleh1998-spec/quick-dicom-planning.git"
   }
 }
