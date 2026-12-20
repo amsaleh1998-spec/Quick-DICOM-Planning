@@ -161,54 +161,89 @@ function openable(u) {
 // ---- DICOM files open here with a double-click (Windows; the user's choice in Settings) ---------
 
 const PROGID = 'QuickDICOMPlanning.Dicom';
-const CLASSES = 'HKCU\\Software\\Classes';
+/** the file types (the web version's helper uses the same) */
+const DICOM_EXTS = ['.dcm', '.dicom', '.dic', '.ima'];
 const CAN_REGISTER = process.platform === 'win32' && (app.isPackaged || !!process.env.QDP_REGISTER_UNPACKED);
 
-function reg(args) {
+/**
+ * Run a PowerShell script (the registry read and written through .NET: no text output of reg.exe to
+ * parse, which Windows words in the user's language) and return what it prints.
+ */
+function ps(script) {
   const { execFile } = require('node:child_process');
-  return new Promise((resolve) =>
-    execFile('reg', args, { encoding: 'utf8', windowsHide: true }, (err, out) => resolve(err ? null : String(out))),
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  return new Promise((resolve, reject) =>
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      { encoding: 'utf8', windowsHide: true, maxBuffer: 1 << 20 },
+      (err, out, errOut) => (err ? reject(new Error(String(errOut || err.message).trim())) : resolve(String(out).trim())),
+    ),
   );
 }
-/** a value from `reg query` output (the default value when name is omitted) */
-async function regValue(key, name) {
-  const out = await reg(['query', key, ...(name ? ['/v', name] : ['/ve'])]);
-  if (!out) return null;
-  const m = out.match(/REG_(?:SZ|EXPAND_SZ)\s+(.*)$/m);
-  return m ? m[1].trim() : '';
-}
+/** a PowerShell string literal */
+const psq = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const openCommand = () => `"${process.execPath}" "%1"`;
 
-/** Tell Explorer that file types changed (icons, "open with"). */
-function notifyShell() {
-  const { execFile } = require('node:child_process');
-  execFile(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command',
-      "Add-Type -Namespace QDP -Name Shell -MemberDefinition '[DllImport(\"shell32.dll\")] public static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b);'; [QDP.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)"],
-    { windowsHide: true },
-    () => {},
-  );
+const PS_HELPERS = `
+$ErrorActionPreference = 'Stop'
+$hk = [Microsoft.Win32.Registry]::CurrentUser
+$lm = [Microsoft.Win32.Registry]::LocalMachine
+function V($root, $path, $name) {
+  $k = $root.OpenSubKey($path)
+  if (-not $k) { return $null }
+  try { $v = $k.GetValue($name) } finally { $k.Close() }
+  if ($null -eq $v -or "$v" -eq '') { return $null }
+  return [string]$v
 }
+function Notify() {
+  try {
+    Add-Type -Namespace QDP -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int e, int f, IntPtr a, IntPtr b);'
+    [QDP.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
+  } catch { }
+}
+$ProgId = ${psq(PROGID)}
+$Exts = @(${DICOM_EXTS.map(psq).join(', ')})
+`;
 
 /** Whether DICOM files open here: set up at all, and whether Windows uses it for .dcm (or another program). */
 async function dicomStatus() {
   if (!CAN_REGISTER) return { supported: false };
-  const cmd = await regValue(`${CLASSES}\\${PROGID}\\shell\\open\\command`);
-  const registered = !!cmd && cmd.toLowerCase().includes(process.execPath.toLowerCase());
-  // the user's own choice ("Always use this app") wins over the registered default
-  const choice = await regValue('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.dcm\\UserChoice', 'ProgId');
-  const current = choice || (await regValue(`${CLASSES}\\.dcm`)) || (await regValue('HKLM\\Software\\Classes\\.dcm')) || '';
-  let other = null;
-  if (current && current !== PROGID) {
-    other =
-      (await regValue(`${CLASSES}\\${current}\\Application`, 'ApplicationName')) ||
-      (await regValue(`HKLM\\Software\\Classes\\${current}\\Application`, 'ApplicationName')) ||
-      (/^Applications\\/i.test(current) ? current.replace(/^Applications\\/i, '') : null) ||
-      (await regValue(`${CLASSES}\\${current}`)) ||
-      current;
+  const raw = await ps(
+    PS_HELPERS +
+      `
+$cmd = V $hk "Software\\Classes\\$ProgId\\shell\\open\\command" ''
+$choice = V $hk 'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.dcm\\UserChoice' 'ProgId'
+$user = V $hk 'Software\\Classes\\.dcm' ''
+$machine = V $lm 'Software\\Classes\\.dcm' ''
+$current = if ($choice) { $choice } elseif ($user) { $user } else { $machine }
+$name = $null
+if ($current -and $current -ne $ProgId) {
+  foreach ($r in @($hk, $lm)) {
+    if (-not $name) { $name = V $r "Software\\Classes\\$current\\Application" 'ApplicationName' }
   }
-  return { supported: true, registered, isDefault: registered && current === PROGID, other };
+  if ($name -and $name.StartsWith('@')) { $name = $null }
+  if (-not $name -and $current -match '^Applications\\\\(.+)$') { $name = $Matches[1] }
+  foreach ($r in @($hk, $lm)) {
+    if (-not $name) { $name = V $r "Software\\Classes\\$current" '' }
+  }
+  if (-not $name) { $name = $current }
+}
+@{ cmd = $cmd; choice = $choice; user = $user; machine = $machine; current = $current; other = $name } | ConvertTo-Json -Compress
+`,
+  );
+  const r = JSON.parse(raw || '{}');
+  const registered = !!r.cmd && String(r.cmd).toLowerCase().includes(process.execPath.toLowerCase());
+  return {
+    supported: true,
+    registered,
+    isDefault: registered && r.current === PROGID,
+    /** set up for a program in another place (moved or reinstalled elsewhere) */
+    stale: !!r.cmd && !registered,
+    other: r.current && r.current !== PROGID ? r.other || r.current : null,
+    // (for the tests' report)
+    detail: { userChoice: r.choice || null, user: r.user || null, machine: r.machine || null },
+  };
 }
 
 /** Windows' own "How do you want to open .dcm files?" window (the choice is the user's to make). */
@@ -223,24 +258,28 @@ function askWindows() {
 
 /** Register the program for DICOM files (for this Windows user). */
 async function register() {
-  const k = `${CLASSES}\\${PROGID}`;
-  const icon = `"${process.execPath}",0`;
-  for (const a of [
-    ['add', k, '/ve', '/d', 'DICOM image', '/f'],
-    ['add', k, '/v', 'FriendlyTypeName', '/d', 'DICOM image', '/f'],
-    ['add', `${k}\\DefaultIcon`, '/ve', '/d', icon, '/f'],
-    ['add', `${k}\\Application`, '/v', 'ApplicationName', '/d', 'Quick DICOM Planning', '/f'],
-    ['add', `${k}\\Application`, '/v', 'ApplicationIcon', '/d', icon, '/f'],
-    ['add', `${k}\\shell\\open`, '/v', 'FriendlyAppName', '/d', 'Quick DICOM Planning', '/f'],
-    ['add', `${k}\\shell\\open\\command`, '/ve', '/d', openCommand(), '/f'],
-  ])
-    await reg(a);
-  for (const e of DICOM_EXTS) {
-    await reg(['add', `${CLASSES}\\${e}\\OpenWithProgids`, '/v', PROGID, '/d', '', '/f']);
-    // the default for this file type when the user has not chosen one (never replacing another)
-    if (!(await regValue(`${CLASSES}\\${e}`))) await reg(['add', `${CLASSES}\\${e}`, '/ve', '/d', PROGID, '/f']);
-  }
-  notifyShell();
+  await ps(
+    PS_HELPERS +
+      `
+$exe = ${psq(process.execPath)}
+$icon = '"' + $exe + '",0'
+$k = $hk.CreateSubKey("Software\\Classes\\$ProgId")
+$k.SetValue('', 'DICOM image'); $k.SetValue('FriendlyTypeName', 'DICOM image'); $k.Close()
+$k = $hk.CreateSubKey("Software\\Classes\\$ProgId\\DefaultIcon"); $k.SetValue('', $icon); $k.Close()
+$k = $hk.CreateSubKey("Software\\Classes\\$ProgId\\Application")
+$k.SetValue('ApplicationName', 'Quick DICOM Planning'); $k.SetValue('ApplicationIcon', $icon); $k.Close()
+$k = $hk.CreateSubKey("Software\\Classes\\$ProgId\\shell\\open"); $k.SetValue('FriendlyAppName', 'Quick DICOM Planning'); $k.Close()
+$k = $hk.CreateSubKey("Software\\Classes\\$ProgId\\shell\\open\\command"); $k.SetValue('', ${psq(openCommand())}); $k.Close()
+foreach ($e in $Exts) {
+  $k = $hk.CreateSubKey("Software\\Classes\\$e")
+  # the default for this file type when there is none for this user (never replacing another)
+  if (-not $k.GetValue('')) { $k.SetValue('', $ProgId) }
+  $o = $k.CreateSubKey('OpenWithProgids'); $o.SetValue($ProgId, ''); $o.Close()
+  $k.Close()
+}
+Notify
+`,
+  );
 }
 
 /** Set up: registered, and Windows asked to use it for .dcm when it does not yet. */
@@ -252,26 +291,34 @@ async function dicomOn() {
 }
 
 async function dicomOff() {
-  await reg(['delete', `${CLASSES}\\${PROGID}`, '/f']);
-  for (const e of DICOM_EXTS) {
-    await reg(['delete', `${CLASSES}\\${e}\\OpenWithProgids`, '/v', PROGID, '/f']);
-    if ((await regValue(`${CLASSES}\\${e}`)) === PROGID) await reg(['delete', `${CLASSES}\\${e}`, '/ve', '/f']);
-  }
-  notifyShell();
+  await ps(
+    PS_HELPERS +
+      `
+$hk.DeleteSubKeyTree("Software\\Classes\\$ProgId", $false)
+foreach ($e in $Exts) {
+  $k = $hk.OpenSubKey("Software\\Classes\\$e", $true)
+  if (-not $k) { continue }
+  $o = $k.OpenSubKey('OpenWithProgids', $true)
+  if ($o) { $o.DeleteValue($ProgId, $false); $o.Close() }
+  if ($k.GetValue('') -eq $ProgId) { $k.DeleteValue('', $false) }
+  $k.Close()
+}
+Notify
+`,
+  );
   return dicomStatus();
 }
 
 /** Installed somewhere else since it was set up (or updated): the command follows the program. */
 async function dicomRefresh() {
   if (!CAN_REGISTER) return;
-  const cmd = await regValue(`${CLASSES}\\${PROGID}\\shell\\open\\command`);
-  if (cmd && cmd !== openCommand()) await register().catch(() => {});
+  const st = await dicomStatus().catch(() => null);
+  if (st?.stale) await register().catch(() => {});
 }
 
 // ---- the window --------------------------------------------------------------------------
 
 /** A double-clicked DICOM file opens with the rest of its folder (the whole scan). */
-const DICOM_EXTS = ['.dcm', '.dicom', '.dic', '.ima'];
 /** never part of a scan (the same list as the web version's Windows helper) */
 const NOT_DICOM = /\.(txt|xml|ini|htm|html|pdf|jpg|jpeg|png|bmp|gif|tif|tiff|exe|dll|lnk|zip|rar|7z|db|log|json|csv|inf|bat|cmd|ps1|vbs|url|iso|stl|ply|obj|mp4|avi|doc|docx|xls|xlsx|qdp|qdplib)$/i;
 /** a folder much larger than any scan is not read whole (only the clicked file) */

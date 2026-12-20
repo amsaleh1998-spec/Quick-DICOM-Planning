@@ -85,6 +85,7 @@ try {
     await page.waitForFunction(() => /^On:|Windows/.test(document.getElementById('winapp-dicom-status')?.textContent ?? '') && !document.getElementById('winapp-dicom').disabled, null, { timeout: 30_000 });
     const dicomText = await page.textContent('#winapp-dicom-status');
     console.log(`DICOM files: ${dicomText}`);
+    console.log(`  status: ${JSON.stringify(await page.evaluate(() => window.qdpDesktop.dicomStatus()))}`);
     if (!/^On:/.test(dicomText)) fail('Windows does not open .dcm files with the program');
     const cmd = regq(`${PROG}\\shell\\open\\command`, '/ve') ?? '';
     console.log(`open command: ${cmd.split(/\r?\n/).find((l) => /REG_SZ/.test(l))?.trim() ?? '(none)'}`);
