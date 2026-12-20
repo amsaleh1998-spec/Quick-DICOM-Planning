@@ -250,6 +250,8 @@ async function openHanded(msg: OpenedFiles): Promise<string | null> {
     return m;
   }
   handedPath = msg.path ?? null;
+  // listed under Recent by its path (a scan by its folder), opened again from there through the program
+  pendingRecent = msg.source ? { kind: msg.kind ?? 'files', handles: [], depth: 0, paths: [msg.source] } : null;
   try {
     return await loadFiles(out);
   } finally {
@@ -547,7 +549,7 @@ function noteRecent() {
   const src = pendingRecent;
   pendingRecent = null;
   if (!src || !app.vol) return;
-  void addRecent(src, ...recentLabel(src.kind, src.handles[0]?.name)).then(() => renderRecent());
+  void addRecent(src, ...recentLabel(src.kind, src.handles[0]?.name ?? src.paths?.[0]?.split(/[\\/]/).pop())).then(() => renderRecent());
 }
 
 /** Name and second line of a Recent entry for the open scan: patient, scan date and kind. */
@@ -610,6 +612,20 @@ async function openRecentEntry(e: RecentEntry) {
       // a picker grants it straight away
       { label: e.kind === 'folder' ? 'Choose the folder…' : 'Choose the file…', run: () => void pickAndOpen(e.kind === 'folder' ? 'folder' : e.kind) },
     );
+    // listed by the Windows app (by path): the program reads it again
+    if (e.paths?.length) {
+      const msg = desktop ? await desktop.reopen(e.paths[0]) : null;
+      if (my !== openGen) return;
+      cancellableWait(null);
+      if (!msg?.files.length) {
+        const gone = new Error(`“${e.label}”`);
+        gone.name = 'NotFoundError';
+        throw gone;
+      }
+      const err = await openHanded(msg);
+      if (err) setStatus(err, true);
+      return;
+    }
     const files = await readRecent(e, (text, f) => {
       console.info('[recent]', text);
       if (my === openGen) showLoading(text, f);
@@ -809,13 +825,29 @@ desktop?.onCloseRequested(async () => {
   if (askingToClose) return;
   askingToClose = true;
   try {
-    if (!(await askToSave(true))) return;
-    const creator = (window as unknown as { libraryCreator?: { dirty?: boolean; m?: HTMLElement } }).libraryCreator;
-    if (creator?.dirty && creator.m?.isConnected && !confirm('The library creator has changes that are not saved. Close the app anyway?')) return;
+    if (!(await askToSave(true)) || (creatorDirty() && !confirm('The library creator has changes that are not saved. Close anyway?'))) {
+      await desktop!.closeCancelled();
+      return;
+    }
     await desktop!.closeNow();
   } finally {
     askingToClose = false;
   }
+});
+const creatorDirty = () => {
+  const creator = (window as unknown as { libraryCreator?: { dirty?: boolean; m?: HTMLElement } }).libraryCreator;
+  return !!(creator?.dirty && creator.m?.isConnected);
+};
+// what the program asks a tab: whether it has a scan (a double-clicked file then opens in a new tab),
+// changes not saved (closing the window asks there), or is opening something
+(window as unknown as { qdpTabState?: () => unknown }).qdpTabState = () => ({
+  scan: !!app.vol && app.vol.info.source !== 'Demo phantom',
+  unsaved: app.unsaved || creatorDirty(),
+  busy: !$('loading').classList.contains('hidden'),
+});
+// (another tab may have added to Recent meanwhile)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void renderRecent();
 });
 
 // Opening another scan replaces the plan: ask first when it has unsaved changes.
@@ -836,7 +868,7 @@ function askToSave(closing = false): Promise<boolean> {
       <div class="modal ask-save" role="alertdialog" aria-modal="true" aria-labelledby="as-title">
         <header><h2 id="as-title">${closing ? 'Save the plan before closing?' : 'Save the plan first?'}</h2><button class="modal-close" title="Cancel (Esc)">×</button></header>
         <p>The plan of <b>${escapeHtml(formatPatientName(vol.info.patientName) || vol.info.seriesDescription || 'this scan')}</b> has changes that are not saved.
-          ${closing ? 'Closing the app loses them.' : 'Opening another scan replaces it.'}</p>
+          ${closing ? 'Closing loses them.' : 'Opening another scan replaces it.'}</p>
         <footer><button class="as-cancel">Cancel</button><span class="grow"></span><button class="as-discard danger">Don't save</button><button class="as-save primary">Save…</button></footer>
       </div>`;
     const done = (ok: boolean) => {

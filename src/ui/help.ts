@@ -1,5 +1,7 @@
 // "?" – every mouse and keyboard shortcut in one place (they used to fill the side panel).
 
+import { IS_DESKTOP } from '../desktop';
+
 const SECTIONS: { title: string; rows: [string, string][] }[] = [
   {
     title: 'Navigate (all slices)',
@@ -83,6 +85,21 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Drop', 'DICOM files / folder / ZIP / project, or STL / PLY / OBJ scans'],
     ],
   },
+  // the Windows app: a scan or project in each tab
+  ...(IS_DESKTOP
+    ? [
+        {
+          title: 'Tabs (Windows app)',
+          rows: [
+            ['Ctrl+T', 'New tab (another scan or project, the open ones stay)'],
+            ['Ctrl+W', 'Close the tab (asks first when it has changes not saved)'],
+            ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab (also Ctrl+PgDn / PgUp)'],
+            ['Ctrl+1 … 8, Ctrl+9', 'That tab, the last tab'],
+            ['Double-click in Explorer', 'Opens in a new tab when a scan is open'],
+          ] as [string, string][],
+        },
+      ]
+    : []),
 ];
 
 let el: HTMLDivElement | null = null;

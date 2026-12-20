@@ -989,9 +989,18 @@ installer straight away (looked up on GitHub when offered; the release page when
   open this file?* window appears: choose **Quick DICOM Planning** and tick *Always use this app* (Settings says which
   program Windows uses meanwhile, with *Choose in Windows…* to ask again). From then on, a double-click on any file of
   a scan reads every file of its folder (other files – text, images, PDFs – left out) and opens the whole scan, into the
-  running program if it is open; several patients in the folder are offered to choose from. Nothing is copied or
+  running program if it is open (in a new tab when a scan is open there); several patients in the folder are offered to
+  choose from. It is listed under **Recent** by its folder (a double-clicked project by its file), to open again from
+  there – also after the program was closed. Nothing is copied or
   packed – the program reads the folder itself, so the web version's helper below is not needed. Switching it off, or
   uninstalling, removes the registration (another program's is never touched).
+- **Several scans and projects at once, in tabs.** *Open ▾ → New tab* (Ctrl+T) opens another tab with the start
+  screen; a scan or project double-clicked in Explorer opens in a tab of its own when the shown tab already has a scan
+  (into the shown tab when it has none). The tab bar appears once there are two tabs: the patient's name on each, a
+  dot on a tab with changes not saved, **+** for a new tab, × (or a middle click, or Ctrl+W) closes one – asking
+  first when it has changes. Switching is instant: every tab keeps its scan, plan and views (Ctrl+Tab /
+  Ctrl+Shift+Tab, Ctrl+PgDn / PgUp, Ctrl+1 … 9). Each tab is a page of its own – a large scan in each takes the
+  memory of each. Closing the window asks in every tab that has changes (Cancel keeps all tabs open).
 - **Saving and closing as in the web version.** A project opened from its file (a double-click, or *Open*) is saved
   to that same file again with **Save** (Ctrl+S) – *Save as…* asks where, in Windows' own save window. Closing the
   window with changes not saved asks first (**Save** / *Don't save* / *Cancel*); *Save* saves, then closes. Implant
@@ -1001,7 +1010,8 @@ installer straight away (looked up on GitHub when offered; the release page when
   works with it too (version 1.3.1 of the service or later: run its installer again once).
 - **How it is made** (`desktop/`): Electron runs the built app from inside the program at `app://quickdicom`
   (`desktop/main.cjs`), with the headers the web version's service worker adds (cross-origin isolation: several
-  threads for the AI and the panoramic). `desktop/preload.cjs` gives the page its version, the update look-up, opening a
+  threads for the AI and the panoramic); each tab is a page of its own in the window, under the tab bar
+  (`desktop/tabs.html`). `desktop/preload.cjs` gives the page its version, the update look-up, opening a
   download in the browser and the files Windows hands over; `src/desktop.ts` and `src/ui/desktopUi.ts` are the app's
   side. `.github/workflows/windows-app.yml` builds the installer on Windows after every successful deploy of the site
   (the same, tested app), tests the packaged program, installs it silently with the real installer, starts and checks the

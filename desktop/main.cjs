@@ -7,8 +7,10 @@
 //   one, and the installer sets it to High performance in Windows' graphics settings.
 // - Looks for a new version when it starts (and twice a day while it runs) – only to tell the user;
 //   they download and install it themselves when they want to. Switched off in Settings.
+// - Several scans and projects open at once, each in a tab of its own (its own page: switching is
+//   instant, nothing is closed); the tab bar shows once there are two.
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
+const { app, BaseWindow, Menu, WebContentsView, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -82,6 +84,8 @@ async function serve(request) {
   if (url.host !== HOST) return new Response('Not found', { status: 404 });
   let rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
   if (rel.startsWith('__open/')) return serveHanded(rel);
+  // the tab bar (part of the program, not of the web app)
+  if (rel === '__tabs.html') return new Response(fs.readFileSync(path.join(__dirname, 'tabs.html')), { status: 200, headers: { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-cache' } });
   if (!rel || rel.endsWith('/')) rel += 'index.html';
   const file = path.normalize(path.join(ROOT, rel));
   if (!file.startsWith(ROOT + path.sep)) return new Response('Not found', { status: 404 });
@@ -120,7 +124,19 @@ function newer(a, b) {
  * Ask whether a newer version has been published. Nothing is downloaded or installed: the answer
  * says which version is there and where to get it.
  */
-async function checkForUpdate() {
+/** (each tab's page asks when it starts: one look-up answers the tabs opened within a minute) */
+let lastCheck = null;
+function checkForUpdate(by) {
+  // (a tab asking again – Check now – is answered afresh)
+  if (lastCheck && Date.now() - lastCheck.at < 60_000 && !lastCheck.by.has(by)) {
+    lastCheck.by.add(by);
+    return lastCheck.answer;
+  }
+  const answer = lookUpUpdate();
+  lastCheck = { at: Date.now(), answer, by: new Set([by]) };
+  return answer;
+}
+async function lookUpUpdate() {
   const current = app.getVersion();
   try {
     const r = await net.fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'QuickDICOMPlanning-Desktop' } });
@@ -378,19 +394,57 @@ function toOpen(file) {
 }
 
 let win = null;
-/** the page said the window may close (its unsaved changes saved or not wanted) */
-let closeAnyway = false;
 let pending = filesIn(process.argv);
-/** files handed to the page, read by it from app://quickdicom/__open/<token>/<i> (the last two openings) */
+/** files handed to a page, read by it from app://quickdicom/__open/<token>/<i> (the last few openings) */
 const handed = new Map();
 
-function sendFiles(list) {
-  if (!win || !list.length) return;
+// ---- what was opened by path (double-click, Recent): listed under Recent, opened again from there ----
+
+/** the paths the program opened (a scan's folder, a project): only these may be opened again by the page */
+let opened = null;
+const openedFile = () => path.join(app.getPath('userData'), 'opened.json');
+function openedList() {
+  if (!opened) {
+    try {
+      opened = JSON.parse(fs.readFileSync(openedFile(), 'utf8')).filter((x) => typeof x === 'string');
+    } catch {
+      opened = [];
+    }
+  }
+  return opened;
+}
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+function noteOpened(p) {
+  const list = [p, ...openedList().filter((x) => !samePath(x, p))].slice(0, 50);
+  opened = list;
+  try {
+    fs.writeFileSync(openedFile(), JSON.stringify(list));
+  } catch (e) {
+    console.warn('cannot remember', p, e);
+  }
+}
+
+/** A folder's first file that may be DICOM (to open the folder's scan again). */
+function firstIn(dir) {
+  try {
+    for (const n of fs.readdirSync(dir).sort()) {
+      if (NOT_DICOM.test(n) || n.startsWith('._')) continue;
+      const p = path.join(dir, n);
+      if (isFile(p) && fs.statSync(p).size) return p;
+    }
+  } catch {
+    /* gone */
+  }
+  return null;
+}
+
+/** The message for the page: the files to read, what they are, and where they come from. */
+function handOver(list) {
   // one thing at a time: the first file says what (a project, or a scan with its folder)
   const { paths, folder } = toOpen(list[0]);
   const token = require('node:crypto').randomUUID();
   handed.set(token, paths);
-  while (handed.size > 2) handed.delete(handed.keys().next().value);
+  while (handed.size > 8) handed.delete(handed.keys().next().value);
   const files = [];
   paths.forEach((p, i) => {
     try {
@@ -402,7 +456,224 @@ function sendFiles(list) {
   // a project: its path, so Save writes to it again
   const project = !folder && /\.qdp$/i.test(paths[0]) ? paths[0] : null;
   if (project) writable.add(project);
-  if (files.length) win.webContents.send('qdp:open-files', { files, folder: folder ? path.basename(folder) : null, clicked: path.basename(list[0]), path: project });
+  // listed under Recent by this path (a scan by its folder)
+  const library = /\.qdplib$/i.test(paths[0]);
+  const source = library ? null : folder || paths[0];
+  if (source) noteOpened(source);
+  const kind = project || /\.zip$/i.test(paths[0]) ? 'project' : folder ? 'folder' : 'files';
+  return { files, folder: folder ? path.basename(folder) : null, clicked: path.basename(list[0]), path: project, source, kind };
+}
+
+/** Open a Recent entry the program listed (its path) again: the message, or null when it is gone. */
+function reopen(p) {
+  if (typeof p !== 'string' || !openedList().some((x) => samePath(x, p))) throw new Error('not allowed');
+  let st;
+  try {
+    st = fs.statSync(p);
+  } catch {
+    return null;
+  }
+  const file = st.isDirectory() ? firstIn(p) : st.isFile() ? p : null;
+  return file ? handOver([file]) : null;
+}
+
+// ---- the window and its tabs ----------------------------------------------------------------
+
+/** the tab bar's height (shown once there are two tabs) */
+const BAR_H = 34;
+/** the tab bar (a small page of the program) */
+let bar = null;
+/** { id, view, title, unsaved, scan, loaded, pending, closeAnyway } */
+const tabs = [];
+let active = null;
+let tabIds = 0;
+/** closing the window: the tabs are closed one after the other (each with changes asks first) */
+let closingAll = false;
+let shown = false;
+
+const tabOf = (wc) => tabs.find((t) => t.view.webContents === wc);
+const label = (title) => {
+  const t = String(title || '').replace(/\s*–\s*Quick DICOM Planning$/, '').trim();
+  return !t || t === 'Quick DICOM Planning' ? 'New tab' : t;
+};
+
+function layout() {
+  if (!win || win.isDestroyed()) return;
+  const [width, height] = win.getContentSize();
+  const withBar = tabs.length > 1;
+  bar.setVisible(withBar);
+  bar.setBounds({ x: 0, y: 0, width, height: BAR_H });
+  const top = withBar ? BAR_H : 0;
+  // every tab the same size (switching does not lay the page out again); only the active one in the
+  // window (the others are hidden pages: they draw nothing meanwhile)
+  for (const t of tabs) {
+    t.view.setBounds({ x: 0, y: top, width, height: Math.max(0, height - top) });
+    const on = t === active;
+    if (on !== t.attached) {
+      if (on) win.contentView.addChildView(t.view);
+      else win.contentView.removeChildView(t.view);
+      t.attached = on;
+    }
+  }
+}
+
+function renderBar() {
+  if (!bar || bar.webContents.isDestroyed()) return;
+  bar.webContents.send('qdp:tabs', {
+    tabs: tabs.map((t) => ({ id: t.id, title: label(t.title), unsaved: !!t.unsaved })),
+    active: active?.id ?? null,
+  });
+  if (win && !win.isDestroyed()) win.setTitle(active?.title || 'Quick DICOM Planning');
+}
+
+function activate(t) {
+  if (!t || !tabs.includes(t)) return;
+  active = t;
+  layout();
+  renderBar();
+  t.view.webContents.focus();
+}
+
+/** A new tab with the app (and the files to open in it, once it has loaded). */
+function newTab(files = []) {
+  const view = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
+  });
+  view.setBackgroundColor('#111113');
+  const t = { id: ++tabIds, view, title: 'Quick DICOM Planning', unsaved: false, scan: false, loaded: false, pending: files, closeAnyway: false, attached: false };
+  tabs.push(t);
+  const wc = view.webContents;
+  wc.on('did-finish-load', () => {
+    t.loaded = true;
+    if (!shown) {
+      shown = true;
+      if (!process.env.QDP_NO_MAXIMIZE) win.maximize();
+      win.show();
+      wc.focus();
+    }
+    if (t.pending.length) sendFilesTo(t, t.pending);
+    t.pending = [];
+  });
+  wc.on('page-title-updated', (_e, title) => {
+    t.title = title;
+    renderBar();
+  });
+  // links to other places open in the user's browser; the app itself never leaves app://
+  wc.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith(ORIGIN + '/')) return { action: 'allow' };
+    if (openable(url)) void openOutside(url);
+    return { action: 'deny' };
+  });
+  wc.on('will-navigate', (e, url) => {
+    if (url.startsWith(ORIGIN + '/')) return;
+    e.preventDefault();
+    if (openable(url)) void openOutside(url);
+  });
+  // closing with unsaved changes: the page's "leave?" question is not shown by Electron (the close is
+  // only cancelled) – the page asks its own question instead (Save / Don't save / Cancel) and closes
+  // the tab itself when it may
+  wc.on('will-prevent-unload', (e) => {
+    if (t.closeAnyway) return e.preventDefault(); // (asked and answered already: close)
+    activate(t);
+    wc.send('qdp:close-requested');
+  });
+  wc.on('before-input-event', (e, input) => onKey(e, input));
+  wc.on('destroyed', () => removeTab(t));
+  void wc.loadURL(`${ORIGIN}/index.html`);
+  activate(t);
+  return t;
+}
+
+function removeTab(t) {
+  const i = tabs.indexOf(t);
+  if (i < 0) return;
+  tabs.splice(i, 1);
+  if (win && !win.isDestroyed() && t.attached) win.contentView.removeChildView(t.view);
+  if (!tabs.length) {
+    if (win && !win.isDestroyed()) win.destroy();
+    return;
+  }
+  if (active === t) activate(tabs[Math.min(i, tabs.length - 1)]);
+  else (layout(), renderBar());
+  if (closingAll) void closeNext();
+}
+
+/** Close a tab – one with changes not saved asks first (the page's question). */
+function closeTab(t) {
+  if (!t || t.view.webContents.isDestroyed()) return;
+  t.view.webContents.close({ waitForBeforeUnload: !t.closeAnyway });
+}
+
+/** Closing the window: tabs without changes close; each tab with changes asks, in turn. */
+async function closeNext() {
+  for (const t of [...tabs]) {
+    let st = null;
+    try {
+      st = await t.view.webContents.executeJavaScript('window.qdpTabState ? window.qdpTabState() : null', true);
+    } catch {
+      /* not loaded */
+    }
+    if (st?.unsaved) {
+      activate(t);
+      t.view.webContents.send('qdp:close-requested'); // answered: the tab closes (and this goes on)
+      return;
+    }
+  }
+  closingAll = false;
+  for (const t of [...tabs]) {
+    t.closeAnyway = true;
+    if (!t.view.webContents.isDestroyed()) t.view.webContents.close();
+  }
+}
+
+function onKey(e, input) {
+  if (input.type !== 'keyDown' || !(input.control || input.meta) || input.alt) return;
+  const k = input.key.toLowerCase();
+  const i = tabs.indexOf(active);
+  let to = null;
+  if (k === 't' && !input.shift) {
+    newTab();
+  } else if (k === 'w' && !input.shift) {
+    closeTab(active);
+  } else if (k === 'tab' || k === 'pagedown' || k === 'pageup') {
+    if (tabs.length < 2) return;
+    const back = k === 'pageup' || (k === 'tab' && input.shift);
+    to = tabs[(i + (back ? -1 : 1) + tabs.length) % tabs.length];
+  } else if (/^[1-9]$/.test(k) && !input.shift && tabs.length > 1) {
+    to = k === '9' ? tabs[tabs.length - 1] : tabs[Number(k) - 1];
+    if (!to) return e.preventDefault();
+  } else return;
+  e.preventDefault();
+  if (to) activate(to);
+}
+
+/** Hand files to a tab (once it has loaded). */
+function sendFilesTo(t, list) {
+  if (!list.length) return;
+  if (!t.loaded) return void (t.pending = list);
+  const msg = handOver(list);
+  if (msg.files.length) t.view.webContents.send('qdp:open-files', msg);
+}
+
+/**
+ * Files opened with the program (double-click in Explorer): a scan or project opens in a tab of its
+ * own when the shown one already has a scan or changes; an implant library is imported in the shown one.
+ */
+async function openFiles(list) {
+  if (!list.length) return;
+  let t = active;
+  if (t && t.loaded && !/\.qdplib$/i.test(list[0])) {
+    let st = null;
+    try {
+      st = await t.view.webContents.executeJavaScript('window.qdpTabState ? window.qdpTabState() : null', true);
+    } catch {
+      /* not answering */
+    }
+    if (!st || st.scan || st.unsaved || st.busy) t = null;
+  }
+  if (!t) return void newTab(list);
+  sendFilesTo(t, list);
+  activate(t);
 }
 
 // ---- saving a project by its path (one the program handed over, or chosen in its save dialog) ----
@@ -472,7 +743,7 @@ function serveHanded(rel) {
 }
 
 function createWindow() {
-  win = new BrowserWindow({
+  win = new BaseWindow({
     width: 1440,
     height: 900,
     minWidth: 1024,
@@ -481,36 +752,35 @@ function createWindow() {
     backgroundColor: '#111113',
     title: 'Quick DICOM Planning',
     autoHideMenuBar: true,
-    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
-  win.once('ready-to-show', () => {
-    if (!process.env.QDP_NO_MAXIMIZE) win.maximize();
-    win.show();
+  bar = new WebContentsView({
+    webPreferences: { preload: path.join(__dirname, 'tabs-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
-  win.webContents.on('did-finish-load', () => {
-    sendFiles(pending);
-    pending = [];
-  });
-  // links to other places open in the user's browser; the app itself never leaves app://
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(ORIGIN + '/')) return { action: 'allow' };
-    if (openable(url)) void openOutside(url);
-    return { action: 'deny' };
-  });
-  win.webContents.on('will-navigate', (e, url) => {
-    if (url.startsWith(ORIGIN + '/')) return;
+  bar.setBackgroundColor('#0b0b0d');
+  win.contentView.addChildView(bar);
+  bar.webContents.on('did-finish-load', renderBar);
+  bar.webContents.on('before-input-event', (e, input) => onKey(e, input));
+  bar.webContents.on('will-navigate', (e) => e.preventDefault());
+  bar.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  void bar.webContents.loadURL(`${ORIGIN}/__tabs.html`);
+  win.on('resize', layout);
+  win.on('maximize', layout);
+  win.on('unmaximize', layout);
+  win.on('restore', layout);
+  // the window's ×: every tab closes, each one with changes not saved asks first
+  win.on('close', (e) => {
+    if (!tabs.length) return;
     e.preventDefault();
-    if (openable(url)) void openOutside(url);
+    if (closingAll) return;
+    closingAll = true;
+    void closeNext();
   });
-  // closing with unsaved changes: the page's "leave?" question is not shown by Electron (the close is
-  // only cancelled) – the page asks its own question instead (Save / Don't save / Cancel) and closes
-  // the window itself when it may
-  win.webContents.on('will-prevent-unload', (e) => {
-    if (closeAnyway) return e.preventDefault(); // (asked and answered already: close)
-    win.webContents.send('qdp:close-requested');
+  win.on('closed', () => {
+    win = null;
+    if (bar && !bar.webContents.isDestroyed()) bar.webContents.close();
   });
-  win.on('closed', () => (win = null));
-  void win.loadURL(`${ORIGIN}/index.html`);
+  newTab(pending);
+  pending = [];
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -520,7 +790,7 @@ if (!app.requestSingleInstanceLock()) {
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.focus();
-    sendFiles(filesIn(argv));
+    void openFiles(filesIn(argv));
   });
 
   app.whenReady().then(() => {
@@ -541,15 +811,35 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((wc, _permission, callback) => callback(ours(wc.getURL())));
 
     ipcMain.handle('qdp:info', () => ({ version: app.getVersion(), releases: RELEASES_PAGE, platform: process.platform }));
-    ipcMain.handle('qdp:check-update', () => checkForUpdate());
+    ipcMain.handle('qdp:check-update', (e) => checkForUpdate(e.sender.id));
     ipcMain.handle('qdp:save-begin', (_e, p) => saveBegin(p));
     ipcMain.handle('qdp:save-chunk', (_e, id, data) => saveChunk(id, data));
     ipcMain.handle('qdp:save-end', (_e, id, ok) => saveEnd(id, ok));
     ipcMain.handle('qdp:save-dialog', (_e, suggested) => saveDialog(suggested));
-    ipcMain.handle('qdp:close-now', () => {
-      closeAnyway = true;
-      win?.close();
+    // a tab's page: close it now (its question answered), or not (cancelled: the window stays too)
+    ipcMain.handle('qdp:close-now', (e) => {
+      const t = tabOf(e.sender);
+      if (!t) return;
+      t.closeAnyway = true;
+      closeTab(t);
     });
+    ipcMain.handle('qdp:close-cancelled', () => {
+      closingAll = false;
+    });
+    ipcMain.handle('qdp:close-window', () => win?.close());
+    ipcMain.on('qdp:tab-state', (e, st) => {
+      const t = tabOf(e.sender);
+      if (!t || !st) return;
+      t.unsaved = !!st.unsaved;
+      t.scan = !!st.scan;
+      renderBar();
+    });
+    ipcMain.handle('qdp:new-tab', () => void newTab());
+    ipcMain.handle('qdp:reopen', (_e, p) => reopen(p));
+    // the tab bar
+    ipcMain.on('qdp:tab-activate', (_e, id) => activate(tabs.find((t) => t.id === id)));
+    ipcMain.on('qdp:tab-close', (_e, id) => closeTab(tabs.find((t) => t.id === id)));
+    ipcMain.on('qdp:tab-new', () => void newTab());
     ipcMain.handle('qdp:dicom-status', () => dicomStatus());
     ipcMain.handle('qdp:dicom-set', (_e, on) => (on ? dicomOn() : dicomOff()));
     ipcMain.handle('qdp:dicom-ask', async () => {

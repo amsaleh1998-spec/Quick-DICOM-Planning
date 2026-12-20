@@ -32,8 +32,18 @@ export interface DesktopBridge {
   saveDialog(suggested: string | null): Promise<string | null>;
   /** the window was asked to close with unsaved changes */
   onCloseRequested(cb: () => void): void;
-  /** close the window (the user saved, or does not want the changes) */
+  /** close this tab (the user saved, or does not want the changes) */
   closeNow(): Promise<void>;
+  /** the closing question was cancelled: nothing closes */
+  closeCancelled(): Promise<void>;
+  /** close the window: every tab, each with changes asks first */
+  closeWindow(): Promise<void>;
+  /** this tab's state: a dot on its tab; a double-clicked file opens in a new tab when it has a scan */
+  tabState(st: { unsaved: boolean; scan: boolean }): void;
+  /** a new tab (Ctrl+T) */
+  newTab(): Promise<void>;
+  /** open again what the program listed under Recent (its path): the files, or null when it is gone */
+  reopen(path: string): Promise<OpenedFiles | null>;
   /** whether DICOM files open here with a double-click (Windows only) */
   dicomStatus(): Promise<DicomStatus>;
   /** set it up (Windows may then ask which app to use) or remove it */
@@ -50,6 +60,9 @@ export interface OpenedFiles {
   clicked: string;
   /** a project's path: Save writes to it again */
   path?: string | null;
+  /** what to list under Recent: a scan's folder, a project's or file's path (none for a library) */
+  source?: string | null;
+  kind?: 'folder' | 'files' | 'project';
 }
 
 export interface DicomStatus {

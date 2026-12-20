@@ -37,14 +37,14 @@ try {
   for (let i = 0; i < 120; i++) {
     if (exited !== null) throw new Error(`the program exited (code ${exited})`);
     const list = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json()).catch(() => []);
-    if (list.some((t) => String(t.url).startsWith('app://'))) break;
+    if (list.some((t) => String(t.url).startsWith('app://') && !String(t.url).includes('__tabs'))) break;
     await sleep(500);
   }
   for (let attempt = 1; attempt <= 3 && !browser; attempt++)
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 20_000 }).catch((e) => (console.warn(e.message), null));
   if (!browser) throw new Error('the program did not open its window within a minute');
   const ctx = browser.contexts()[0];
-  const page = ctx.pages().find((p) => p.url().startsWith('app://')) ?? (await ctx.waitForEvent('page', { timeout: 60_000 }));
+  const page = ctx.pages().find((p) => p.url().startsWith('app://') && !p.url().includes('__tabs')) ?? (await ctx.waitForEvent('page', { timeout: 60_000 }));
   await page.waitForFunction(() => !!window.app && !!document.getElementById('winapp-gpu')?.textContent, null, { timeout: 60_000 });
   const r = await page.evaluate(() => ({
     origin: location.origin,
@@ -107,8 +107,8 @@ try {
     const nz = await page.evaluate(() => window.app.vol.nz);
     console.log(`double-clicked ${files[12]}: ${nz} slices open`);
     if (nz !== 30) fail(`expected the whole scan (30 slices), got ${nz}`);
-    const windows = ctx.pages().filter((p) => p.url().startsWith('app://')).length;
-    if (windows !== 1) fail(`${windows} windows`);
+    const windows = ctx.pages().filter((p) => p.url().startsWith('app://') && !p.url().includes('__tabs')).length;
+    if (windows !== 1) fail(`${windows} tabs (the demo was open: the scan should have opened in its tab)`);
 
     if (process.env.QDP_SMOKE_KEEP_DICOM !== '1') {
       await page.click('#btn-settings');

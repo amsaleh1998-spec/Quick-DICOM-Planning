@@ -7,6 +7,7 @@ import { flipFrom } from './motion';
 import { Rail } from './rail';
 import { mountViewTools } from './viewTools';
 import { $, app } from './shell';
+import { desktop } from '../desktop';
 import { loadWaxup } from './waxLoad';
 import './planLayout';
 
@@ -177,6 +178,8 @@ function syncCurveLayout() {
   app.requestRender();
 }
 
+let tabSent: { unsaved: boolean; scan: boolean } | null = null;
+
 /** Start screen, rail badges, the unsaved dot on Save, and the one-time nudge towards ② Plan. */
 export function refreshLayout() {
   const vol = app.vol;
@@ -189,6 +192,9 @@ export function refreshLayout() {
   }
 
   $('start-screen').classList.toggle('hidden', !!vol);
+  // the Windows app: the dot on this tab, and whether a double-clicked file opens in a new tab
+  const scan = !!vol && vol.info.source !== 'Demo phantom';
+  if (desktop && (tabSent?.unsaved !== dirty || tabSent.scan !== scan)) desktop.tabState((tabSent = { unsaved: dirty, scan }));
   rail.scanOpen = !!vol;
   rail.showHint();
   // nothing to save or export before a scan is open

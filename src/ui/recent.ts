@@ -19,13 +19,15 @@ export interface RecentEntry {
   sub: string;
   kind: 'folder' | 'files' | 'project';
   handles: FileSystemHandle[];
+  /** the Windows app: what it opened, by path (a double-clicked scan's folder, a project) – no handles */
+  paths?: string[];
   /** folder: how deep to look for files */
   depth: number;
   when: number;
 }
 
 /** What is being opened right now (set before loading, stored once the load succeeded). */
-export type RecentSource = Pick<RecentEntry, 'kind' | 'handles' | 'depth'>;
+export type RecentSource = Pick<RecentEntry, 'kind' | 'handles' | 'depth' | 'paths'>;
 
 const DB = 'qdp-recent';
 const STORE = 'kv';
@@ -82,11 +84,17 @@ async function sameEntry(a: FileSystemHandle[], b: FileSystemHandle[]): Promise<
   return true;
 }
 
+/** The same path (Windows: letter case does not count). */
+const samePaths = (a: string[], b: string[]) => a.length === b.length && a.every((p, i) => p.toLowerCase() === b[i].toLowerCase());
+
 export async function addRecent(src: RecentSource, label: string, sub: string): Promise<void> {
-  if (!src.handles.length) return;
+  if (!src.handles.length && !src.paths?.length) return;
   const list = await listRecent();
   const keep: RecentEntry[] = [];
-  for (const e of list) if (!(e.kind === src.kind && (await sameEntry(e.handles, src.handles)))) keep.push(e);
+  for (const e of list) {
+    const same = src.paths?.length ? !!e.paths?.length && samePaths(e.paths, src.paths) : !e.paths?.length && e.kind === src.kind && (await sameEntry(e.handles, src.handles));
+    if (!same) keep.push(e);
+  }
   const entry: RecentEntry = { ...src, id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, label, sub, when: Date.now() };
   await write([entry, ...keep].slice(0, MAX));
 }

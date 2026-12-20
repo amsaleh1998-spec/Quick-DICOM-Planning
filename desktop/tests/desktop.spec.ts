@@ -58,6 +58,12 @@ const cleanUp = (dir: string) => {
   }
 };
 
+/** A tab's page (the app), not the program's tab bar. */
+const isTab = (p: Page) => p.url().startsWith('app://') && !p.url().includes('__tabs');
+/** The tabs' pages, and the tab bar's. */
+const tabPages = (page: Page) => page.context().pages().filter(isTab);
+const tabBar = (page: Page) => page.context().pages().find((p) => p.url().includes('__tabs'))!;
+
 /** The running program: its process, and its window through the DevTools port. */
 interface Program {
   proc: ChildProcess;
@@ -89,17 +95,17 @@ async function start(data: string, extra: string[] = []): Promise<Program> {
   });
   const browser = await connect(ws);
   const ctx = browser.contexts()[0];
-  let page = ctx.pages().find((p) => p.url().startsWith('app://'));
+  let page = ctx.pages().find(isTab);
   for (let i = 0; !page && i < 120; i++) {
     await new Promise((r) => setTimeout(r, 500));
-    page = ctx.pages().find((p) => p.url().startsWith('app://'));
+    page = ctx.pages().find(isTab);
   }
   if (!page) throw new Error('the program opened no window');
   await page.waitForFunction(() => !!(window as unknown as { app?: unknown }).app);
   VERSION = await page.evaluate(async () => (await (window as unknown as { qdpDesktop: { info(): Promise<{ version: string }> } }).qdpDesktop.info()).version);
   const close = async () => {
     const gone = new Promise<void>((r) => (proc.exitCode !== null ? r() : proc.once('exit', () => r())));
-    await page!.evaluate(() => window.close()).catch(() => {});
+    await page!.evaluate(() => (window as unknown as { qdpDesktop: { closeWindow(): Promise<void> } }).qdpDesktop.closeWindow()).catch(() => {});
     await Promise.race([gone, new Promise((r) => setTimeout(r, 15_000))]);
     if (proc.exitCode === null) proc.kill();
     await browser.close().catch(() => {});
@@ -115,7 +121,7 @@ async function connect(ws: string): Promise<Browser> {
   const port = new URL(ws).port;
   for (let i = 0; i < 120; i++) {
     const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json() as Promise<{ url: string }[]>).catch(() => []);
-    if (list.some((t) => t.url.startsWith('app://'))) break;
+    if (list.some((t) => t.url.startsWith('app://') && !t.url.includes('__tabs'))) break;
     await new Promise((r) => setTimeout(r, 500));
   }
   for (let attempt = 1; ; attempt++) {
@@ -247,7 +253,8 @@ test('the Windows program: a project double-clicked in Explorer opens – at sta
     const code = await new Promise<number | null>((r) => second.on('exit', r));
     expect(code).toBe(0);
     await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 60_000 });
-    expect(page.context().pages().filter((p) => p.url().startsWith('app://')).length).toBe(1);
+    // (the demo's project has no scan of a patient: opened in the same tab)
+    expect(tabPages(page).length).toBe(1);
     await close();
   } finally {
     cleanUp(data);
@@ -282,23 +289,67 @@ test('the Windows program: a double-clicked DICOM file opens the whole scan of i
     await expect(page.locator('#winapp-dicom-row')).toBeHidden();
     await page.keyboard.press('Escape');
 
-    // while it runs, another scan double-clicked: handed over, it replaces the one open
+    // while it runs, another scan double-clicked: handed over, in a tab of its own (the first stays open)
     await page.evaluate(() => (window.app.vol.marked = true));
     const run = (file: string) =>
       new Promise<number | null>((r) => spawn(executable, args([file]), { env: env(data), stdio: 'ignore' }).on('exit', r));
+    const tall = await page.evaluate(() => innerHeight);
     expect(await run(second[3])).toBe(0);
-    await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 60_000 });
-    expect(await page.evaluate(() => window.app.vol.nz)).toBe(30);
-    expect(page.context().pages().filter((p) => p.url().startsWith('app://')).length).toBe(1);
+    await expect.poll(() => tabPages(page).length, { timeout: 30_000 }).toBe(2);
+    const page2 = tabPages(page).find((p) => p !== page)!;
+    await page2.waitForFunction(() => !!window.app?.vol, null, { timeout: 60_000 });
+    expect(await page2.evaluate(() => window.app.vol.nz)).toBe(30);
+    expect(await page.evaluate(() => [window.app.vol.nz, !!window.app.vol.marked])).toEqual([50, true]);
+    // the tab bar: two tabs (patients' names), the new one shown; the first is hidden, not closed
+    // (a hidden tab's page is hidden – not seen here: the DevTools connection keeps pages "visible")
+    const bar = tabBar(page);
+    await expect(bar.locator('.tab')).toHaveCount(2);
+    await expect(bar.locator('.tab').nth(0)).toContainText('Loader');
+    await expect(bar.locator('.tab.on')).toContainText('Patient');
+    expect(await page2.evaluate(() => innerHeight)).toBeLessThan(tall); // (room for the bar)
+    // its tab clicked: back to the first, instantly (its scan still there)
+    // (the shortcuts – Ctrl+Tab, Ctrl+T, Ctrl+W – are taken by the program from the keyboard itself,
+    // which keys sent through DevTools do not reach)
+    await bar.locator('.tab').nth(0).click();
+    await expect(bar.locator('.tab.on')).toContainText('Loader');
+    expect(await page.evaluate(() => [window.app.vol.nz, !!window.app.vol.marked])).toEqual([50, true]);
+    // a click on a tab shows it
+    await bar.locator('.tab').nth(1).click();
+    await expect(bar.locator('.tab.on')).toContainText('Patient');
 
     // the file Windows' "open with" window is shown for opens nothing
-    await page.evaluate(() => (window.app.vol.marked = true));
     mkdirSync(join(data, 'example'), { recursive: true });
     writeFileSync(join(data, 'example', 'example.dcm'), Buffer.from([0]));
     expect(await run(join(data, 'example', 'example.dcm'))).toBe(0);
     await page.waitForTimeout(1500);
-    expect(await page.evaluate(() => window.app.vol.marked)).toBe(true);
+    expect(tabPages(page).length).toBe(2);
+
+    // both double-clicked scans are under Recent (by their folders)
+    await expect(page2.locator('#open-recent .recent-item')).toHaveCount(2);
+    await expect(page2.locator('#open-recent .recent-item').nth(0)).toContainText('Patient');
+    await expect(page2.locator('#open-recent .recent-item').nth(0)).toContainText('folder');
+
+    // the tab closed with its ×: one tab left, the bar gone
+    await bar.locator('.tab').nth(1).locator('.x').click();
+    await expect.poll(() => tabPages(page).length).toBe(1);
+    await expect.poll(() => page.evaluate(() => innerHeight)).toBe(tall);
+    // a new tab (Open ▾ → New tab) with the start screen – its Recent opens the other scan again, through the program
+    await page.click('#btn-open-menu');
+    await page.click('#btn-new-tab');
+    await expect.poll(() => tabPages(page).length).toBe(2);
+    const page3 = tabPages(page).find((p) => p !== page)!;
+    await page3.waitForFunction(() => !!window.app, null, { timeout: 60_000 });
+    await expect(page3.locator('#start-recent li')).toHaveCount(2);
+    await page3.locator('#start-recent li', { hasText: 'Patient' }).click();
+    await page3.waitForFunction(() => window.app.vol?.nz === 30, null, { timeout: 60_000 });
     await close();
+
+    // started again: Recent still has them, and opens them
+    const again = await start(data);
+    await expect(again.page.locator('#start-recent li')).toHaveCount(2);
+    await again.page.locator('#start-recent li', { hasText: 'Loader' }).click();
+    await again.page.waitForFunction(() => window.app.vol?.nz === 50, null, { timeout: 60_000 });
+    await again.close();
   } finally {
     cleanUp(data);
   }
@@ -343,7 +394,7 @@ test('the Windows program: an implant library imports and stays, closing asks to
     expect(await exited(p.proc, 1500)).toBe(false);
     // … Don't save: it closes
     await p.page.evaluate(() => window.close());
-    await ask.locator('.as-discard').click();
+    await ask.locator('.as-discard').click().catch(() => {}); // (the tab, and with it the program, closes)
     expect(await exited(p.proc)).toBe(true);
     await p.browser.close().catch(() => {});
 
@@ -375,7 +426,7 @@ test('the Windows program: an implant library imports and stays, closing asks to
     const saved = statSync(project).mtimeMs;
     await p.page.evaluate(() => window.app.markUnsaved());
     await p.page.evaluate(() => window.close());
-    await p.page.locator('.modal.ask-save .as-save').click();
+    await p.page.locator('.modal.ask-save .as-save').click().catch(() => {});
     expect(await exited(p.proc, 60_000)).toBe(true);
     expect(statSync(project).mtimeMs).toBeGreaterThan(saved);
     expect(downloads).toBe(0);
@@ -392,3 +443,53 @@ declare global {
     app: any;
   }
 }
+
+test('the Windows program: tabs – one with changes asks before it closes, and closing the window asks there', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'qdp-desktop-'));
+  try {
+    release = newRelease(VERSION);
+    const scan = await scanFolder(join(data, 'Scan'));
+    const p = await start(data, [scan[0]]);
+    await p.page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });
+    // (the page's "leave?" check is reported to DevTools as a dialog that the program never shows)
+    p.page.on('dialog', (d) => void d.dismiss().catch(() => {}));
+    await p.page.evaluate(() => window.app.markUnsaved());
+    // a second tab, a third: the bar shows them, the first with its dot (changes not saved)
+    for (const n of [2, 3]) {
+      await p.page.click('#btn-open-menu');
+      await p.page.click('#btn-new-tab');
+      await expect.poll(() => tabPages(p.page).length).toBe(n);
+      await tabBar(p.page).locator('.tab').nth(0).click();
+    }
+    const bar = tabBar(p.page);
+    await expect(bar.locator('.tab')).toHaveCount(3);
+    await expect(bar.locator('.tab').nth(0).locator('.dot')).toHaveCount(1);
+    await expect(bar.locator('.tab').nth(1).locator('.dot')).toHaveCount(0);
+    // a tab without changes closes at once (its ×)
+    await bar.locator('.tab').nth(2).locator('.x').click();
+    await expect.poll(() => tabPages(p.page).length).toBe(2);
+    // the tab with changes: its question; Cancel keeps it
+    await bar.locator('.tab').nth(1).click();
+    await bar.locator('.tab').nth(0).locator('.x').click();
+    const ask = p.page.locator('.modal.ask-save');
+    await expect(ask.locator('h2')).toHaveText('Save the plan before closing?');
+    await expect(bar.locator('.tab.on')).toContainText('Loader'); // (shown to be asked)
+    await ask.locator('.as-cancel').click();
+    expect(tabPages(p.page).length).toBe(2);
+    // the window's ×: the tab with changes asks; Cancel – nothing closes, not even the other tab
+    const other = tabPages(p.page).find((x) => x !== p.page)!;
+    await other.evaluate(() => (window as unknown as { qdpDesktop: { closeWindow(): Promise<void> } }).qdpDesktop.closeWindow());
+    await expect(ask.locator('h2')).toHaveText('Save the plan before closing?');
+    await ask.locator('.as-cancel').click();
+    await p.page.waitForTimeout(500);
+    expect(tabPages(p.page).length).toBe(2);
+    expect(p.proc.exitCode).toBe(null);
+    // … again, Don't save: that tab closes, then the others, and the program ends
+    await other.evaluate(() => (window as unknown as { qdpDesktop: { closeWindow(): Promise<void> } }).qdpDesktop.closeWindow());
+    await ask.locator('.as-discard').click().catch(() => {});
+    expect(await exited(p.proc)).toBe(true);
+    await p.browser.close().catch(() => {});
+  } finally {
+    cleanUp(data);
+  }
+});

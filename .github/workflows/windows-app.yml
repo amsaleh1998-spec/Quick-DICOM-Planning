@@ -59,7 +59,7 @@ jobs:
           echo "version=$base.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
           # what this program is made of: the app's build and the program's own files
           app=$(node -p "require('./dist/build.json').version")
-          own=$(cat desktop/main.cjs desktop/preload.cjs desktop/package.json desktop/build/installer.nsh | sha256sum | cut -c1-12)
+          own=$(cat desktop/main.cjs desktop/preload.cjs desktop/tabs-preload.cjs desktop/tabs.html desktop/package.json desktop/build/installer.nsh | sha256sum | cut -c1-12)
           echo "key=$app-$own" >> "$GITHUB_OUTPUT"
           last=$(gh release view --repo "$GITHUB_REPOSITORY" --json body,tagName -q '.tagName + " " + .body' 2>/dev/null || true)
           echo "prev=${last%% *}" >> "$GITHUB_OUTPUT"

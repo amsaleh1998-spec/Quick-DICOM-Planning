@@ -4,6 +4,7 @@
 // a newer version is there. Nothing is downloaded or installed by the app itself. Also: whether a
 // double-clicked DICOM file opens here with its whole folder (the user's choice; Windows only).
 
+import { closePopovers } from './popover';
 import { DicomStatus, UpdateCheck, desktop } from '../desktop';
 import { $, setStatus } from './shell';
 
@@ -185,6 +186,13 @@ async function setDicom(on: boolean) {
 export async function initDesktop() {
   if (!desktop) return;
   document.body.classList.add('desktop-app');
+  // a scan or project in each tab
+  const newTab = $('btn-new-tab');
+  newTab.classList.remove('hidden');
+  newTab.onclick = () => {
+    closePopovers();
+    void desktop!.newTab();
+  };
   const info = await desktop.info();
   version = info.version;
   $('settings-winapp').classList.remove('hidden');

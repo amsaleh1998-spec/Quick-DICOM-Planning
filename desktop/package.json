@@ -27,6 +27,8 @@
     "files": [
       "main.cjs",
       "preload.cjs",
+      "tabs-preload.cjs",
+      "tabs.html",
       "package.json",
       "app/**/*"
     ],
