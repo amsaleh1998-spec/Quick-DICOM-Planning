@@ -100,7 +100,9 @@ try {
     const files = makeTestSeries({ slices: 30 }).map((f) => (writeFileSync(join(scan, f.name), f.data), join(scan, f.name)));
     writeFileSync(join(scan, 'Read me.txt'), 'exported by a scanner');
     await page.evaluate(() => (window.app.vol.marked = true));
-    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath '${files[12].replace(/'/g, "''")}'`], { stdio: 'inherit' });
+    // (with the test's settings folder: Windows starts the program with the opener's environment, and
+    // only a program with the same settings folder hands the file to the one running)
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Start-Process -FilePath '${files[12].replace(/'/g, "''")}'`], { stdio: 'inherit', env });
     await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 90_000 });
     const nz = await page.evaluate(() => window.app.vol.nz);
     console.log(`double-clicked ${files[12]}: ${nz} slices open`);
