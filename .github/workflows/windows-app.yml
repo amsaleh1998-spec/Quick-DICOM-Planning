@@ -75,9 +75,12 @@ jobs:
         if: steps.v.outputs.new == 'true'
         env:
           CI: '1'
-        run: |
-          export QDP_EXE="$GITHUB_WORKSPACE\\desktop\\release\\win-unpacked\\QuickDICOMPlanning.exe"
-          npx playwright test -c desktop/playwright.config.ts
+        run: npx playwright test -c desktop/playwright.config.ts
+
+      # the installer's program as a user starts it: its window, the app inside, the graphics setting
+      - name: Smoke test of the packaged program
+        if: steps.v.outputs.new == 'true'
+        run: node desktop/tests/smoke.mjs "$GITHUB_WORKSPACE/desktop/release/win-unpacked/QuickDICOMPlanning.exe"
 
       - name: Keep the test results
         if: failure()

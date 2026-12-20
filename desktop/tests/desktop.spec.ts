@@ -3,7 +3,7 @@
 // announced (Download opens the installer in the browser; Later), the look-up switched off, and a
 // project handed over on the command line – at start and to the running program.
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
@@ -12,9 +12,7 @@ import { join } from 'node:path';
 
 const DESKTOP = join(__dirname, '..');
 const ELECTRON = createRequire(join(DESKTOP, 'package.json'))('electron') as unknown as string;
-/** the packaged program (the Windows build tests it); otherwise Electron runs desktop/ */
-const EXE = process.env.QDP_EXE;
-/** the program's version (read from it: a build sets its own) */
+/** the program's version (read from it) */
 let VERSION = '';
 
 /** A stand-in for GitHub's "latest release" answer, counting the requests. */
@@ -46,8 +44,16 @@ const env = (data: string) => {
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && k !== 'NODE_OPTIONS') e[k] = v;
   return { ...e, QDP_RELEASES_URL: releasesUrl, QDP_USER_DATA: data, QDP_NO_MAXIMIZE: '1' };
 };
-const args = (extra: string[] = []) => [...(EXE ? [] : [DESKTOP]), ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...extra];
-const executable = EXE ?? ELECTRON;
+const args = (extra: string[] = []) => [DESKTOP, ...(process.platform === 'linux' ? ['--no-sandbox'] : []), ...extra];
+const executable = ELECTRON;
+/** Remove a test's data folder (Windows may hold its files a moment after the program closed). */
+const cleanUp = (dir: string) => {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+  } catch (e) {
+    console.warn('left behind', dir, e);
+  }
+};
 
 async function start(data: string, extra: string[] = []): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({ executablePath: executable, args: args(extra), env: env(data) });
@@ -83,12 +89,6 @@ test('the Windows program: served from inside, its version, new versions announc
     await openSettings(page);
     await expect(page.locator('#winapp-gpu')).toContainText('Graphics card: ');
     await page.keyboard.press('Escape');
-    // Windows: the program set itself to High performance in Windows' graphics settings
-    if (EXE && process.platform === 'win32') {
-      const exe = await app.evaluate(() => process.execPath);
-      const out = execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences', '/v', exe], { encoding: 'utf8' });
-      expect(out).toContain('GpuPreference=2;');
-    }
     await watchOpened(app);
     // the app from inside the program: isolated (threads), no service worker, the bridge there
     expect(await page.evaluate(() => [location.origin, crossOriginIsolated, !!navigator.serviceWorker?.controller, 'qdpDesktop' in window])).toEqual(['app://quickdicom', true, false, true]);
@@ -155,7 +155,7 @@ test('the Windows program: served from inside, its version, new versions announc
     await new Promise<void>((r) => server.listen(Number(new URL(releasesUrl).port), '127.0.0.1', r));
     await app.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    cleanUp(data);
   }
 });
 
@@ -189,7 +189,7 @@ test('the Windows program: a project double-clicked in Explorer opens – at sta
     expect(app.windows().length).toBe(1);
     await app.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    cleanUp(data);
   }
 });
 

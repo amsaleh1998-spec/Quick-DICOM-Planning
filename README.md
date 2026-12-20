@@ -997,7 +997,9 @@ in another folder. Start menu and desktop shortcuts, and `.qdp` projects open in
   ```
 
   Its tests (`desktop/tests/`, Playwright driving the real program): `npx playwright test -c desktop/playwright.config.ts`
-  after `npm run stage` in `desktop/` (on Linux without a screen: `xvfb-run -a` in front).
+  after `npm run stage` in `desktop/` (on Linux without a screen: `xvfb-run -a` in front); `desktop/tests/smoke.mjs`
+  starts a packaged program as a user would and checks its window, the app inside it and (Windows) its graphics
+  setting – the Windows build runs both before it publishes.
 
 ## Open DICOM files by double-clicking (Windows)
 
