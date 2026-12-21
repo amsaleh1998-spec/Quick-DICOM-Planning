@@ -378,6 +378,9 @@ runs work offline.
   *Settings → System → Display → Graphics* (Chrome stays on the integrated graphics); run the double-click helper again
   so it opens scans in the Edge copy (it prefers the Edge copy when the app is installed in both browsers). The dialog
   shows these steps (and the Windows app) when it detects integrated Intel graphics.
+- **On Windows, in the browser, on the CPU or the integrated Intel graphics** the progress window warns for the whole
+  run that it is slow there and that the Windows app (with a download link) uses the laptop's NVIDIA / AMD card by
+  itself – many times faster; the warning stays on the *Run in background* pill and is repeated in the result's message.
 - **The mandibular canals become nerve paths**: right after the segmentation, a nerve path is traced along each canal
   (one per side, with the canal's diameter; sides that already have a traced nerve are left alone) and the canal
   segment is removed – the nerves are what the implant distance warnings use. Check them on the cross-sections; they
@@ -391,9 +394,11 @@ runs work offline.
   CBCT back), so only the segmented structures remain (the jaws slightly see-through); the segments are not tinted in
   the slices (switch them on with *Slices*), where the nerves are drawn.
 
-### Desktop AI service (the full model, Windows)
+### Desktop AI service (the full model, Windows) – not offered
 
-The dialog's **Runs on** choice offers, next to *This browser*, the **Desktop AI service**: the original DentalSegmentator
+**Not offered in the app any more** (the web version of the model is used everywhere – website and Windows app);
+the code below is kept working for development and is reached with `?ai=service`. With it, the dialog's **Runs on**
+choice offers, next to *This browser*, the **Desktop AI service**: the original DentalSegmentator
 weights in the **official nnU-Net v2** on this computer – full precision and mirrored passes (each tile is also computed
 flipped, up to 8 times, and averaged), so the result is the same as the model's 3D Slicer extension – on an **NVIDIA
 graphics card** (CUDA) when there is one. The web version in the browser stays as it is; on a test CBCT it agrees with
@@ -1009,8 +1014,7 @@ the Windows app uses the laptop's NVIDIA / AMD card by itself. Or
   window with changes not saved asks first (**Save** / *Don't save* / *Cancel*); *Save* saves, then closes. Implant
   libraries import as on the website and stay imported.
 - **Unsigned:** the first time, Windows SmartScreen may show *Windows protected your PC* – *More info → Run anyway*.
-- The SpaceMouse connects without the browser's device question; links open in the browser; the desktop AI service
-  works with it too (version 1.3.1 of the service or later: run its installer again once).
+- The SpaceMouse connects without the browser's device question; links open in the browser.
 - **How it is made** (`desktop/`): Electron runs the built app from inside the program at `app://quickdicom`
   (`desktop/main.cjs`), with the headers the web version's service worker adds (cross-origin isolation: several
   threads for the AI and the panoramic); each tab is a page of its own in the window, under the tab bar

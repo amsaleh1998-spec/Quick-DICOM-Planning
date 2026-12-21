@@ -113,6 +113,11 @@ const fmtTime = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : s <
 type AiEngine = 'browser' | 'desktop';
 const escapeHtml = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const ENGINE_KEY = 'qdp.aiEngine';
+/**
+ * The desktop AI service (the full model in nnU-Net, a separate Windows install) is not offered: the
+ * web version of the model is used everywhere. Still reachable for development with ?ai=service.
+ */
+const SERVICE_OFFERED = new URLSearchParams(location.search).get('ai') === 'service';
 
 let modal: HTMLDivElement | null = null;
 let pill: HTMLDivElement | null = null;
@@ -141,7 +146,7 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
   const hasAi = app.seg.segments.some((g) => g.ai);
   let engine: AiEngine = 'browser';
   try {
-    if (localStorage.getItem(ENGINE_KEY) === 'desktop') engine = 'desktop';
+    if (SERVICE_OFFERED && localStorage.getItem(ENGINE_KEY) === 'desktop') engine = 'desktop';
   } catch {
     /* default */
   }
@@ -159,9 +164,13 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
         <p class="intro">Segments the <b>maxilla &amp; upper skull</b>, the <b>mandible</b>, the <b>upper</b> and <b>lower teeth</b> and the
           <b>mandibular canals</b> with <b>DentalSegmentator</b>, a deep-learning model for CBCT and CT. It runs on this computer – the
           scan never leaves it.</p>
-        <h4>Runs on</h4>
+        ${
+          SERVICE_OFFERED
+            ? `<h4>Runs on</h4>
         <label class="check"><input type="radio" name="ai-engine" value="browser" ${engine === 'browser' ? 'checked' : ''} /> This browser – the web version of the model (62 MB, half-precision weights)</label>
-        <label class="check"><input type="radio" name="ai-engine" value="desktop" ${engine === 'desktop' ? 'checked' : ''} /> Desktop AI service – the full model in the official nnU-Net, with mirrored passes (Windows, fastest with an NVIDIA card)</label>
+        <label class="check"><input type="radio" name="ai-engine" value="desktop" ${engine === 'desktop' ? 'checked' : ''} /> Desktop AI service – the full model in the official nnU-Net, with mirrored passes (Windows, fastest with an NVIDIA card)</label>`
+            : ''
+        }
         <div class="ai-desktop small hidden" id="ai-desktop"></div>
         <h4>Region</h4>
         <label class="check"><input type="radio" name="ai-region" value="all" ${cropped ? '' : 'checked'} /> Whole scan</label>
@@ -193,7 +202,7 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
         <b>DentalSegmentator</b> by Gauthier Dot et al. – Dot G, et al. <i>DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation.</i>
         Journal of Dentistry (2024), <a href="${DS_CREDIT.paperDoi}" target="_blank" rel="noopener">doi:10.1016/j.jdent.2024.105130</a>.
         Model weights: Dot G, Zenodo (2024), <a href="${DS_CREDIT.weightsDoi}" target="_blank" rel="noopener">doi:10.5281/zenodo.10829675</a>, licensed
-        <a href="${DS_CREDIT.license}" target="_blank" rel="noopener">CC BY 4.0</a> – converted here to ONNX with half-precision weights for the browser; the desktop AI service runs the original weights in nnU-Net.
+        <a href="${DS_CREDIT.license}" target="_blank" rel="noopener">CC BY 4.0</a> – converted here to ONNX with half-precision weights for the browser${SERVICE_OFFERED ? '; the desktop AI service runs the original weights in nnU-Net' : ''}.
         Built on <b>nnU-Net</b> (Isensee F, et al. Nat Methods 2021;18(2):203-211, <a href="${DS_CREDIT.nnunetDoi}" target="_blank" rel="noopener">doi:10.1038/s41592-020-01008-z</a>),
         runs in the browser with ONNX Runtime Web. Also available for 3D Slicer as <a href="${DS_CREDIT.slicer}" target="_blank" rel="noopener">SlicerDentalSegmentator</a>.
         <br />For demonstration and educational purposes only – not for clinical use, diagnosis or treatment planning.
@@ -330,21 +339,25 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
 
 /**
  * Windows, in the browser, the model on the CPU or the integrated Intel graphics: at every such run, a
- * reminder that the Windows app uses the laptop's NVIDIA / AMD card by itself (many times faster).
+ * warning that stays for the whole run (also on the background pill, and in the result's message):
+ * it is slow here, and the Windows app uses the laptop's NVIDIA / AMD card by itself. Returns what it
+ * runs on ("the CPU", "the built-in Intel graphics"), or null when there is nothing to say.
  */
-function remindWindowsApp(m: HTMLDivElement, device: string, gpu?: string) {
+function remindWindowsApp(m: HTMLDivElement, device: string, gpu?: string): string | null {
   const el = m.querySelector<HTMLDivElement>('#ai-winapp');
-  if (!el || IS_DESKTOP || !/Windows/.test(navigator.userAgent)) return;
+  if (!el || IS_DESKTOP || !/Windows/.test(navigator.userAgent)) return null;
   const on = device !== 'webgpu' ? 'the CPU' : /intel/i.test(gpu ?? '') && !/arc|hpg/i.test(gpu ?? '') ? 'the built-in Intel graphics' : null;
-  if (!on) return;
-  el.innerHTML = `<b>Faster with the Windows app.</b> This segmentation runs on ${on}. If this computer also has an
-    <b>NVIDIA</b> or AMD graphics card, the Windows app uses it by itself – the segmentation runs many times faster, with
-    nothing to set up in Windows. <a class="ai-winapp-dl" href="${RELEASES_PAGE}" target="_blank" rel="noopener">Download the Windows app</a>`;
+  if (!on) return null;
+  el.innerHTML = `<div class="ai-winapp-lead"><b>Slow: this segmentation runs on ${on}</b><span class="ai-winapp-left"></span></div>
+    <div>The <b>Windows app</b> uses the laptop's <b>NVIDIA</b> or AMD graphics card by itself – the same segmentation runs many
+      times faster there, with nothing to set up in Windows.</div>
+    <a class="ai-winapp-dl" href="${RELEASES_PAGE}" target="_blank" rel="noopener">Download the Windows app</a>`;
   el.classList.remove('hidden');
   void latestWindowsApp().then((r) => {
     const a = el.querySelector<HTMLAnchorElement>('.ai-winapp-dl');
     if (r && a) a.href = r.url;
   });
+  return on;
 }
 
 /** Which graphics card will run the model – with help when it is the slow integrated one. */
@@ -432,6 +445,8 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
   };
   $('#ai-cancel').onclick = () => running?.cancel();
 
+  /** Windows, in the browser: the slow device it runs on (the warning stays the whole run) */
+  let slowOn: string | null = null;
   // compact progress shown while the window is hidden
   pill = document.createElement('div');
   pill.className = 'ai-pill hidden';
@@ -445,7 +460,7 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
     fill.style.width = `${(f * 100).toFixed(1)}%`;
     phase.textContent = text;
     detail.textContent = sub;
-    if (pill) pill.textContent = `AI segmentation · ${text}`;
+    if (pill) pill.textContent = `AI segmentation · ${text}${slowOn ? ` · slow on ${slowOn} – much faster in the Windows app` : ''}`;
   };
   setProgress(0, 'Loading the model…', '');
 
@@ -464,7 +479,9 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
           : '';
         hooks.setStatus(
           added.length
-            ? `DentalSegmentator: ${segs.join(', ')} segmented in ${fmtTime(secs)} (${where}).${traced} Check them before planning.`
+            ? `DentalSegmentator: ${segs.join(', ')} segmented in ${fmtTime(secs)} (${where}).${traced} Check them before planning.${
+                slowOn ? ` Slow on ${slowOn}: the Windows app uses the laptop's NVIDIA / AMD graphics card – many times faster.` : ''
+              }`
             : 'DentalSegmentator found no jaw or teeth in this region.',
           !added.length,
         );
@@ -558,13 +575,16 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
     } else if (d.type === 'progress') {
       if (d.phase === 'download') setProgress((0.1 * d.done) / d.total, `Loading the model… ${Math.round((100 * d.done) / d.total)} %`, `${(d.done / 1e6).toFixed(1)} of ${(d.total / 1e6).toFixed(1)} MB`);
       else if (d.phase === 'init') {
+        slowOn = remindWindowsApp(m, d.device, d.gpu);
+        pill?.classList.toggle('slow', !!slowOn);
         setProgress(0.1, 'Preparing the model…', d.device === 'webgpu' ? `graphics card: ${d.gpu ?? 'WebGPU'}` : 'CPU (WebAssembly)');
-        remindWindowsApp(m, d.device, d.gpu);
       }
       else if (d.phase === 'run') {
         if (!tilesStart) tilesStart = performance.now();
         const el = (performance.now() - tilesStart) / 1000;
         const left = d.done ? (el / d.done) * (d.total - d.done) : 0;
+        const leftEl = slowOn ? m.querySelector<HTMLElement>('.ai-winapp-left') : null;
+        if (leftEl) leftEl.textContent = d.done >= 2 && d.done < d.total ? ` – about ${fmtTime(left)} left` : '';
         setProgress(
           0.1 + (0.88 * d.done) / d.total,
           `Segmenting… ${Math.round((100 * d.done) / d.total)} %${d.done >= 2 && d.done < d.total ? ` · about ${fmtTime(left)} left` : ''}`,

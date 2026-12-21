@@ -77,10 +77,20 @@ test.describe('on Windows', () => {
       await dlg.locator('#ai-go').click();
       const tip = dlg.locator('#ai-winapp');
       await expect(tip).toBeVisible({ timeout: 90_000 });
-      await expect(tip).toContainText('Faster with the Windows app.');
-      await expect(tip).toContainText('This segmentation runs on the CPU.');
+      await expect(tip).toContainText('Slow: this segmentation runs on the CPU');
+      await expect(tip).toContainText('many times faster');
       await expect(tip.locator('a')).toHaveAttribute('href', EXE);
       await expect(tip.locator('a')).toHaveAttribute('target', '_blank');
+      // it stays while it runs – also on the pill when the window is hidden
+      await page.waitForTimeout(1500);
+      await expect(tip).toBeVisible();
+      await dlg.locator('#ai-hide').click();
+      const pill = page.locator('.ai-pill');
+      await expect(pill).toBeVisible();
+      await expect(pill).toContainText('slow on the CPU – much faster in the Windows app');
+      await expect(pill).toHaveClass(/slow/);
+      await pill.click();
+      await expect(tip).toBeVisible();
       await dlg.locator('#ai-cancel').click();
       await expect(dlg).toBeHidden();
     }
