@@ -962,7 +962,10 @@ oriented.
 
 The same app as a program of its own. On Windows the website offers it – **Get the Windows app** on the start screen,
 **Settings → Desktop → Windows app**, and first in the install instructions – with a button that downloads the latest
-installer straight away (looked up on GitHub when offered; the release page when GitHub cannot be reached). Or
+installer straight away (looked up on GitHub when offered; the release page when GitHub cannot be reached). Windows
+visitors are also told once, at their first start (a note at the bottom left: *Get the Windows app* / *Not now*), and
+every automatic segmentation that runs in the browser on the CPU or the built-in Intel graphics shows a reminder that
+the Windows app uses the laptop's NVIDIA / AMD card by itself. Or
 [download the installer](https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/latest)
 (`Quick-DICOM-Planning-Setup-<version>.exe`) and run it – for the current user, no admin rights, into
 `%LOCALAPPDATA%\Programs\QuickDICOMPlanning` (another folder can be chosen). Start menu and desktop shortcuts, and `.qdp` projects open in it with a double-click.

@@ -29,6 +29,42 @@ if (OS_WIN && !IS_DESKTOP) {
   $('btn-winapp-get').classList.remove('hidden');
   $('start-winapp').classList.remove('hidden');
 }
+// …and once (the first start from now on): a note in the corner that it exists – Get it / Not now
+const INTRO_KEY = 'qdp.winappIntroShown';
+if (OS_WIN && !IS_DESKTOP && window.top === window.self && !introShown()) setTimeout(showWindowsAppIntro, 1500);
+function introShown(): boolean {
+  try {
+    return !!localStorage.getItem(INTRO_KEY);
+  } catch {
+    return true; // (nothing can be remembered: never shown, rather than at every start)
+  }
+}
+function showWindowsAppIntro() {
+  try {
+    localStorage.setItem(INTRO_KEY, new Date().toISOString());
+  } catch {
+    return;
+  }
+  const el = document.createElement('div');
+  el.id = 'winapp-intro';
+  el.className = 'update-note winapp-intro';
+  el.setAttribute('role', 'status');
+  el.innerHTML = `
+    <div class="un-text"><b>Quick DICOM Planning for Windows</b>
+      <span class="muted">There is a Windows app – smoother on this computer: it uses the laptop's NVIDIA or AMD graphics
+        card by itself (smoother 3D, a much faster AI segmentation), works offline, and opens <b>.qdp</b> projects and
+        DICOM files with a double-click. Optional – this website stays as it is.</span></div>
+    <div class="un-actions">
+      <button class="primary wi-get">Get the Windows app</button>
+      <button class="un-later wi-later" title="Not shown again – the Windows app stays in ⚙ Settings and on the start screen">Not now</button>
+    </div>`;
+  document.body.append(el);
+  el.querySelector<HTMLButtonElement>('.wi-get')!.onclick = () => {
+    el.remove();
+    showWindowsApp();
+  };
+  el.querySelector<HTMLButtonElement>('.wi-later')!.onclick = () => el.remove();
+}
 $('btn-winapp-get').onclick = () => showWindowsApp();
 $('btn-start-winapp').onclick = () => showWindowsApp();
 window.addEventListener('beforeinstallprompt', (e) => {

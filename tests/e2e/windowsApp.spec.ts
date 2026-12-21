@@ -1,7 +1,7 @@
 // The website offers the Windows app to Windows visitors: on the start screen, in Settings and in the
 // install instructions. The download button points straight at the latest installer (looked up on
 // GitHub, here answered by the test), or at the release page when GitHub cannot be reached.
-import { expect, test } from './fixtures';
+import { dicomFiles, expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
 
 const WINDOWS_UA =
@@ -30,6 +30,61 @@ async function answerGitHub(page: Page, ok: boolean) {
 
 test.describe('on Windows', () => {
   test.use({ userAgent: WINDOWS_UA });
+
+  test('the first start (from now on) tells once that there is a Windows app – Get it, or Not now', async ({ page }) => {
+    await answerGitHub(page, true);
+    await page.goto('./');
+    const note = page.locator('#winapp-intro');
+    await expect(note).toBeVisible();
+    await expect(note).toContainText('There is a Windows app');
+    await expect(note).toContainText('graphics card');
+    await expect(note).toContainText('double-click');
+    // Get the Windows app: the note goes, the dialog with the download opens
+    await note.locator('.wi-get').click();
+    await expect(note).toHaveCount(0);
+    const modal = page.locator('.modal.install-help');
+    await expect(modal.locator('h2')).toHaveText('Quick DICOM Planning for Windows');
+    await expect(modal.locator('a.winapp-dl')).toHaveAttribute('href', EXE);
+    // not again at the next start
+    await page.reload();
+    await page.waitForFunction(() => !!window.app);
+    await page.waitForTimeout(2500);
+    await expect(note).toHaveCount(0);
+    // a first start answered with Not now: also not again
+    await page.evaluate(() => localStorage.removeItem('qdp.winappIntroShown'));
+    await page.reload();
+    await expect(note).toBeVisible();
+    await note.locator('.wi-later').click();
+    await expect(note).toHaveCount(0);
+    await page.reload();
+    await page.waitForFunction(() => !!window.app);
+    await page.waitForTimeout(2500);
+    await expect(note).toHaveCount(0);
+  });
+
+  test('a segmentation in the browser on the CPU reminds, every time, that the Windows app would use the graphics card', async ({ page }) => {
+    test.setTimeout(120_000);
+    await answerGitHub(page, true);
+    await page.addInitScript(() => localStorage.setItem('qdp.winappIntroShown', 'test'));
+    await page.goto('./?ai=cpu');
+    await page.setInputFiles('#file-input', dicomFiles());
+    await page.waitForFunction(() => !!window.app.vol);
+    for (let run = 1; run <= 2; run++) {
+      await page.evaluate(() => document.getElementById('btn-ai-seg')!.click());
+      const dlg = page.locator('.ai-seg');
+      await expect(dlg).toBeVisible();
+      await expect(dlg.locator('#ai-winapp')).toBeHidden();
+      await dlg.locator('#ai-go').click();
+      const tip = dlg.locator('#ai-winapp');
+      await expect(tip).toBeVisible({ timeout: 90_000 });
+      await expect(tip).toContainText('Faster with the Windows app.');
+      await expect(tip).toContainText('This segmentation runs on the CPU.');
+      await expect(tip.locator('a')).toHaveAttribute('href', EXE);
+      await expect(tip.locator('a')).toHaveAttribute('target', '_blank');
+      await dlg.locator('#ai-cancel').click();
+      await expect(dlg).toBeHidden();
+    }
+  });
 
   test('the start screen, Settings and the install instructions offer the Windows app', async ({ page }) => {
     const asked = await answerGitHub(page, true);
@@ -89,4 +144,7 @@ test('other systems are not offered the Windows app', async ({ page }) => {
   await expect(page.locator('#start-winapp')).toBeHidden();
   await page.click('#btn-settings');
   await expect(page.locator('#btn-winapp-get')).toBeHidden();
+  // no note about it either
+  await page.waitForTimeout(2500);
+  await expect(page.locator('#winapp-intro')).toHaveCount(0);
 });

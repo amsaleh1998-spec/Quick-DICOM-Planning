@@ -2111,6 +2111,22 @@ a.btn-link {
   font-size: var(--fs-sm);
   cursor: pointer;
 }
+/* (Windows, in the browser, on the CPU / Intel graphics: the Windows app would use the fast card) */
+.ai-winapp {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  background: var(--panel-2);
+  line-height: 1.45;
+}
+.ai-winapp a {
+  display: inline-block;
+  margin-top: 4px;
+  color: var(--text);
+  font-weight: 600;
+}
 .ai-gpu {
   margin: 8px 0;
   padding: 7px 10px;
@@ -4801,6 +4817,13 @@ body.desktop-app #settings-offline {
 }
 
 /* ---- the Windows app, offered on the website ---- */
+/* (told once, at the first start: bottom left, over the side panel – the start screen's notice stays in view) */
+.update-note.winapp-intro {
+  right: auto;
+  left: 72px;
+  width: 300px;
+  max-width: calc(100vw - 88px);
+}
 .install-help .winapp-points {
   margin: 8px 0 14px;
   padding-left: 20px;

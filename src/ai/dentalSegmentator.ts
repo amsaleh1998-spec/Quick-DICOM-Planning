@@ -9,6 +9,8 @@ import { Vec3, fromFrame } from '../math';
 import { DS_CREDIT, DS_MODEL, contextBox, modelAxes, modelGrid, occlusalSplit, patchCount } from './dsPlan';
 import { nonzeroBox } from './dsEngine';
 import { dedicatedGpuHelp, findGpu, gpuBuffersTooSmall, inEdge } from './gpu';
+import { RELEASES_PAGE, latestWindowsApp } from '../ui/windowsApp';
+import { IS_DESKTOP } from '../desktop';
 import type { StartMsg, WorkerMsg } from './dsWorker';
 import { ServiceProgress, ServiceStatus, launchService, probeService, regionToLabels, segmentOnService, waitForService } from './desktopAi';
 
@@ -185,6 +187,7 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
         <div class="ai-bar"><div id="ai-bar-fill"></div></div>
         <div class="muted small" id="ai-detail"></div>
         <ul class="ai-notes" id="ai-notes"></ul>
+        <div class="ai-winapp small hidden" id="ai-winapp"></div>
       </div>
       <div class="ai-credit small">
         <b>DentalSegmentator</b> by Gauthier Dot et al. – Dot G, et al. <i>DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation.</i>
@@ -323,6 +326,25 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
       window.removeEventListener('keydown', onKey, true);
     });
   };
+}
+
+/**
+ * Windows, in the browser, the model on the CPU or the integrated Intel graphics: at every such run, a
+ * reminder that the Windows app uses the laptop's NVIDIA / AMD card by itself (many times faster).
+ */
+function remindWindowsApp(m: HTMLDivElement, device: string, gpu?: string) {
+  const el = m.querySelector<HTMLDivElement>('#ai-winapp');
+  if (!el || IS_DESKTOP || !/Windows/.test(navigator.userAgent)) return;
+  const on = device !== 'webgpu' ? 'the CPU' : /intel/i.test(gpu ?? '') && !/arc|hpg/i.test(gpu ?? '') ? 'the built-in Intel graphics' : null;
+  if (!on) return;
+  el.innerHTML = `<b>Faster with the Windows app.</b> This segmentation runs on ${on}. If this computer also has an
+    <b>NVIDIA</b> or AMD graphics card, the Windows app uses it by itself – the segmentation runs many times faster, with
+    nothing to set up in Windows. <a class="ai-winapp-dl" href="${RELEASES_PAGE}" target="_blank" rel="noopener">Download the Windows app</a>`;
+  el.classList.remove('hidden');
+  void latestWindowsApp().then((r) => {
+    const a = el.querySelector<HTMLAnchorElement>('.ai-winapp-dl');
+    if (r && a) a.href = r.url;
+  });
 }
 
 /** Which graphics card will run the model – with help when it is the slow integrated one. */
@@ -535,7 +557,10 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
       notes.append(li);
     } else if (d.type === 'progress') {
       if (d.phase === 'download') setProgress((0.1 * d.done) / d.total, `Loading the model… ${Math.round((100 * d.done) / d.total)} %`, `${(d.done / 1e6).toFixed(1)} of ${(d.total / 1e6).toFixed(1)} MB`);
-      else if (d.phase === 'init') setProgress(0.1, 'Preparing the model…', d.device === 'webgpu' ? `graphics card: ${d.gpu ?? 'WebGPU'}` : 'CPU (WebAssembly)');
+      else if (d.phase === 'init') {
+        setProgress(0.1, 'Preparing the model…', d.device === 'webgpu' ? `graphics card: ${d.gpu ?? 'WebGPU'}` : 'CPU (WebAssembly)');
+        remindWindowsApp(m, d.device, d.gpu);
+      }
       else if (d.phase === 'run') {
         if (!tilesStart) tilesStart = performance.now();
         const el = (performance.now() - tilesStart) / 1000;
