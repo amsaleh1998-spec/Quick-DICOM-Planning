@@ -50,7 +50,10 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
     title: '② Plan · Waxup',
     rows: [
       ['Tooth chart', 'Click a position to add the tooth (set up along the curve) · click again to select · once more to remove'],
-      ['Drag a tooth', 'Move it in the view plane – 3D view (from any panel), slices and panoramic (Waxup panel open)'],
+      ['Auto position', 'Finds the ideal position from the scan of the jaw and of the antagonist: in contact with the neighbours, on the arch, level, touching the antagonist · All teeth · Add missing teeth'],
+      ['Drag a tooth', 'Slide it in the plane of the tooth that faces you – 3D view (from any panel), slices and panoramic (Waxup panel open) · it snaps to its ideal position and contacts (Alt: freely)'],
+      ['Handles of the selected tooth', 'Simple and Chain – arrow: move in that direction only · round knob: turn · square knob: size'],
+      ['Arrow keys', 'Move the selected tooth 0.1 mm · Shift: 0.5 mm · Ctrl + ←/→: turn · Ctrl + ↑/↓: size · or the step buttons in the panel'],
       ['Ctrl / Shift + drag', 'Rotate (3D: the grabbed point follows the mouse) / scale · Ctrl + Shift: scale in the drag direction'],
       ['Simple', 'Move / Rotate / Scale for a plain drag · limit to mesial-distal, buccal-lingual or occlusal · move all teeth of the jaw'],
       ['Advanced', 'Axis scaling (drag a coloured handle) · Cusps (drag a blue dot) · Freeform (3D: drag = add, Ctrl = remove, Shift = smooth)'],

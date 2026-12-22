@@ -3,14 +3,18 @@
 // scaling, cusps, freeform, symmetry) and Chain (chain / single / tube, pins, reset, options) –
 // the selected tooth and the display.
 
-import { jawOrder, type Jaw } from '../waxup/library';
+import { ensureLibrary, jawOrder, type Jaw } from '../waxup/library';
 import { Waxup, newGeo, type WaxTooth } from '../waxup/waxup';
-import { addTeeth, antagonistsOf, buildCutter, refitJaw, removeTooth, type ChainMode, type WaxAction, type WaxAdvTool, type WaxLimit, type WaxTab } from '../waxup/waxApp';
+import { addTeeth, antagonistsOf, buildCutter, refitJaw, removeTooth, type ChainMode, type ScanPlacer, type WaxAction, type WaxAdvTool, type WaxLimit, type WaxTab } from '../waxup/waxApp';
 import { RELIEF, abrade, adaptTooth, cutTooth, groupOf, reliefScale, type ToothGroup } from '../waxup/occlusion';
+import { describe, freeTeeth, jawScans, missingTeeth, placementFromScans, positionTeeth, scansRead } from '../waxup/autoPosition';
+import type { IdealTooth } from '../waxup/idealPose';
 import { chainsOf, resetPositions, settleChain, toothPin } from '../waxup/chain';
 import { $, app, fromHex, hideLoading, setStatus, showLoading, toHex } from './shell';
 import { archTeeth } from './archChart';
 import { undoRedo } from './undoUi';
+import { stepTooth } from './waxNudge';
+import type { WaxStep } from '../views/waxupEdit';
 
 const wax = app.wax;
 const chart = $('wax-chart');
@@ -38,12 +42,81 @@ function renderChart() {
     `</svg>`;
 }
 
-async function add(fdis: number[]) {
-  showLoading('Loading the tooth library…', 0.4);
+// ---- ideal position from the jaw scans (src/waxup/autoPosition.ts) ------------------------------
+
+const hasScans = () => {
+  const js = jawScans(app);
+  return js.upper.length + js.lower.length > 0;
+};
+/** The loading note is on screen before the scans are read (about a second, on this thread). */
+const painted = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+const NO_TEETH = 'No teeth to go by were found in the jaw scans – check that they are placed (Intraoral scans panel) and show the crowns.';
+
+let found: IdealTooth[] | null = null;
+const placer: ScanPlacer = {
+  placement: (jaw) => placementFromScans(app, jaw),
+  position: (fdis) => !!(found = positionTeeth(app, fdis)),
+};
+const byScans = () => wax.byScans && hasScans();
+
+/** Runs `fn` with the loading note shown while the scans have not been read yet. */
+async function withScans<T>(fn: () => T | Promise<T>): Promise<T> {
+  const wait = !scansRead(app);
+  if (wait) {
+    showLoading('Reading the arch in the jaw scans…', 0.6);
+    await painted();
+  }
   try {
-    const err = await addTeeth(app, fdis);
+    return await fn();
+  } finally {
+    if (wait) hideLoading();
+  }
+}
+
+async function autoPosition(fdis: number[]) {
+  if (!fdis.length) return;
+  if (!hasScans()) {
+    setStatus('Add a scan of the jaw first (Intraoral scans panel) and place it in the CBCT – the antagonist scan too, if there is one.', true);
+    return;
+  }
+  app.commitHistory();
+  const res = await withScans(() => positionTeeth(app, fdis));
+  setStatus(res ? `${describe(res)} – Ctrl+Z undoes it.` : NO_TEETH, !res);
+  app.changed();
+  app.commitHistory();
+}
+$('wax-auto').onclick = () => void autoPosition(wax.selected !== null ? [wax.selected] : freeTeeth(app));
+$('wax-auto-all').onclick = () => void autoPosition(freeTeeth(app));
+$('wax-missing').onclick = async () => {
+  showLoading('Reading the arch in the jaw scans…', 0.6);
+  try {
+    await ensureLibrary();
+    await painted();
+    const list = missingTeeth(app);
+    if (!list) return setStatus(NO_TEETH, true);
+    const fresh = list.filter((f) => !wax.model.tooth(f));
+    if (!fresh.length) return setStatus('No space of a missing tooth was found in the jaw scans.');
+    await add(fresh, true);
+  } catch (e) {
+    setStatus((e as Error).message, true);
+  } finally {
+    hideLoading();
+  }
+};
+const byScansBox = $<HTMLInputElement>('wax-by-scans');
+byScansBox.onchange = () => ((wax.byScans = byScansBox.checked), app.changed());
+
+async function add(fdis: number[], scans = byScans()) {
+  showLoading(scans && !scansRead(app) ? 'Reading the arch in the jaw scans…' : 'Loading the tooth library…', 0.4);
+  found = null;
+  try {
+    if (scans) await painted();
+    const err = await addTeeth(app, fdis, scans ? placer : undefined);
     if (err) setStatus(err, true);
-    else app.commitHistory();
+    else {
+      app.commitHistory();
+      if (found) setStatus(describe(found));
+    }
   } finally {
     hideLoading();
   }
@@ -128,7 +201,7 @@ $('wax-creset').onclick = (e) => {
   e.stopPropagation();
   resetMenu.classList.toggle('hidden');
 };
-resetMenu.addEventListener('click', (e) => {
+resetMenu.addEventListener('click', async (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-reset]');
   if (!b) return;
   closeReset();
@@ -141,6 +214,8 @@ resetMenu.addEventListener('click', (e) => {
     for (const t of m.teeth) m.reset(t.fdi);
     resetPositions(m, () => true, wax.scalable);
   } else resetPositions(m, (t) => how === 'all' || !wax.pins.has(toothPin(t.fdi)), wax.scalable);
+  // back into the ideal position, when that is where the teeth are set up
+  if (byScans()) await withScans(() => positionTeeth(app, how === 'unpinned' ? freeTeeth(app) : m.teeth.map((t) => t.fdi)));
   setStatus(
     { unpinned: 'Unpinned teeth are back on the arch', all: 'All teeth are back on the arch', global: 'All teeth are back to the library shape and place' }[how as 'all'] +
       ' – Ctrl+Z undoes it.',
@@ -240,11 +315,26 @@ const strength = $<HTMLInputElement>('wax-strength');
 radius.oninput = () => ((wax.brushRadius = Number(radius.value)), app.changed());
 strength.oninput = () => ((wax.brushStrength = Number(strength.value)), app.changed());
 
-$('wax-reset').onclick = () => {
-  if (wax.selected === null) return;
-  wax.model.reset(wax.selected);
+$('wax-reset').onclick = async () => {
+  const fdi = wax.selected;
+  if (fdi === null) return;
+  wax.model.reset(fdi);
+  if (byScans()) await withScans(() => positionTeeth(app, [fdi]));
   app.changed();
 };
+// small steps in the tooth's own directions
+let stepMm = 0.1;
+const stepButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-stepmm]'));
+stepButtons.forEach((b) => (b.onclick = () => ((stepMm = Number(b.dataset.stepmm)), app.changed())));
+document.querySelectorAll<HTMLButtonElement>('[data-step]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      const kind = b.dataset.step as WaxStep, sg = Number(b.dataset.v);
+      stepTooth(kind, kind === 'turn' ? sg * stepMm * 10 : kind === 'size' ? 1 + sg * stepMm * 0.1 : sg * stepMm);
+    }),
+);
+const snapBox = $<HTMLInputElement>('wax-snap');
+snapBox.onchange = () => ((wax.snap = snapBox.checked), app.changed());
 $('wax-remove').onclick = () => wax.selected !== null && removeTooth(app, wax.selected);
 
 const color = $<HTMLInputElement>('wax-color');
@@ -259,11 +349,14 @@ for (const jaw of ['upper', 'lower'] as Jaw[]) {
   $(`wax-refit-${jaw}`).onclick = async () => {
     if (!wax.model.teeth.some((t) => t.jaw === jaw)) return;
     app.commitHistory();
-    const err = await refitJaw(app, jaw);
-    setStatus(err ?? `The ${jaw} teeth are set up again on the current curve – Ctrl+Z restores their previous places.`, !!err);
+    const scans = byScans();
+    const err = await withScans(() => refitJaw(app, jaw, scans ? placer : undefined));
+    setStatus(err ?? `The ${jaw} teeth are set up again ${scans ? 'in their ideal position' : 'on the current curve'} – Ctrl+Z restores their previous places.`, !!err);
   };
 }
 
+const HANDLES: [string, string] = ['Handles', 'Arrow: move that way only · round: turn · square: size'];
+const ARROW_KEYS: [string, string] = ['Arrow keys', '0.1 mm steps · Shift: 0.5 mm · Ctrl: turn / size'];
 const KEYS: [string, string][] = [
   ['Ctrl + drag', 'Rotate'],
   ['Shift + drag', 'Scale'],
@@ -290,17 +383,32 @@ function help(): [string, string][] {
   if (wax.tab === 'chain')
     return [
       ['Drag a tooth', { chain: 'Move the chain', single: 'Move the tooth (neighbours follow)', tube: 'Slide the teeth along the tube' }[wax.chainMode]],
+      HANDLES,
+      ARROW_KEYS,
       ...KEYS.slice(0, wax.chainMode === 'single' ? 3 : 2),
       ['Click a green point', 'Pin the tooth / end (red: pinned)'],
       ['Drag a disc', 'Move that end of the chain'],
     ];
-  return [['Drag', { move: 'Move', rotate: 'Rotate (around the tooth centre)', scale: 'Scale' }[wax.action]], ...KEYS, ['Click', 'Select · Del removes']];
+  return [['Drag', { move: 'Move', rotate: 'Rotate (around the tooth centre)', scale: 'Scale' }[wax.action]], HANDLES, ARROW_KEYS, ...KEYS, ['Click', 'Select · Del removes']];
 }
 
 export function refreshWaxupPanel() {
   const m = wax.model;
   renderChart();
-  const noCurve = !app.curves.length;
+  const js = jawScans(app);
+  const scanNames = [...js.upper, ...js.lower].map((sc) => sc.name);
+  const noCurve = !app.curves.length && !(scanNames.length && wax.byScans);
+  const auto = $<HTMLButtonElement>('wax-auto');
+  auto.textContent = wax.selected !== null && m.tooth(wax.selected) ? `Auto position tooth ${wax.selected}` : 'Auto position';
+  auto.disabled = !m.teeth.length;
+  $<HTMLButtonElement>('wax-auto-all').disabled = !m.teeth.length;
+  $<HTMLButtonElement>('wax-missing').disabled = !scanNames.length || !app.vol;
+  byScansBox.checked = wax.byScans;
+  $('wax-auto-src').textContent = !scanNames.length
+    ? 'Needs a scan of the jaw (Intraoral scans panel); with the antagonist scan the teeth also close onto it.'
+    : !js.upper.length || !js.lower.length
+      ? `By: ${scanNames.join(', ')} · without an antagonist scan the height follows the neighbours`
+      : `By: ${scanNames.join(', ')}`;
   for (const id of ['wax-all-upper', 'wax-all-lower']) $(id).toggleAttribute('disabled', noCurve || !app.vol);
   chart.classList.toggle('disabled', noCurve || !app.vol);
   tabs.forEach((b) => {
@@ -369,6 +477,9 @@ export function refreshWaxupPanel() {
     helpEl.innerHTML = h.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
     helpEl.dataset.key = hk;
   }
+  snapBox.checked = wax.snap;
+  snapBox.parentElement!.classList.toggle('hidden', wax.tab === 'advanced' && wax.advTool === 'freeform');
+  stepButtons.forEach((b) => b.classList.toggle('active', Number(b.dataset.stepmm) === stepMm));
   const sel = m.tooth(wax.selected);
   $('wax-sel').classList.toggle('hidden', !sel);
   if (sel) {

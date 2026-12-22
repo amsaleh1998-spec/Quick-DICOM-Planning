@@ -3,6 +3,11 @@
 //   Simple:   drag = move (or the action chosen in the panel), Ctrl = rotate, Shift = scale,
 //             Ctrl+Shift = scale in one direction; optionally limited to tooth directions; one
 //             tooth or all teeth of the jaw.
+//   Simple and Chain show handles on the selected tooth: arrows move it in one direction, the round
+//             knob turns it, the square one sizes it. A plain drag slides the tooth in the plane of
+//             its own axes that faces the viewer, never towards or away from them; it snaps to its
+//             ideal position in the jaw scans and to its neighbours' contacts (Alt: no snapping).
+//             Arrow keys and the panel's buttons move it in small steps (nudge / step).
 //   Advanced: axis handles (drag = scale along that tooth axis), cusps (drag a dot = move it,
 //             Shift = scale, Ctrl = rotate), freeform (add, Ctrl = remove, Shift = smooth; 3D view).
 //   Chain:    chain / single / tube (see waxup/chain.ts). In 3D the tube, its end discs and a
@@ -43,10 +48,12 @@ import {
   toothAxes,
   toothPin,
   toothScale,
+  contacts,
 } from '../waxup/chain';
-import { Jaw, contralateral } from '../waxup/library';
+import { Jaw, contralateral, jawOrder } from '../waxup/library';
 import { HeightField, adaptTooth, cutTooth } from '../waxup/occlusion';
 import { buildCutter } from '../waxup/waxApp';
+import { idealNow } from '../waxup/autoPosition';
 import type { Pt } from './View';
 
 /** What the editor needs to know about a view. */
@@ -69,6 +76,20 @@ export interface WaxViewAdapter {
 
 type Op = 'move' | 'rotate' | 'scale' | 'dirscale';
 
+/** Handle on the selected tooth: an arrow (one direction), the turn knob or the size knob. */
+interface Grip {
+  kind: 'move' | 'turn' | 'size';
+  k: number;
+  /** move: the direction; turn: the axis */
+  dir: Vec3;
+  name: string;
+  /** on screen: its place and the direction it points in */
+  at: Pt;
+  to: Pt;
+}
+/** A small step of the selected tooth: in a tooth direction (mm), turned (degrees) or sized (factor). */
+export type WaxStep = 'md' | 'bl' | 'oc' | 'turn' | 'size';
+
 interface XformDrag {
   kind: 'xform';
   op: Op;
@@ -87,6 +108,11 @@ interface XformDrag {
   axes: ToothAxes;
   /** allowed directions / rotation axes (empty = free) */
   limit: Vec3[];
+  /** a free move stays in the plane of these two axes (3D view) */
+  plane: Vec3[];
+  grip: Grip | null;
+  /** what a move snaps to: the ideal position, the contacts of the teeth beside it */
+  snap: { ideal: Affine | null; idealC: Vec3 | null; next: { fdi: number; at: Vec3; own: Vec3 }[] };
   /** rotation so far */
   R: number[];
   /** directional scaling: the axes (set once the drag has a direction) and its screen direction */
@@ -108,6 +134,11 @@ type Drag =
   | { kind: 'noop' };
 
 const HANDLE_PX = 9;
+/** the handles' distance from the crown on screen */
+const GRIP_GAP = 15;
+/** snapping: within this distance (mm), and never further than a few pixels */
+const SNAP_MM = 0.6;
+const SNAP_PX = 8;
 const MIN_SCALE = 0.5;
 const MAX_SCALE = 2;
 const AXIS_COLORS = ['#ff6b6b', '#5ad17a', '#5aa9ff'];
@@ -266,6 +297,152 @@ export class WaxupEditor {
     return null;
   }
 
+  // ---- handles of the selected tooth (Simple and Chain) ------------------------------------------
+
+  private gripUi() {
+    const w = this.w;
+    return w.editing && (w.tab === 'simple' || w.tab === 'chain') && !this.app.ruler;
+  }
+
+  /** Axes a tooth (or the whole jaw) is moved along: along the arch, buccal, occlusal. */
+  private moveAxes(t: WaxTooth, jaw: boolean): Vec3[] {
+    if (jaw) return this.m.placement[t.jaw]?.F.map((v) => [...v] as Vec3) ?? this.app.frame.map((v) => [...v] as Vec3);
+    const ax = toothAxes(this.m, t);
+    return [ax.md, ax.bl, ax.oc];
+  }
+
+  /** The axis that points most towards the viewer: the tooth is moved in the plane of the other two. */
+  private facing(ax: Vec3[], at: Vec3): number {
+    const v = this.ad.viewAxis(at);
+    let n = 0;
+    ax.forEach((a, i) => Math.abs(dot(a, v)) > Math.abs(dot(ax[n], v)) + 1e-6 && (n = i));
+    return n;
+  }
+
+  /** Which of the three directions the options leave. */
+  private allowed(): boolean[] {
+    const w = this.w;
+    if (w.tab === 'chain') return w.chainMode === 'tube' ? [true, false, false] : [true, true, true];
+    return { all: [true, true, true], md: [true, false, false], bl: [false, true, false], oc: [false, false, true], mdbl: [true, true, false] }[w.limit];
+  }
+
+  private grips(): Grip[] {
+    const w = this.w;
+    const t = this.m.tooth(w.selected);
+    if (!t || !w.visible[t.jaw] || (w.tab === 'chain' && w.pins.has(toothPin(t.fdi)))) return [];
+    const c = this.m.center(t);
+    const cs = this.ad.project(c);
+    if (!cs || !this.ad.near(c)) return [];
+    const ax = this.moveAxes(t, w.wholeJaw);
+    const n = this.facing(ax, c);
+    const P = toothWorld(t).pos;
+    const reach = (d: Vec3) => {
+      let mx = 0;
+      for (let j = 0; j < P.length; j += 3) mx = Math.max(mx, (P[j] - c[0]) * d[0] + (P[j + 1] - c[1]) * d[1] + (P[j + 2] - c[2]) * d[2]);
+      return mx;
+    };
+    const out: Grip[] = [];
+    const ok = this.allowed();
+    // the chain's own control points stay free to click
+    const ctl = this.chainUi() ? this.controls().flatMap((q) => [...q.points.map((x) => x.w), ...q.discs.map((x) => x.ctl)]).map((q) => this.ad.project(q)) : [];
+    const free = (p: Pt) => ctl.every((q) => !q || Math.hypot(q[0] - p[0], q[1] - p[1]) > 2 * HANDLE_PX);
+    const names = w.wholeJaw ? ['sideways', 'forwards / back', 'up / down'] : ['along the arch', 'buccal / lingual', 'in height'];
+    const arms: Pt[] = [];
+    let far = 0;
+    for (let i = 0; i < 3; i++) {
+      if (i === n) continue;
+      for (const sg of [1, -1]) {
+        const d = scale(ax[i], sg);
+        const e = this.ad.project(add(c, scale(d, reach(d))));
+        if (!e) return [];
+        const v: Pt = [e[0] - cs[0], e[1] - cs[1]];
+        const l = Math.hypot(v[0], v[1]);
+        far = Math.max(far, l);
+        if (l < 1) continue;
+        const to: Pt = [v[0] / l, v[1] / l];
+        if (sg > 0) arms.push(to);
+        const at: Pt = [cs[0] + to[0] * (l + GRIP_GAP), cs[1] + to[1] * (l + GRIP_GAP)];
+        if (ok[i] && free(at)) out.push({ kind: 'move', k: out.length, dir: d, name: names[i], at, to });
+      }
+    }
+    // (too small on screen: the handles would cover the tooth and its neighbours)
+    if (far < 13 || arms.length < 2) return [];
+    // the knobs between the arrows, at opposite corners
+    const u: Pt = [arms[0][0] + arms[1][0], arms[0][1] + arms[1][1]];
+    const ul = Math.hypot(u[0], u[1]) || 1;
+    const knob = (kind: 'turn' | 'size', sg: number) => {
+      const to: Pt = [(sg * u[0]) / ul, (sg * u[1]) / ul];
+      const at: Pt = [cs[0] + to[0] * (far + GRIP_GAP + 5), cs[1] + to[1] * (far + GRIP_GAP + 5)];
+      if (free(at)) out.push({ kind, k: kind === 'turn' ? 10 : 11, dir: ax[n], name: kind === 'turn' ? 'turn' : 'size', at, to });
+    };
+    knob('turn', 1);
+    knob('size', -1);
+    return out;
+  }
+
+  private gripAt(p: Pt): Grip | null {
+    let best: Grip | null = null, bd = HANDLE_PX + 1;
+    for (const g of this.grips()) {
+      const d = Math.hypot(g.at[0] - p[0], g.at[1] - p[1]);
+      if (d < bd) [bd, best] = [d, g];
+    }
+    return best;
+  }
+
+  private drawGrips(o: CanvasRenderingContext2D) {
+    const act = this.drag;
+    if (act && !(act.kind === 'xform' && act.grip)) return;
+    for (const g of this.grips()) {
+      if (act?.kind === 'xform' && act.grip!.k !== g.k) continue;
+      const hot = !!act || this.w.hoverCtl === `grip:${g.k}`;
+      o.save();
+      o.translate(g.at[0], g.at[1]);
+      o.beginPath();
+      if (g.kind === 'move') {
+        o.rotate(Math.atan2(g.to[1], g.to[0]));
+        o.moveTo(9, 0);
+        o.lineTo(-1, 7);
+        o.lineTo(-1, 2.5);
+        o.lineTo(-8, 2.5);
+        o.lineTo(-8, -2.5);
+        o.lineTo(-1, -2.5);
+        o.lineTo(-1, -7);
+        o.closePath();
+      } else if (g.kind === 'turn') o.arc(0, 0, 8.5, 0, Math.PI * 2);
+      else o.roundRect(-7.5, -7.5, 15, 15, 3);
+      o.lineJoin = 'round';
+      o.lineWidth = 3;
+      o.strokeStyle = 'rgba(12,12,14,0.85)';
+      o.stroke();
+      o.fillStyle = hot ? '#ffffff' : '#d2d2d8';
+      o.fill();
+      o.strokeStyle = '#1b1b1e';
+      o.fillStyle = '#1b1b1e';
+      o.lineWidth = 1.6;
+      o.beginPath();
+      if (g.kind === 'turn') {
+        o.arc(0, 0, 4.3, -2.6, 1.6);
+        o.stroke();
+        o.beginPath();
+        o.moveTo(-3.6, 4.3);
+        o.lineTo(0.6, 1.6);
+        o.lineTo(0.8, 6.8);
+        o.fill();
+      } else if (g.kind === 'size') {
+        o.moveTo(-4, 4);
+        o.lineTo(4, -4);
+        o.moveTo(0.2, -4);
+        o.lineTo(4, -4);
+        o.lineTo(4, -0.2);
+        o.moveTo(-0.2, 4);
+        o.lineTo(-4, 4);
+        o.lineTo(-4, 0.2);
+        o.stroke();
+      }
+      o.restore();
+    }
+  }
+
   /** Part handle (cusp dot) under the screen point, of the selected or hovered tooth. */
   private partAt(p: Pt): { fdi: number; i: number } | null {
     const ids = [this.w.selected, this.w.hover].filter((x): x is number => x !== null);
@@ -304,6 +481,16 @@ export class WaxupEditor {
           this.app.onStatus(w.pins.has(c.key) ? `Click to unpin ${c.label}` : `Click to pin ${c.label}: it stays where it is while the chain changes`);
         else this.app.onStatus('End of the chain: drag to move it – the other end stays, the teeth in between follow');
         return c.type === 'point' ? 'pointer' : 'grab';
+      }
+    }
+    if (this.gripUi()) {
+      const g = this.gripAt(p);
+      if (g) {
+        this.setHoverCtl(`grip:${g.k}`);
+        this.setHover(null);
+        const what = w.wholeJaw ? 'all teeth of the jaw' : `tooth ${w.selected}`;
+        this.app.onStatus(`Drag to ${g.kind === 'move' ? `move ${what} ${g.name}` : g.kind === 'turn' ? `turn ${what}` : `make ${what} larger or smaller`}`);
+        return g.kind === 'move' ? 'grab' : 'pointer';
       }
     }
     if (this.axisTool() && (w.selected !== null || w.hover !== null)) {
@@ -349,7 +536,7 @@ export class WaxupEditor {
   private hint(fdi: number | null) {
     if (fdi === null) return;
     const w = this.w;
-    const keys = 'Ctrl: rotate · Shift: scale · Ctrl+Shift: scale in one direction';
+    const keys = `${fdi === w.selected ? 'or use its handles / the arrow keys · ' : ''}Ctrl: rotate · Shift: scale`;
     let how: string;
     if (w.tab === 'advanced')
       how =
@@ -481,6 +668,12 @@ export class WaxupEditor {
       }
       // not on a dot: the tooth itself moves (and is selected, which shows its dots)
     }
+    const grip = this.gripUi() && !ctrl && !shift ? this.gripAt(p) : null;
+    const held = grip && m.tooth(w.selected);
+    if (grip && held) {
+      this.begin(held, { move: 'move', turn: 'rotate', size: 'scale' }[grip.kind] as Op, p, m.center(held), grip);
+      return true;
+    }
     const hit = this.ad.pick(p);
     if (!hit) return false;
     // grabbed with another panel open (3D view): the Waxup panel opens with this tooth
@@ -511,18 +704,30 @@ export class WaxupEditor {
       return true;
     }
     const op: Op = ctrl && shift ? 'dirscale' : ctrl ? 'rotate' : shift ? 'scale' : tab === 'simple' && w.editing ? w.action : 'move';
+    this.begin(t, op, p, hit.w, null);
+    return true;
+  }
+
+  /** Start moving, turning or sizing a tooth (or its jaw, or its chain). */
+  private begin(t: WaxTooth, op: Op, p: Pt, anchor: Vec3, grip: Grip | null): XformDrag {
+    const w = this.w;
+    const m = this.m;
+    const tab = w.editing ? w.tab : 'simple';
     const ctx = tab === 'chain' ? 'chain' : tab === 'simple' && w.editing && w.moveAll ? 'jaw' : 'tooth';
     const axes = toothAxes(m, t);
     const center = ctx === 'jaw' ? m.jawCenter(t.jaw)! : m.center(t);
     let limit: Vec3[] = [];
-    if (tab === 'simple' && w.editing) {
+    if (grip) limit = grip.kind === 'size' ? [] : [grip.dir];
+    else if (tab === 'simple' && w.editing) {
       const L = w.limit;
       if (op === 'rotate')
         limit = { all: [], md: [axes.bl], bl: [axes.md], oc: [axes.oc], mdbl: [axes.md, axes.bl] }[L];
       else limit = { all: [], md: [axes.md], bl: [axes.bl], oc: [axes.oc], mdbl: [axes.md, axes.bl] }[L];
     } else if (tab === 'chain' && op === 'rotate' && w.limitTilt) limit = [axes.md];
     const chain = ctx === 'chain' ? snapshot(m, chainOf(m, t), w.pins) : null;
-    this.drag = {
+    const mv = this.moveAxes(t, ctx === 'jaw');
+    const n = this.facing(mv, center);
+    const d: XformDrag = {
       kind: 'xform',
       op,
       tooth: t,
@@ -530,13 +735,17 @@ export class WaxupEditor {
       start: p,
       last: p,
       moved: false,
-      anchor: hit.w,
+      anchor,
       center,
       cs: this.ad.project(center),
       T0: this.jawSnapshot(t),
       adjust0: m.placement[t.jaw]?.adjust.slice() ?? null,
       axes,
       limit,
+      // (a slice is such a plane already)
+      plane: this.ad.sculpt ? mv.filter((_, i) => i !== n) : [],
+      grip,
+      snap: op === 'move' && ctx !== 'jaw' ? this.snapTargets(t, ctx === 'tooth') : { ideal: null, idealC: null, next: [] },
       R: I3(),
       dir: null,
       sdir: null,
@@ -545,14 +754,147 @@ export class WaxupEditor {
       f: 1,
       shown: null,
     };
+    this.drag = d;
     this.startCut(t.jaw);
     this.app.changed();
+    return d;
+  }
+
+  // ---- snapping and small steps ---------------------------------------------------------------------
+
+  private snapTargets(t: WaxTooth, single: boolean): XformDrag['snap'] {
+    const m = this.m;
+    if (!this.w.snap || (this.w.tab === 'chain' && this.w.chainMode === 'tube')) return { ideal: null, idealC: null, next: [] };
+    const ideal = idealNow(this.app, t);
+    const next: XformDrag['snap']['next'] = [];
+    if (single) {
+      // (in the Chain tab the neighbours keep their contacts themselves)
+      const order = jawOrder(t.jaw);
+      const i = order.indexOf(t.fdi);
+      const own = contacts(m, t);
+      const a = m.tooth(order[i - 1] ?? null), b = m.tooth(order[i + 1] ?? null);
+      if (a) next.push({ fdi: a.fdi, at: contacts(m, a).b, own: own.a });
+      if (b) next.push({ fdi: b.fdi, at: contacts(m, b).a, own: own.b });
+    }
+    return { ideal, idealC: ideal && applyV(ideal, m.template(t.fdi).centroid), next };
+  }
+
+  /** A move, drawn to the ideal position or a neighbour's contact when it comes close. */
+  private snapped(d: XformDrag, mv: Vec3): { mv: Vec3; T: Affine | null; note: string } {
+    const tol = Math.min(SNAP_MM, SNAP_PX * this.ad.mmPerPx(d.center));
+    const dirs = d.limit.length ? d.limit : d.plane;
+    /** the part of a vector a move can make here */
+    const can = (v: Vec3): Vec3 => {
+      if (!dirs.length) {
+        const n = this.ad.viewAxis(d.center);
+        return sub(v, scale(n, dot(v, n)));
+      }
+      return dirs.reduce<Vec3>((q, k) => add(q, scale(k, dot(v, k))), [0, 0, 0]);
+    };
+    if (d.snap.ideal && d.snap.idealC) {
+      const c0 = applyV(d.T0.get(d.tooth)!, this.m.template(d.tooth.fdi).centroid);
+      const left = sub(d.snap.idealC, add(c0, mv));
+      if (length(left) < tol) return { mv: add(mv, left), T: d.snap.ideal, note: 'ideal position' };
+      // level with it in the directions the tooth is moved in
+      const part = can(left);
+      if (length(part) < tol) return { mv: add(mv, part), T: null, note: 'in line with the ideal position' };
+    }
+    let best: { gap: number; fdi: number } | null = null;
+    if (length(can(d.axes.md)) > 0.9)
+      for (const q of d.snap.next) {
+        const v = sub(q.at, add(q.own, mv));
+        const gap = dot(v, d.axes.md);
+        if (Math.abs(gap) < tol && length(sub(v, scale(d.axes.md, gap))) < 4 && (!best || Math.abs(gap) < Math.abs(best.gap))) best = { gap, fdi: q.fdi };
+      }
+    if (best) return { mv: add(mv, scale(d.axes.md, best.gap)), T: null, note: `in contact with ${best.fdi}` };
+    return { mv, T: null, note: '' };
+  }
+
+  /** "0.8 mm mesial · 0.3 mm buccal" */
+  private readout(d: XformDrag, mv: Vec3): string {
+    if (d.ctx === 'jaw') return `${length(mv).toFixed(1)} mm`;
+    // the arch runs from the patient's right to the left
+    const toMid = [1, 4].includes(quadrant(d.tooth.fdi)) ? 1 : -1;
+    const part = (v: number, a: string, b: string) => (Math.abs(v) >= 0.05 ? `${Math.abs(v).toFixed(1)} mm ${v > 0 ? a : b}` : '');
+    return (
+      [part(dot(mv, d.axes.md) * toMid, 'mesial', 'distal'), part(dot(mv, d.axes.bl), 'buccal', 'lingual'), part(dot(mv, d.axes.oc), 'occlusal', 'gingival')]
+        .filter(Boolean)
+        .join(' · ') || '0.0 mm'
+    );
+  }
+
+  /**
+   * One small step of the selected tooth (jaw, chain): md = mesially, bl = buccally, oc = occlusally
+   * (mm, negative: the other way), turn (degrees, about its long axis or `axis`), size (factor).
+   */
+  step(kind: WaxStep, v: number, axis?: Vec3): boolean {
+    const w = this.w;
+    const t = this.m.tooth(w.selected);
+    if (!t || this.drag) return false;
+    if (w.editing && w.tab === 'chain') {
+      if (w.pins.has(toothPin(t.fdi))) {
+        this.app.onStatus(`Tooth ${t.fdi} is pinned – click its red point to unpin it.`, true);
+        return false;
+      }
+      if (w.chainMode === 'tube' && (kind === 'bl' || kind === 'oc')) {
+        this.app.onStatus('In tube mode the teeth only slide along the arch – choose Chain or Single to move them off it.', true);
+        return false;
+      }
+    }
+    const d = this.begin(t, kind === 'turn' ? 'rotate' : kind === 'size' ? 'scale' : 'move', [0, 0], this.m.center(t), null);
+    d.moved = true;
+    if (kind === 'turn') {
+      const a = axis ?? d.axes.oc;
+      const angle = (v * Math.PI) / 180;
+      this.apply(d, rotateScaleAbout(d.center, a, angle, 1), { kind: 'rotate', axis: a, angle, c: d.center });
+    } else if (kind === 'size') {
+      const s0 = d.ctx === 'jaw' ? 1 : toothScale(d.T0.get(t)!);
+      const f = Math.min(MAX_SCALE / s0, Math.max(MIN_SCALE / s0, v));
+      this.apply(d, rotateScaleAbout(d.center, [0, 0, 1], 0, f), { kind: 'scale', f, c: d.center });
+    } else {
+      const toMid = [1, 4].includes(quadrant(t.fdi)) ? 1 : -1;
+      const mv = kind === 'md' ? scale(d.axes.md, v * toMid) : scale(d.axes[kind], v);
+      const slide = d.ctx === 'chain' && w.chainMode === 'tube';
+      this.apply(d, translation(mv), slide ? { kind: 'slide', ds: v * toMid } : { kind: 'move', d: mv });
+    }
+    this.end();
     return true;
+  }
+
+  /** Arrow key: a step in the tooth direction nearest to that way on screen; `turn`: turned / sized instead. */
+  nudge(dir: Pt, mm: number, turn: boolean): boolean {
+    const w = this.w;
+    const t = this.m.tooth(w.selected);
+    if (!t) return false;
+    const c = this.m.center(t);
+    const ax = this.moveAxes(t, false);
+    const n = this.facing(ax, c);
+    if (turn) {
+      if (dir[1]) return this.step('size', 1 - dir[1] * mm * 0.1);
+      const a = dot(ax[n], this.ad.viewAxis(c)) > 0 ? ax[n] : scale(ax[n], -1);
+      return this.step('turn', dir[0] * mm * 10, a);
+    }
+    const cs = this.ad.project(c);
+    if (!cs) return false;
+    const ok = this.allowed();
+    let best = 0, bi = -1;
+    for (let i = 0; i < 3; i++) {
+      if (i === n || !ok[i]) continue;
+      const e = this.ad.project(add(c, scale(ax[i], 3)));
+      if (!e) continue;
+      const v = (e[0] - cs[0]) * dir[0] + (e[1] - cs[1]) * dir[1];
+      const l = Math.hypot(e[0] - cs[0], e[1] - cs[1]) || 1;
+      if (Math.abs(v / l) > Math.abs(best)) [best, bi] = [v / l, i];
+    }
+    if (bi < 0 || Math.abs(best) < 0.3) return false;
+    const sg = Math.sign(best);
+    const toMid = [1, 4].includes(quadrant(t.fdi)) ? 1 : -1;
+    return this.step((['md', 'bl', 'oc'] as const)[bi], mm * sg * (bi === 0 ? toMid : 1));
   }
 
   // ---- drag -------------------------------------------------------------------------------------
 
-  move(p: Pt) {
+  move(p: Pt, e?: { altKey: boolean }) {
     const d = this.drag;
     if (!d || d.kind === 'noop') return;
     if (d.kind === 'pin') {
@@ -584,7 +926,7 @@ export class WaxupEditor {
       this.app.changed();
       return;
     }
-    this.moveXform(d, p);
+    this.moveXform(d, p, !e?.altKey);
   }
 
   /** A move in the view plane as a distance along the tube (at arc length s). */
@@ -596,10 +938,9 @@ export class WaxupEditor {
     return l2 < 0.05 ? 0 : dot(mv, ts) / l2;
   }
 
-  private moveXform(d: XformDrag, p: Pt) {
+  private moveXform(d: XformDrag, p: Pt, snap: boolean) {
     const ad = this.ad;
     const w = this.w;
-    const m = this.m;
     if (!d.moved && Math.hypot(p[0] - d.start[0], p[1] - d.start[1]) < 2) return;
     d.moved = true;
     const T0g = d.T0.get(d.tooth)!;
@@ -611,18 +952,29 @@ export class WaxupEditor {
         const a = ad.planePoint(d.start, d.anchor), b = ad.planePoint(p, d.anchor);
         if (!a || !b) return;
         const raw = sub(b, a);
-        const mv = constrainMove(raw, d.limit, ad.viewAxis(d.anchor));
-        D = translation(mv);
+        const free = constrainMove(raw, d.limit.length ? d.limit : d.plane, ad.viewAxis(d.anchor));
+        const { mv, T: whole, note } = snap && w.snap ? this.snapped(d, free) : { mv: free, T: null, note: '' };
+        // (alone, a tooth takes on the ideal turn and size too; in a chain its place)
+        const alone = d.ctx === 'tooth' || (d.ctx === 'chain' && w.chainMode === 'single');
+        D = whole && alone && !d.grip && !d.limit.length ? compose(whole, invert(T0g)) : translation(mv);
         if (d.ctx === 'chain' && w.chainMode === 'tube' && d.chain) {
           const S = d.chain.S;
           op = { kind: 'slide', ds: this.alongTube(raw, d.chain, (S[d.gi] + S[d.gi + 1]) / 2, d.anchor) };
         } else op = { kind: 'move', d: mv };
-        if (d.limit.length) d.shown = { line: [add(d.anchor, mv), d.limit] };
+        d.shown = op.kind === 'slide' ? { label: `${Math.abs(op.ds).toFixed(1)} mm along the arch` } : { label: this.readout(d, mv) + (note ? ` · ${note}` : '') };
+        if (d.limit.length) d.shown.line = [add(d.anchor, mv), d.limit];
         break;
       }
       case 'rotate': {
         let Rinc: number[];
-        if (ad.sculpt) {
+        if (d.grip) {
+          // the turn knob: round the tooth on screen
+          const cs = d.cs;
+          if (!cs) return;
+          let ang = Math.atan2(p[1] - cs[1], p[0] - cs[0]) - Math.atan2(d.last[1] - cs[1], d.last[0] - cs[0]);
+          ang = Math.atan2(Math.sin(ang), Math.cos(ang));
+          Rinc = axisAngle(d.grip.dir, dot(d.grip.dir, ad.viewAxis(d.center)) < 0 ? -ang : ang);
+        } else if (ad.sculpt) {
           // trackball: the grabbed point follows the mouse around the centre
           const a = ad.planePoint(d.last, d.anchor), b = ad.planePoint(p, d.anchor);
           if (!a || !b) return;
@@ -635,7 +987,7 @@ export class WaxupEditor {
           const ang = Math.atan2(p[1] - cs[1], p[0] - cs[0]) - Math.atan2(d.last[1] - cs[1], d.last[0] - cs[0]);
           Rinc = axisAngle(ad.viewAxis(d.center), ang);
         }
-        if (d.limit.length) {
+        if (d.limit.length && !d.grip) {
           const r = toAxisAngle(Rinc);
           let rv: Vec3 = [0, 0, 0];
           for (const k of d.limit) rv = add(rv, scale(k, dot(r.axis, k) * r.angle));
@@ -684,7 +1036,7 @@ export class WaxupEditor {
           // uniform: away from the centre = larger, about 10 % per 25 px
           const r0 = Math.hypot(d.start[0] - cs[0], d.start[1] - cs[1]), r1 = Math.hypot(p[0] - cs[0], p[1] - cs[1]);
           const s0 = d.ctx === 'jaw' ? 1 : toothScale(T0g);
-          d.f = Math.min(MAX_SCALE / s0, Math.max(MIN_SCALE / s0, Math.exp((r1 - r0) / 250)));
+          d.f = Math.min(MAX_SCALE / s0, Math.max(MIN_SCALE / s0, d.grip ? r1 / Math.max(10, r0) : Math.exp((r1 - r0) / 250)));
           D = rotateScaleAbout(d.center, [0, 0, 1], 0, d.f);
           op = { kind: 'scale', f: d.f, c: d.center };
           d.shown = { label: `${Math.round(d.f * 100)} %` };
@@ -693,7 +1045,14 @@ export class WaxupEditor {
       }
     }
     d.last = p;
-    if (!D || !op) return;
+    if (D && op) this.apply(d, D, op);
+  }
+
+  /** The teeth from where they were at the start, changed by D (op: the same for a chain). */
+  private apply(d: XformDrag, D: Affine, op: ChainOp) {
+    const w = this.w;
+    const m = this.m;
+    const T0g = d.T0.get(d.tooth)!;
     if (d.ctx === 'jaw') {
       for (const [t, t0] of d.T0) t.T = compose(D, t0);
       const pl = m.placement[d.tooth.jaw];
@@ -946,7 +1305,9 @@ export class WaxupEditor {
         });
       }
     }
+    if (this.gripUi()) this.drawGrips(o);
     const d = this.drag;
+    if (d?.kind === 'xform' && d.moved && d.snap.idealC) this.drawTarget(o, d);
     if (d?.kind === 'xform' && d.shown) this.drawGuides(o, d);
     if (d?.kind === 'axis') {
       const s = this.ad.project(d.center);
@@ -965,6 +1326,22 @@ export class WaxupEditor {
         o.setLineDash([]);
       }
     }
+  }
+
+  /** Where the tooth's middle would be in its ideal position. */
+  private drawTarget(o: CanvasRenderingContext2D, d: XformDrag) {
+    const s = this.ad.project(d.snap.idealC!), c = this.ad.project(this.m.center(d.tooth));
+    if (!s || !c) return;
+    const there = Math.hypot(s[0] - c[0], s[1] - c[1]) < 1.5;
+    o.strokeStyle = there ? '#9ff0b4' : 'rgba(255,255,255,0.9)';
+    o.lineWidth = 1.5;
+    o.beginPath();
+    o.arc(s[0], s[1], 7, 0, Math.PI * 2);
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      o.moveTo(s[0] + x * 4, s[1] + y * 4);
+      o.lineTo(s[0] + x * 11, s[1] + y * 11);
+    }
+    o.stroke();
   }
 
   private label(o: CanvasRenderingContext2D, text: string, at: Pt) {

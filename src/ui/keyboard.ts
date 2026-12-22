@@ -6,6 +6,7 @@ import { app } from './shell';
 import { setMode } from './layout';
 import { pickAndOpen, saveProject } from './files';
 import { undoRedo } from './undoUi';
+import { nudgeTooth } from './waxNudge';
 import { removeTooth } from '../waxup/waxApp';
 
 // ---- keyboard ---------------------------------------------------------------
@@ -21,6 +22,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) return;
+  if (nudgeTooth(e)) return;
   // a keyboard command is a step of its own (e.g. Del right after placing an implant)
   app.commitHistory();
   // Ctrl/⌘+Z undo, Ctrl/⌘+Shift+Z or Ctrl+Y redo: every change of the plan, unlimited
@@ -33,7 +35,7 @@ window.addEventListener('keydown', (e) => {
   }
   // waxup panel open: Del removes the selected tooth, Esc deselects it (a ruler picked since comes first)
   const rulerPicked = app.selectedMeasurementId !== null || app.hoverMeasurementId !== null;
-  if (app.wax.editing && app.wax.selected !== null && !app.ruler && !app.drawing && !rulerPicked) {
+  if (app.wax.editing && app.wax.selected !== null && !app.ruler && !app.drawing?.length && !rulerPicked) {
     if (e.key === 'Delete' || e.key === 'Backspace') {
       removeTooth(app, app.wax.selected);
       return;

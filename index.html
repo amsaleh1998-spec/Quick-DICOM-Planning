@@ -149,6 +149,41 @@
               <button id="wax-all-lower" title="Add every lower tooth (47–37)">Lower arch</button>
               <button id="wax-clear" title="Remove all teeth">Clear</button>
             </div>
+            <fieldset class="wax-box wax-auto">
+              <legend>Ideal position</legend>
+              <button id="wax-auto" class="primary" title="Finds the ideal position of the tooth from the jaw scan and the antagonist scan: in contact with its neighbours, on the line of the arch, level with it and touching the antagonist">Auto position</button>
+              <div class="row">
+                <button id="wax-auto-all" title="Every tooth of the waxup into its ideal position (pinned teeth stay)">All teeth</button>
+                <button id="wax-missing" title="Adds the teeth that are missing in the jaw scans, each in its ideal position">Add missing teeth</button>
+              </div>
+              <label class="check" title="Teeth added in the chart go straight to their ideal position in the jaw scans; off: along the panoramic curve"><input type="checkbox" id="wax-by-scans" checked /> New teeth go to their ideal position</label>
+              <div id="wax-auto-src" class="muted small"></div>
+            </fieldset>
+            <div id="wax-sel" class="edit-box hidden">
+              <div class="row"><b id="wax-sel-name"></b><span id="wax-sel-info" class="dim"></span></div>
+              <div id="wax-pad" class="wax-pad" role="group" aria-label="Small steps">
+                <button data-step="md" data-v="1" title="Move mesially (towards the midline)">Mesial</button>
+                <button data-step="bl" data-v="1" title="Move buccally (outwards)">Buccal</button>
+                <button data-step="oc" data-v="1" title="Move occlusally (towards the opposing teeth)">Occlusal</button>
+                <button data-step="turn" data-v="1" title="Turn about its long axis">⟲</button>
+                <button data-step="size" data-v="1" title="Make it larger">+</button>
+                <button data-step="md" data-v="-1" title="Move distally (away from the midline)">Distal</button>
+                <button data-step="bl" data-v="-1" title="Move lingually (inwards)">Lingual</button>
+                <button data-step="oc" data-v="-1" title="Move gingivally (towards the gum)">Gingival</button>
+                <button data-step="turn" data-v="-1" title="Turn about its long axis, the other way">⟳</button>
+                <button data-step="size" data-v="-1" title="Make it smaller">−</button>
+              </div>
+              <div class="wax-step small"><span class="muted">Step</span>
+                <div class="seg small" id="wax-step">
+                  <button data-stepmm="0.1" title="0.1 mm · 1° · 1 %">0.1 mm</button>
+                  <button data-stepmm="0.25" title="0.25 mm · 2.5° · 2.5 %">0.25</button>
+                  <button data-stepmm="0.5" title="0.5 mm · 5° · 5 %">0.5</button>
+                </div></div>
+              <div class="row">
+                <button id="wax-reset" title="Back to the library shape and its place on the arch (its ideal position when there are jaw scans)">Reset tooth</button>
+                <button id="wax-remove" class="danger" title="Remove this tooth (Del)">Remove</button>
+              </div>
+            </div>
             <div class="wax-window">
               <div class="wax-tabs" role="tablist">
                 <button data-wtab="simple" role="tab" title="Move, rotate and scale single teeth">Simple</button>
@@ -243,17 +278,11 @@
                   <label class="check" title="Ctrl+drag only tilts the teeth buccally / lingually" data-howto><input type="checkbox" id="wax-limit-tilt" /> Limit rotation to buccal / lingual tilt</label>
                 </fieldset>
               </div>
+              <label class="check" title="While you drag it, a tooth is drawn to its ideal position in the jaw scans and to the contact with the teeth beside it. Hold Alt to move it freely."><input type="checkbox" id="wax-snap" checked /> Snap to the ideal position and contacts</label>
               <dl id="wax-help" class="wax-help small"></dl>
               <div class="row wax-undo">
                 <button id="wax-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
                 <button id="wax-redo" title="Redo (Ctrl+Y)">Redo ↷</button>
-              </div>
-            </div>
-            <div id="wax-sel" class="edit-box hidden">
-              <div class="row"><b id="wax-sel-name"></b><span id="wax-sel-info" class="dim"></span></div>
-              <div class="row">
-                <button id="wax-reset" title="Back to the library shape and its place on the arch">Reset tooth</button>
-                <button id="wax-remove" class="danger" title="Remove this tooth (Del)">Remove</button>
               </div>
             </div>
             <details class="sub">
@@ -267,8 +296,8 @@
               <label class="check"><input type="checkbox" id="wax-show-upper" checked /> Show upper teeth</label>
               <label class="check"><input type="checkbox" id="wax-show-lower" checked /> Show lower teeth</label>
               <div class="row">
-                <button id="wax-refit-upper" title="Set the upper teeth up again on the current curve (their changes are lost)">Re-fit upper</button>
-                <button id="wax-refit-lower" title="Set the lower teeth up again on the current curve (their changes are lost)">Re-fit lower</button>
+                <button id="wax-refit-upper" title="Set the upper teeth up again by the jaw scans or on the current curve (their changes are lost)">Re-fit upper</button>
+                <button id="wax-refit-lower" title="Set the lower teeth up again by the jaw scans or on the current curve (their changes are lost)">Re-fit lower</button>
               </div>
             </details>
             <p class="muted small wax-credit" id="wax-credit">Teeth: <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/" target="_blank" rel="noopener">BodyParts3D</a>, © The Database Center for Life Science,

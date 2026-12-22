@@ -66,6 +66,10 @@ export class WaxState {
   color: [number, number, number] = [246, 244, 238];
   opacity = 0.9;
   visible: Record<Jaw, boolean> = { upper: true, lower: true };
+  /** new teeth are set up by the jaw scans (when there are any) */
+  byScans = true;
+  /** a dragged tooth stops at its neighbours' contacts and at its ideal position */
+  snap = true;
   /** outlines in the slices */
   contours = true;
   /** open the Waxup panel (set by the interface); `grabbed`: a tooth is being dragged in a view */
@@ -260,10 +264,18 @@ export function placementFor(app: App, jaw: Jaw, lib: ToothLibrary): JawPlacemen
   };
 }
 
-/** Add teeth (FDI numbers); sets their jaw up first if needed. Resolves to an error text or null. */
-export async function addTeeth(app: App, fdis: number[]): Promise<string | null> {
+/** Sets teeth up by the jaw scans (autoPosition.ts, loaded with the Waxup panel); null: nothing to go by. */
+export interface ScanPlacer {
+  placement: (jaw: Jaw) => JawPlacement | null;
+  position: (fdis: number[]) => boolean;
+}
+
+/**
+ * Add teeth (FDI numbers): in their ideal position when there are jaw scans to go by, else along the
+ * panoramic curve; sets their jaw up first if needed. Resolves to an error text or null.
+ */
+export async function addTeeth(app: App, fdis: number[], scans?: ScanPlacer): Promise<string | null> {
   if (!app.vol) return 'Open a CBCT first.';
-  if (!app.curves.length) return 'Draw the panoramic curve first – the teeth are set up along it.';
   let lib: ToothLibrary;
   try {
     lib = await ensureLibrary();
@@ -276,27 +288,29 @@ export async function addTeeth(app: App, fdis: number[]): Promise<string | null>
   for (const fdi of fdis) {
     const jaw = jawOf(fdi);
     if (!model.placement[jaw]) {
-      const pl = placementFor(app, jaw, lib);
-      if (!pl) return 'Draw the panoramic curve first.';
+      const pl = scans?.placement(jaw) ?? placementFor(app, jaw, lib);
+      if (!pl) return 'Draw the panoramic curve, or place a jaw scan (Intraoral scans) – the teeth are set up along it.';
       model.placement[jaw] = pl;
     }
     model.add(fdi);
   }
-  // new teeth are set up in contact with each other and with the teeth already there
-  for (const jaw of ['upper', 'lower'] as Jaw[])
-    for (const c of chainsOf(model, jaw)) if (c.some((t) => !before.has(t))) settleChain(model, c, before, app.wax.scalable);
+  const fresh = model.teeth.filter((t) => !before.has(t)).map((t) => t.fdi);
+  // without scans, new teeth are set up in contact with each other and with the teeth already there
+  if (!fresh.length || !scans?.position(fresh))
+    for (const jaw of ['upper', 'lower'] as Jaw[])
+      for (const c of chainsOf(model, jaw)) if (c.some((t) => !before.has(t))) settleChain(model, c, before, app.wax.scalable);
   if (fdis.length) app.wax.selected = fdis[fdis.length - 1];
   app.changed();
   return null;
 }
 
-/** Set a jaw up again on the current curve (all its teeth back to their library place and shape). */
-export async function refitJaw(app: App, jaw: Jaw): Promise<string | null> {
+/** Set a jaw up again by the scans or on the current curve (all its teeth back to their library place and shape). */
+export async function refitJaw(app: App, jaw: Jaw, scans?: ScanPlacer): Promise<string | null> {
   const model = app.wax.model;
   const fdis = model.teeth.filter((t) => t.jaw === jaw).map((t) => t.fdi);
   for (const f of fdis) model.remove(f);
   delete model.placement[jaw];
-  return addTeeth(app, fdis);
+  return addTeeth(app, fdis, scans);
 }
 
 export function removeTooth(app: App, fdi: number) {

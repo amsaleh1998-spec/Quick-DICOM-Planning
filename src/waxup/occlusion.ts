@@ -34,7 +34,6 @@ export function jawFrame(pl: JawPlacement): JawFrame {
 
 /** Surface to cut against, as a grid over the occlusal plane. */
 export class HeightField {
-  readonly cell = 0.15;
   private h: Float32Array;
   readonly nx: number;
   readonly ny: number;
@@ -52,10 +51,26 @@ export class HeightField {
     b1: number,
     private cLo: number,
     private cHi: number,
+    /** grid step (mm) */
+    readonly cell = 0.15,
   ) {
     this.nx = Math.max(1, Math.ceil((a1 - a0) / this.cell));
     this.ny = Math.max(1, Math.ceil((b1 - b0) / this.cell));
     this.h = new Float32Array(this.nx * this.ny).fill(NaN);
+  }
+
+  /** A copy to add more surfaces to. */
+  clone(): HeightField {
+    const b = this.bounds;
+    // (half a cell less, so that rounding cannot add a row)
+    const c = new HeightField(this.f, this.top, b.a0, b.b0, b.a1 - this.cell / 2, b.b1 - this.cell / 2, this.cLo, this.cHi, this.cell);
+    c.h.set(this.h);
+    return c;
+  }
+
+  /** The region covered (jaw frame). */
+  get bounds() {
+    return { a0: this.a0, a1: this.a0 + this.nx * this.cell, b0: this.b0, b1: this.b0 + this.ny * this.cell };
   }
 
   /** Rasterise a triangle mesh (world vertices). */

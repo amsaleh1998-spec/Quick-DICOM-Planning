@@ -136,6 +136,11 @@ export abstract class View {
   /** what the waxup editor needs to know about this view (none: no waxup editing here) */
   protected waxAdapter: WaxViewAdapter | null = null;
   private waxEd: WaxupEditor | null = null;
+  /** The waxup's editor, for arrow keys and the panel's step buttons. */
+  get waxSteps(): WaxupEditor | null {
+    return this.waxEditor;
+  }
+
   /** the waxup editor of this view – made once its code has loaded (with the Waxup panel) */
   protected get waxEditor(): WaxupEditor | null {
     if (!this.waxEd && this.waxAdapter) {
@@ -983,7 +988,7 @@ export abstract class View {
           this.onLeftDrag(p, this.last, e);
           break;
         case 'wax':
-          this.waxEditor?.move(p);
+          this.waxEditor?.move(p, e);
           break;
         default: {
           const app = this.app;

@@ -819,6 +819,27 @@ the future teeth.
   the lower one; with a curve per jaw each jaw follows its own.
   The new teeth are set up in contact with each other (and with teeth already there): side by side along the curve,
   upright as in the library, each taking the room of its mesio-distal width.
+- **Ideal position**: with a placed scan of the jaw (and, better, of the antagonist too) no curve is needed. *Auto
+  position* puts the selected tooth – *All teeth*: every unpinned one – where it belongs; *Add missing teeth* finds the
+  spaces in the scans and fills them; teeth added in the chart go there by themselves (*New teeth go to their ideal
+  position*). How it is found: a plane is laid on the crowns (the occlusal plane), the library's arch is fitted through
+  them and then follows them, the crowns are told apart by their widths and the narrow places between them, and each
+  missing tooth gets the room between its neighbours (`src/waxup/archScan.ts`). The tooth is sized to that room, set on
+  the line of the crowns, level with its neighbours, then closed onto the antagonist: tilted and shifted a little until
+  it touches in as many places as possible without reaching into it (`src/waxup/idealPose.ts`). At the end of the row
+  the arch goes on like the other side's; without an antagonist scan the height follows the neighbours. The status
+  line says what the tooth was set by. Checked by taking teeth out of a real pair of scans and putting them back: half
+  of the single teeth land within 0.2 mm along the arch and 0.4 mm across it and in height, nine in ten within 1.6 mm;
+  several teeth missing side by side and the last tooth of a row are less exact. It is a starting point to look over,
+  not a finished design. The scans are read once (about a second) and again when one is moved or changed.
+- **Moving a tooth** (Simple and Chain): a drag slides it in the plane of its own axes that faces you, never towards
+  or away from you. The selected tooth shows handles: an arrow moves it in that direction only, the round knob turns
+  it, the square one sizes it. While it is dragged the distance is shown (*0.8 mm mesial · 0.3 mm buccal*), a target
+  marks the ideal position, and the tooth snaps to it and to its neighbours' contacts (hold **Alt**, or switch
+  *Snap to the ideal position and contacts* off, to move freely). **Arrow keys** move it 0.1 mm (Shift: 0.5 mm) in the
+  tooth direction nearest to the arrow in the view last used, Ctrl + ←/→ turns and Ctrl + ↑/↓ sizes it; the panel has
+  the same steps as buttons (mesial, distal, buccal, lingual, occlusal, gingival). In the Chain tab the neighbours follow
+  all of these as they follow a drag.
 - The panel's tooth placement window has three tabs, laid out like the tooth placement step of a dental CAD. In
   every tab (3D view, slices, panoramic): **Ctrl**+drag = rotate (3D: the grabbed point follows the mouse around the
   tooth centre; slices: around the view axis), **Shift**+drag = scale, **Ctrl+Shift**+drag = scale in the drag direction.
@@ -1224,6 +1245,8 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/creator/`, `src/libraryMesh.ts` | Library creator: its library model (open, merge, write), UI, and mesh work in workers (STL, reduction, axis detection, corrections, units) |
 | `src/guide/`, `src/ui/guideLoad.ts`, `src/ui/tubePanel.ts`, `src/ui/pinPanel.ts` | Surgical guide: tubes and their collisions, anchor pins and their warnings, the guide's plan, the designer (loaded with the Guide panel), its worker and the geometry engine (`engine/`: terrain of the passive model along the path, distance field of the guide, meshing, frame bars, shell supports, export with seat offsets, the calibration piece and its stroke font), the export dialog and the offsets kept in the browser |
 | `src/waxup/` | Waxup: tooth library loader (BodyParts3D crowns, CC BY-SA 2.1 JP), model (arch placement, mirror), chain (contacts, tube, chain / single / tube, pins, setup in contact), sculpting, panel state and setup |
+| `src/waxup/archScan.ts`, `src/waxup/idealPose.ts`, `src/waxup/autoPosition.ts` | Ideal tooth position: the arch read from the jaw scans, the pose of a missing tooth in it, and both in the app |
+| `src/ui/waxNudge.ts` | Arrow keys and step buttons of the waxup |
 | `src/views/waxupEdit.ts`, `src/views/waxContours.ts` | Waxup editing with the mouse in every view, tooth outlines in the slices |
 | `src/history.ts`, `src/planHistory.ts` | Undo / redo: one history of the plan, split into channels (implants, curves, segments, nerves, scans, rulers) |
 | `src/ui/undoUi.ts`, `keyboard.ts` | Undo / redo buttons and keyboard shortcuts |

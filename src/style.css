@@ -2703,6 +2703,31 @@ a.btn-link {
   color: var(--muted);
   font-size: var(--fs-xs);
 }
+/* a small step in every tooth direction: one way above, the other below */
+.wax-pad {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.12fr 27px 27px;
+  gap: 4px;
+  margin: 7px 0 6px;
+}
+.wax-pad button {
+  min-width: 0;
+  padding: 5px 0;
+  font-size: var(--fs-xs);
+}
+.wax-auto button.primary:disabled {
+  color: var(--text);
+}
+.wax-auto .row button {
+  flex: 1 1 auto;
+}
+.wax-step {
+  margin-bottom: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .wax-undo button {
   flex: 1;
 }
