@@ -373,7 +373,7 @@ export function icp(
   srcN: Float32Array | null,
   T0: Affine,
   target: Target,
-  opts: { iterations?: number; gate0?: number; gate1?: number; coarseIterations?: number } = {},
+  opts: { iterations?: number; gate0?: number; gate1?: number; coarseIterations?: number; signed?: boolean } = {},
 ): Affine {
   /** point-to-plane iterations */
   const iterations = opts.iterations ?? 20;
@@ -387,7 +387,9 @@ export function icp(
   const normalOk = (i: number, q: number) => {
     if (!srcN) return true;
     const sn = rotV(T, [srcN[i], srcN[i + 1], srcN[i + 2]]);
-    return Math.abs(sn[0] * N[q] + sn[1] * N[q + 1] + sn[2] * N[q + 2]) >= 0.5;
+    const d = sn[0] * N[q] + sn[1] * N[q + 1] + sn[2] * N[q + 2];
+    // (signed: both surfaces are known to face outwards – the two sides of a thin incisor are not mixed up)
+    return (opts.signed ? d : Math.abs(d)) >= 0.5;
   };
   // ---- phase 1: point-to-point
   for (let it = 0; it < coarseIts; it++) {
@@ -445,7 +447,7 @@ export function icp(
   return T;
 }
 
-function solve6(A: Float64Array, b: Float64Array): number[] | null {
+export function solve6(A: Float64Array, b: Float64Array): number[] | null {
   const M = Array.from({ length: 6 }, (_, r) => [...A.subarray(r * 6, r * 6 + 6), b[r]]);
   for (let c = 0; c < 6; c++) {
     let piv = c;
@@ -764,8 +766,10 @@ export function subsampleSame(pts: Float32Array, other: Float32Array, k: number,
  * A full arch is a flat U, so the axis of least vertex spread is the occlusal axis; it is used when
  * the arch is clearly flat and agrees with the mean surface normal (scans show the occlusal side).
  * Otherwise (partial arches, quadrants) the mean normal itself is used, with less confidence.
+ * `flat`: the axis of least spread; `oneSided`: how much the surface faces one way (0 = closed all round,
+ * e.g. a solid model with a base – its normals do not tell which side the teeth are on).
  */
-export function scanOcclusalAxis(pos: Float32Array, nrm: Float32Array): { axis: Vec3; confident: boolean } {
+export function scanOcclusalAxis(pos: Float32Array, nrm: Float32Array): { axis: Vec3; confident: boolean; flat: Vec3; oneSided: number } {
   const n = pos.length / 3;
   const stride = Math.max(1, Math.floor(n / 50000));
   const c = [0, 0, 0];
@@ -782,14 +786,15 @@ export function scanOcclusalAxis(pos: Float32Array, nrm: Float32Array): { axis: 
   const mn = [0, 0, 0];
   for (let v = 0; v < n; v += stride) for (let k = 0; k < 3; k++) mn[k] += nrm[v * 3 + k];
   const ml = Math.hypot(mn[0], mn[1], mn[2]) || 1;
+  const more = { flat: e, oneSided: ml / m };
   const meanN: Vec3 = [mn[0] / ml, mn[1] / ml, mn[2] / ml];
   const d = e[0] * meanN[0] + e[1] * meanN[1] + e[2] * meanN[2];
   const flat = vals[0] < 0.35 * vals[1];
   if (flat && Math.abs(d) > Math.cos((25 * Math.PI) / 180)) {
     const sg = d >= 0 ? 1 : -1;
-    return { axis: [e[0] * sg, e[1] * sg, e[2] * sg], confident: true };
+    return { axis: [e[0] * sg, e[1] * sg, e[2] * sg], confident: true, ...more };
   }
-  return { axis: meanN, confident: false };
+  return { axis: meanN, confident: false, ...more };
 }
 
 /** Eigen-decomposition of a symmetric 3×3 matrix (Jacobi); eigenvalues ascending. */

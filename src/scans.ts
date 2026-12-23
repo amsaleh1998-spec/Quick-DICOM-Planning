@@ -16,7 +16,7 @@ export const SCAN_KINDS: { kind: ScanKind; label: string; color: [number, number
 ];
 
 /** markers: a dual-scan denture, placed by its radiopaque markers */
-export type PlacementMethod = 'original' | 'points' | 'surface' | 'copy' | 'markers';
+export type PlacementMethod = 'original' | 'points' | 'surface' | 'copy' | 'markers' | 'auto';
 
 export interface Placement {
   method: PlacementMethod;
@@ -84,6 +84,14 @@ export function createScan(fileName: string, mesh: MeshData, kind = guessKind(fi
     opacity: 1,
     visible: true,
   };
+}
+
+/** Change what a scan is; its colour and name follow while they are still the defaults. */
+export function setScanKind(s: Scan, kind: ScanKind) {
+  const label = (k: ScanKind) => SCAN_KINDS.find((x) => x.kind === k)!;
+  if (label(s.kind).color.join() === s.color.join()) s.color = [...label(kind).color];
+  s.kind = kind;
+  s.name = s.name.replace(/^(Upper jaw|Lower jaw|Antagonist|Wax-up|Other)/, label(kind).label);
 }
 
 /** Scan -> world for the original coordinates: the file is in DICOM patient coordinates (LPS). */
@@ -164,6 +172,8 @@ export function placementLabel(s: Scan): string {
       return `alignment of ${p.from ?? 'another scan'}`;
     case 'points':
       return `matched by points${fit}`;
+    case 'auto':
+      return `aligned automatically${fit}`;
     case 'markers':
       return `placed by ${p.markers ?? '?'} radiopaque markers${p.rms != null ? ` · fit ${p.rms.toFixed(2)} mm` : ''}`;
     default:

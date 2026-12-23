@@ -1962,7 +1962,10 @@ a.btn-link {
   align-items: center;
   gap: 6px;
 }
-.modal-backdrop.mode-surface .sa-points-only {
+.modal-backdrop.mode-surface .sa-points-only,
+.modal-backdrop.mode-auto .sa-points-only,
+.modal-backdrop.mode-auto .sa-hand-only,
+.modal-backdrop:not(.mode-auto) .sa-auto-only {
   display: none;
 }
 .sa-panes {

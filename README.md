@@ -895,13 +895,29 @@ The type is guessed from the file name (upper / lower / wax-up …) and can be c
 - **Copy the alignment of** an already aligned scan – scans from the same scanner session (upper, lower, bite) share
   one coordinate system and a wax-up usually keeps the coordinates of its jaw scan, so e.g. the lower jaw scan and
   the upper wax-up copy the alignment of the upper jaw scan.
-- **Align to the CBCT** in a two-pane workspace (scan | CBCT). The CBCT side is the surface you choose: any segment
+- **Align automatically** (preselected) – finds which jaw the scan shows and where its teeth are in the CBCT, without
+  any clicks and however the scanner turned the file. The result is shown before it is kept: the teeth that match are
+  numbered on both sides (green; orange = a weaker match, e.g. at metal), the scan is coloured by its distance to the
+  CBCT; *Accept* places it, and sets its type if the teeth say otherwise than the file's name.
+  - It goes by the segmented teeth if there are any (the automatic segmentation), else by a segment named like the jaw
+    or its teeth (*Maxilla*, *Lower teeth* …), else by the grey values around the bite – **no segmentation is needed**.
+  - How: the crowns of the scan (what stands out of the gum) are tried everywhere on the crowns of both jaws, turned all
+    round; the best places are pulled in on the surface and compared by how much of the crowns then lies on the CBCT's
+    teeth – the wrong jaw, or an arch shifted by a tooth, fits visibly worse. Last, the scan is fine-tuned on the edges
+    of the enamel in the CBCT's own grey values, so the result does not depend on the segmentation or a threshold.
+  - If no place fits clearly better than the others, it says **Not sure** and offers to set points instead. Expect that
+    for a section of one to three teeth, and for a jaw (nearly) without teeth.
+  - Measured on a made-up patient (`tests/unit/autoAlign.test.ts`: a blurred, noisy CBCT without segments): every crown
+    of a full arch within 0.15 mm of its true place, of a section of eight teeth within 0.25 mm. A real CBCT with metal
+    or movement is less exact. **Always check the fit**: the scan's outlines in the slices show it.
+  - It takes about 15 seconds on an ordinary processor, up to a minute for a small section (it runs beside the page).
+- **Align by hand** in a two-pane workspace (scan | CBCT). The CBCT side is the surface you choose: any segment
   (e.g. *Maxilla*) or the *3D render at the current threshold* (inside the crop box); closed hollow spaces are filled
   so only the outer surface is matched. **By default it is the scan's own jaw's teeth** from the automatic
   segmentation (*Upper teeth* for an upper jaw scan, *Lower teeth* for a lower one – the jaw is read from the type, or
   from the file name for wax-ups and antagonists, e.g. `Waxup_lower.stl`); without them, a segment named like the jaw,
   else the 3D render.
-  - **Points** (the default; like Blue Sky Plan, RealGuide, exoplan): click a point on the scan, then the same point on the CBCT;
+  - **Points** (like Blue Sky Plan, RealGuide, exoplan): click a point on the scan, then the same point on the CBCT;
     at least 3 pairs. The fit is refined on the surface around the points (or on the painted areas).
   - **Surfaces** (like coDiagnostiX): paint the areas of the scan that are visible in the CBCT (tooth surfaces, not
     gingiva or metal artefacts) and press *Match* – the position is searched automatically (rotations around the
@@ -1196,7 +1212,7 @@ The first time, install the test browser: `npx playwright install chromium`.
 
 - **Unit tests** (`tests/unit/`): DICOM loading (with and without preamble / extensions) and the patient coordinates
   of every voxel, coordinates kept through reorientation and crop, segment STL export (closed, outward-facing, right
-  volume, at the right place in DICOM patient coordinates), implant solids, scan alignment (point pairs, ICP) and
+  volume, at the right place in DICOM patient coordinates), implant solids, scan alignment (automatic, point pairs, ICP) and
   placement in original coordinates, implant / nerve distances, panoramic curves, STL / PLY / OBJ import, ZIP
   (projects), the automatic segmentation engine (tiling, axes, blending – with a stand-in for the network whose answer
   is known) and the undo history.
@@ -1268,6 +1284,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/meshio.ts`, `src/scans.ts` | STL / PLY / OBJ readers, scan model (placement, appearance, world-space cache) |
 | `src/colors.ts` | Colours shared by the views and the CSS (the panoramic curve) |
 | `src/affine.ts` | Rigid / affine transforms (always loaded: projects, scans, the waxup) |
+| `src/autoAlign.ts`, `src/alignTargets.ts`, `src/alignWorker.ts`, `src/autoAlignApp.ts` | Automatic scan alignment: the scan's crowns, the search over both jaws (in a worker), the crowns and enamel edges in the CBCT, the matched teeth |
 | `src/register.ts`, `src/alignUi.ts`, `src/meshViewer.ts`, `src/meshgl.ts` | Scan alignment: point pairs (Horn), k-d tree ICP, automatic surface matching; placement dialog and two-pane alignment workspace; WebGL mesh rendering |
 | `src/views/scanContours.ts` | Scan outlines in planar views and the panoramic |
 | `src/stl.ts`, `src/exportStl.ts` | STL export: marching-tetrahedra iso-surfaces, cavity filling, cone/tube solids, binary STL writer, export dialog |

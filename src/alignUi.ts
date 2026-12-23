@@ -7,9 +7,10 @@ import { MAX_SAMPLES, thresholdField } from './exportStl';
 import type { Vec3 } from './math';
 import { vertexNormals } from './meshio';
 import { Marker, MeshViewer, ViewerMesh } from './meshViewer';
-import { Affine, apply } from './affine';
-import { FitStats, Target, fitRigid, fitStats, globalMatch, icp, scanOcclusalAxis, subsample, subsampleSame, thinPoints } from './register';
-import { SCAN_KINDS, Scan, ScanKind, guessJaw, originalTransform, placementLabel, scanNormals } from './scans';
+import { Affine, apply, applyV } from './affine';
+import { FitStats, Target, fitRigid, fitStats, globalMatch, icp, invert, scanOcclusalAxis, subsample, subsampleSame, thinPoints } from './register';
+import { AutoResult, CbctSurface, MatchedTooth, autoAlignScan, matchedTeeth } from './autoAlignApp';
+import { SCAN_KINDS, Scan, ScanKind, guessJaw, originalTransform, placementLabel, scanNormals, setScanKind } from './scans';
 import { fillCavities, isoSurface, smoothMesh } from './stl';
 
 export interface AlignHooks {
@@ -53,8 +54,10 @@ export function showPlacement(app: App, scan: Scan, hooks: AlignHooks) {
     <label class="row">Type
       <select id="pl-kind">${SCAN_KINDS.map((k) => `<option value="${k.kind}" ${k.kind === scan.kind ? 'selected' : ''}>${k.label}</option>`).join('')}</select>
     </label>
-    <label class="check opt"><input type="radio" name="pl" value="align" checked />
-      <span><b>Align to the CBCT</b> – choose matching points or surfaces on the scan and on the CBCT.</span></label>
+    <label class="check opt"><input type="radio" name="pl" value="auto" checked />
+      <span><b>Align automatically</b> – finds which jaw it is and where its teeth are in the CBCT. You check the fit before it is kept.</span></label>
+    <label class="check opt"><input type="radio" name="pl" value="align" />
+      <span><b>Align by hand</b> – choose matching points or surfaces on the scan and on the CBCT.</span></label>
     <label class="check opt ${aligned.length ? '' : 'disabled'}"><input type="radio" name="pl" value="copy" ${aligned.length ? '' : 'disabled'} />
       <span><b>Copy the alignment of</b>
         <select id="pl-copy" ${aligned.length ? '' : 'disabled'}>${aligned.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('') || '<option>no aligned scan yet</option>'}</select><br />
@@ -66,11 +69,7 @@ export function showPlacement(app: App, scan: Scan, hooks: AlignHooks) {
   root.querySelector<HTMLButtonElement>('.modal-close')!.onclick = close;
   const kindSel = root.querySelector<HTMLSelectElement>('#pl-kind')!;
   kindSel.onchange = () => {
-    const k = SCAN_KINDS.find((x) => x.kind === kindSel.value)!;
-    const wasDefault = SCAN_KINDS.some((x) => x.kind === scan.kind && x.color.join() === scan.color.join());
-    scan.kind = kindSel.value as ScanKind;
-    if (wasDefault) scan.color = [...k.color];
-    if (/^(Upper jaw|Lower jaw|Antagonist|Wax-up|Other)/.test(scan.name)) scan.name = k.label + scan.name.replace(/^(Upper jaw|Lower jaw|Antagonist|Wax-up|Other)/, '');
+    setScanKind(scan, kindSel.value as ScanKind);
     app.changed();
   };
   root.querySelector<HTMLButtonElement>('#pl-go')!.onclick = () => {
@@ -89,7 +88,7 @@ export function showPlacement(app: App, scan: Scan, hooks: AlignHooks) {
         hooks.setStatus(`${scan.name}: copied the alignment of ${src.name}.`);
         app.changed();
       }
-    } else showAlignment(app, scan, hooks);
+    } else showAlignment(app, scan, hooks, how === 'auto');
   };
 }
 
@@ -145,6 +144,9 @@ interface Pair {
   scan?: Vec3;
   world?: Vec3;
 }
+
+/** a tooth matches when this share of its crown lies on the CBCT's */
+const TOOTH_FITS = 0.5;
 
 const PAINT: [number, number, number] = [255, 140, 40];
 
@@ -265,7 +267,8 @@ class PaintLayer {
   }
 }
 
-export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
+/** `auto`: find the position automatically right away. */
+export function showAlignment(app: App, scan: Scan, hooks: AlignHooks, auto = false) {
   if (!app.vol) return;
   const choices = targetChoices(app);
   // the jaw: from the type, or from the name (e.g. "Waxup_lower.stl")
@@ -274,21 +277,23 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
   // align to that jaw's teeth from the automatic segmentation (the surfaces an intraoral scan
   // shows); otherwise a segment named like the jaw; otherwise the 3D render
   const want = defaultJaw === 'upper' ? /maxill|upper/i : /mandib|lower/i;
-  const teeth = jaw ? choices.find((c) => c.aiCls === (jaw === 'upper' ? 3 : 4)) : undefined;
-  const defChoice = teeth ?? choices.find((c) => want.test(c.label)) ?? choices[choices.length - 1];
+  const jawTeeth = jaw ? choices.find((c) => c.aiCls === (jaw === 'upper' ? 3 : 4)) : undefined;
+  const defChoice = jawTeeth ?? choices.find((c) => want.test(c.label)) ?? choices[choices.length - 1];
   const { root, close } = modalShell(
     'scan-align',
     `<header>
       <h2>Align “${esc(scan.name)}” to the CBCT</h2>
       <div class="sa-tabs" role="tablist">
+        <button data-mode="auto">Automatic</button>
         <button data-mode="points" class="active">Points</button>
         <button data-mode="surface">Surfaces</button>
       </div>
       <button class="modal-close" title="Cancel (Esc)">×</button>
     </header>
     <div class="sa-bar">
-      <label>CBCT surface <select id="sa-target">${choices.map((c) => `<option value="${c.key}" ${c === defChoice ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
-      <label>Jaw <select id="sa-jaw"><option value="upper" ${defaultJaw === 'upper' ? 'selected' : ''}>Upper</option><option value="lower" ${defaultJaw === 'lower' ? 'selected' : ''}>Lower</option></select></label>
+      <label class="sa-hand-only">CBCT surface <select id="sa-target">${choices.map((c) => `<option value="${c.key}" ${c === defChoice ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></label>
+      <span class="sa-auto-only small muted" id="sa-auto-info"></span>
+      <label class="sa-hand-only">Jaw <select id="sa-jaw"><option value="upper" ${defaultJaw === 'upper' ? 'selected' : ''}>Upper</option><option value="lower" ${defaultJaw === 'lower' ? 'selected' : ''}>Lower</option></select></label>
       <span class="sa-surface-only small" id="sa-patch-info"></span>
       <button id="sa-undo-patch" class="sa-surface-only">Undo patch</button>
       <button id="sa-clear-paint" class="sa-surface-only">Clear patches</button>
@@ -301,11 +306,13 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
       <span id="sa-result" class="small"></span>
       <span class="sa-actions">
         <label class="check small sa-points-only"><input type="checkbox" id="sa-refine" checked /> Refine on the surface</label>
+        <button id="sa-by-hand" class="sa-auto-only hidden">Set points instead</button>
         <button id="sa-match" class="primary">Match</button>
         <button id="sa-accept" class="primary hidden">Accept</button>
       </span>
     </footer>`,
     () => {
+      stop?.abort();
       left.dispose();
       right.dispose();
     },
@@ -315,7 +322,8 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
   const left = new MeshViewer('Intraoral scan');
   const right = new MeshViewer('CBCT');
   panes.append(left.el, right.el);
-  let mode: 'points' | 'surface' = 'points'; // pairs of points by default; surfaces on the other tab
+  type Mode = 'auto' | 'points' | 'surface';
+  let mode: Mode = 'points'; // by hand: pairs of points, or surfaces on the other tab
   // surface patches: patch i on the scan corresponds to patch i on the CBCT
   type Patch = { c: Vec3; r: number };
   const scanPatches: Patch[] = [];
@@ -330,8 +338,15 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
   let target: Target | null = null;
   let targetMesh: ViewerMesh | null = null;
   let targetLabel = '';
-  let result: { T: Affine; stats: FitStats; method: 'points' | 'surface' } | null = null;
+  let result: { T: Affine; stats: FitStats; method: Mode } | null = null;
   let busy = false;
+  /** the automatic alignment: running (to stop it), its last result, the teeth matched, why there is none */
+  let stop: AbortController | null = null;
+  let found: AutoResult | null = null;
+  let teeth: MatchedTooth[] = [];
+  let failed = '';
+  /** which surface the CBCT pane shows: a choice's key, or 'auto' */
+  let shown = '';
 
   // scan pane mesh (scan coordinates); vertex colours carry the painting
   const baseCol = new Uint8Array(nv * 3);
@@ -418,6 +433,19 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
   const markers = () => {
     const lm: Marker[] = [];
     const rm: Marker[] = [];
+    if (mode === 'auto') {
+      const back = found && invert(found.T);
+      for (const t of result ? teeth : []) {
+        const color = t.fit >= TOOTH_FITS ? '#5fd38d' : '#ffb86b';
+        rm.push({ p: t.p, label: String(t.fdi), color });
+        lm.push({ p: applyV(back!, t.p), label: String(t.fdi), color });
+      }
+      left.markers = lm;
+      right.markers = rm;
+      left.request();
+      right.request();
+      return;
+    }
     if (mode === 'surface') {
       scanPatches.forEach((q, i) => lm.push({ p: q.c, label: String(i + 1), color: i === activeScan ? '#7cc4ff' : cbctPatches[i] ? '#5fd38d' : '#ffd166' }));
       if (!result) cbctPatches.forEach((q, i) => rm.push({ p: q.c, label: String(i + 1), color: i === activeCbct ? '#7cc4ff' : scanPatches[i] ? '#5fd38d' : '#ffd166' }));
@@ -441,6 +469,7 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
   const complete = () => pairs.filter((p) => p.scan && p.world) as { scan: Vec3; world: Vec3 }[];
 
   left.onPick = (p) => {
+    if (mode === 'auto') return;
     if (mode === 'surface') return patchClick('scan', p);
     clearResult();
     const open = pairs.find((q) => !q.scan);
@@ -451,7 +480,7 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
     update();
   };
   right.onPick = (p) => {
-    if (!target) return;
+    if (!target || mode === 'auto') return;
     if (mode === 'surface') return patchClick('cbct', p);
     if (result) clearResult();
     const open = pairs.find((q) => !q.world);
@@ -461,23 +490,34 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
     markers();
     update();
   };
-  const setMode = (m: 'points' | 'surface') => {
+  const setMode = (m: Mode) => {
+    if (m !== 'auto') stop?.abort();
     mode = m;
     root.querySelectorAll<HTMLButtonElement>('.sa-tabs button').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
     root.classList.toggle('mode-surface', m === 'surface');
+    root.classList.toggle('mode-auto', m === 'auto');
     clearResult();
     markers();
     update();
+    // by hand: on the chosen surface
+    if (m !== 'auto' && !busy && shown !== $<HTMLSelectElement>('#sa-target').value) void loadTarget();
   };
-  root.querySelectorAll<HTMLButtonElement>('.sa-tabs button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode as 'points' | 'surface')));
+  root.querySelectorAll<HTMLButtonElement>('.sa-tabs button').forEach((b) => (b.onclick = () => setMode(b.dataset.mode as Mode)));
   const update = () => {
     const n = complete().length;
     const help = $('#sa-help');
     const matchBtn = $<HTMLButtonElement>('#sa-match');
+    $('#sa-auto-info').textContent = mode === 'auto' && result && found ? `${found.jaw === 'upper' ? 'Upper' : 'Lower'} jaw · matched to ${found.surface.label}` : '';
+    $('#sa-by-hand').classList.toggle('hidden', mode !== 'auto' || busy || (!failed && !(result && found && !found.sure)));
     if (busy) return;
-    if (result) {
+    if (mode === 'auto' && !result) {
+      help.innerHTML = failed
+        ? esc(failed)
+        : '<b>Find the position</b> looks for the scan’s teeth in the CBCT – in the segmented teeth or jaws if there are any – and aligns the scan to them. You check the fit before it is kept.';
+    } else if (result) {
       help.innerHTML =
         'Check the fit: the scan is shown on the CBCT surface, coloured by distance – <b style="color:#5fd38d">green &lt; 0.3 mm</b>, <b style="color:#e6d250">yellow &lt; 0.6 mm</b>, <b style="color:#f0963c">orange &lt; 1 mm</b>, grey = farther (gingiva and soft tissue are normal there). Rotate the right view to inspect it. <b>Accept</b> keeps it; changing points or painting starts again.';
+      if (mode === 'auto') help.innerHTML = autoHelp();
     } else if (mode === 'points') {
       help.innerHTML = `Click a point on the <b>scan</b>, then the <b>same point on the CBCT</b> (cusp tips, incisal edges, distinct fissures – spread over the arch). At least 3 pairs; 4–6 are better. ${n} pair${n === 1 ? '' : 's'} so far. Left drag = rotate, right drag = pan, wheel = zoom.`;
     } else {
@@ -490,9 +530,14 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
         .join(' · ');
     }
     $<HTMLButtonElement>('#sa-undo-patch').disabled = !patchClicks.length;
-    matchBtn.disabled = !target || (mode === 'points' ? n < 3 : !scanPatches.length);
+    matchBtn.textContent = mode === 'auto' ? 'Find the position' : 'Match';
+    matchBtn.disabled = mode !== 'auto' && (!target || (mode === 'points' ? n < 3 : !scanPatches.length));
     matchBtn.classList.toggle('hidden', !!result);
     $('#sa-accept').classList.toggle('hidden', !result);
+    const doubt = mode === 'auto' && !!found && !found.sure;
+    $('#sa-accept').textContent = doubt ? 'Accept anyway' : 'Accept';
+    $('#sa-accept').classList.toggle('primary', !doubt);
+    $('#sa-by-hand').classList.toggle('primary', doubt || !!failed);
     $<HTMLButtonElement>('#sa-undo').disabled = !clicks.length || !!result;
     $<HTMLButtonElement>('#sa-clear-pts').disabled = !pairs.length;
   };
@@ -561,26 +606,8 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
     try {
       const m = await ch.build((f) => ($('#sa-help').textContent = `Extracting the CBCT surface at full resolution… ${Math.round(f * 100)} %`));
       if (!m || !m.idx.length) throw new Error('This surface is empty – adjust the threshold or the segment.');
-      const nrm = vertexNormals(m.pos, m.idx);
-      const thin = thinPoints(m.pos, nrm, 0.5);
-      target = new Target(thin.pts, thin.nrm);
-      targetLabel = ch.label;
-      targetMesh = { key: `t-${ch.key}`, pos: m.pos, nrm, idx: m.idx, col: null, color: [226, 220, 205], opacity: 1, vertexColors: true, pickable: true };
-      const tBase = new Uint8Array(m.pos.length);
-      for (let i = 0; i < tBase.length; i += 3) (tBase[i] = 226), (tBase[i + 1] = 220), (tBase[i + 2] = 205);
-      right.setMeshes([]);
-      targetPaint = new PaintLayer(targetMesh, right, tBase);
-      cbctPatches.length = 0;
-      activeCbct = -1;
-      for (let i = patchClicks.length - 1; i >= 0; i--) if (patchClicks[i] === 'cbct') patchClicks.splice(i, 1);
-      // world pairs no longer lie on the new surface
-      for (const p of pairs) delete p.world;
-      for (let i = pairs.length - 1; i >= 0; i--) if (!pairs[i].scan) pairs.splice(i, 1);
-      clicks.splice(0, clicks.length, ...pairs.map(() => 'scan' as const));
-      result = null;
-      right.setMeshes([targetMesh], true);
+      showTarget({ ...m, nrm: vertexNormals(m.pos, m.idx) }, ch.label, ch.key);
       viewTarget(ch.key);
-      right.setTitle(`CBCT – ${ch.label}`);
     } catch (e) {
       right.setTitle('CBCT');
       hooks.setStatus((e as Error).message, true);
@@ -590,6 +617,29 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
       markers();
       update();
     }
+  };
+  /** Put a surface in the CBCT pane and match against it from now on. */
+  const showTarget = (m: { pos: Float32Array; idx: Uint32Array; nrm: Float32Array }, label: string, key: string) => {
+    const nrm = m.nrm;
+    const thin = thinPoints(m.pos, nrm, 0.5);
+    target = new Target(thin.pts, thin.nrm);
+    targetLabel = label;
+    shown = key;
+    targetMesh = { key: `t-${key}`, pos: m.pos, nrm, idx: m.idx, col: null, color: [226, 220, 205], opacity: 1, vertexColors: true, pickable: true };
+    const tBase = new Uint8Array(m.pos.length);
+    for (let i = 0; i < tBase.length; i += 3) (tBase[i] = 226), (tBase[i + 1] = 220), (tBase[i + 2] = 205);
+    right.setMeshes([]);
+    targetPaint = new PaintLayer(targetMesh, right, tBase);
+    cbctPatches.length = 0;
+    activeCbct = -1;
+    for (let i = patchClicks.length - 1; i >= 0; i--) if (patchClicks[i] === 'cbct') patchClicks.splice(i, 1);
+    // world pairs no longer lie on the new surface
+    for (const p of pairs) delete p.world;
+    for (let i = pairs.length - 1; i >= 0; i--) if (!pairs[i].scan) pairs.splice(i, 1);
+    clicks.splice(0, clicks.length, ...pairs.map(() => 'scan' as const));
+    result = null;
+    right.setMeshes([targetMesh], true);
+    right.setTitle(label.startsWith('CBCT') ? label : `CBCT – ${label}`);
   };
   /** Single jaw: look onto its occlusal surfaces (anterior up); 3D render (both jaws): from the front. */
   const viewTarget = (key: string) => {
@@ -623,7 +673,7 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
   };
 
   // ---- matching
-  const showResult = (T: Affine, stats: FitStats, method: 'points' | 'surface') => {
+  const showResult = (T: Affine, stats: FitStats, method: Mode) => {
     result = { T, stats, method };
     // scan in world with distance colours
     const P = scan.mesh.pos;
@@ -653,6 +703,11 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
     const placed: ViewerMesh = { key: 'placed', pos, nrm, idx: scan.mesh.idx, col, color: scan.color, opacity: 1, vertexColors: true, pickable: false };
     right.setMeshes([{ ...targetMesh!, opacity: 0.55 }, placed]);
     markers();
+    if (method === 'auto') {
+      autoVerdict(stats);
+      update();
+      return;
+    }
     const pct = (stats.within05 * 100).toFixed(0);
     const sure = stats.within05 >= 0.8;
     $('#sa-result').innerHTML = `${sure ? '✓' : '⚠'} ${pct} % of the ${method === 'surface' ? 'selected' : 'matched'} area within 0.5 mm · RMS ${stats.rms.toFixed(2)} mm${
@@ -662,7 +717,74 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
     update();
   };
 
+  // ---- automatic
+  const jawName = (j: 'upper' | 'lower') => `${j} jaw`;
+  const autoVerdict = (stats: FitStats) => {
+    const f = found!;
+    const el = $('#sa-result');
+    el.classList.toggle('warn', !f.sure);
+    const said = scan.kind === 'upper' || scan.kind === 'lower' ? scan.kind : guessJaw(`${scan.fileName} ${scan.name}`);
+    const other = said && said !== f.jaw ? ` <b>This is the ${jawName(f.jaw)}</b>, not the ${jawName(said)} as its ${scan.kind === said ? 'type' : 'name'} says.` : '';
+    el.innerHTML = f.sure
+      ? `✓ Teeth of the <b>${jawName(f.jaw)}</b> found · ${(stats.within05 * 100).toFixed(0)} % of the crowns within 0.5 mm.${other}`
+      : `⚠ <b>Not sure this is right</b>: no place fits clearly better than the others (best: ${jawName(f.jaw)}). Check it closely, or set points instead.`;
+  };
+  const autoHelp = () => {
+    const good = teeth.filter((t) => t.fit >= TOOTH_FITS), weak = teeth.filter((t) => t.fit < TOOTH_FITS);
+    const list = (l: MatchedTooth[]) => l.map((t) => t.fdi).join(', ');
+    const named = teeth.length ? `Matching teeth: <b style="color:#5fd38d">${list(good) || 'none'}</b>${weak.length ? ` · weaker: <b style="color:#ffb86b">${list(weak)}</b> (metal artefacts, changed since the CBCT, or missing in it)` : ''}. ` : '';
+    return `${named}The scan is coloured by its distance to the CBCT surface – <b style="color:#5fd38d">green &lt; 0.3 mm</b>, <b style="color:#e6d250">yellow &lt; 0.6 mm</b>, <b style="color:#f0963c">orange &lt; 1 mm</b>, grey = farther (normal on the gum). Turn the right view and check the teeth on <b>both sides and at the front</b>, then <b>Accept</b>. The slices show the scan’s outline afterwards.`;
+  };
+  const runAuto = async () => {
+    if (busy) return;
+    busy = true;
+    failed = '';
+    found = null;
+    teeth = [];
+    clearResult();
+    const ctl = (stop = new AbortController());
+    const live = () => stop === ctl && !ctl.signal.aborted;
+    $('#sa-result').textContent = '';
+    $<HTMLButtonElement>('#sa-match').disabled = true;
+    update();
+    const say = (f: number, what: string) => live() && ($('#sa-help').textContent = `${what} ${Math.round(f * 100)} %`);
+    try {
+      const r = await autoAlignScan(app, scan, say, ctl.signal);
+      if (!live()) return;
+      if (!r) failed = 'No teeth to go by were found in the scan or in the CBCT. Set matching points instead.';
+      else {
+        // (the teeth’s numbers are an extra: the alignment stands without them)
+        const names = r.sure ? await matchedTeeth(app, scan, r).catch(() => []) : [];
+        if (!live()) return;
+        found = r;
+        teeth = names;
+        jawSel.value = r.jaw;
+        const own = choices.find((c) => c.key === `seg${r.surface.segment?.id}`) ?? choices.find((c) => c.aiCls === (r.jaw === 'upper' ? 3 : 4)) ?? choices[choices.length - 1];
+        $<HTMLSelectElement>('#sa-target').value = own.key;
+        const s: CbctSurface = r.surface;
+        showTarget(s, s.label, 'auto');
+        viewTarget('auto');
+        showResult(r.T, fitStats(subsample(r.crowns, 3000, 11), r.T, target!), 'auto');
+      }
+    } catch (e) {
+      if (!live()) return;
+      console.error(e);
+      failed = `The automatic alignment failed: ${(e as Error).message}`;
+    } finally {
+      // (another tab was opened meanwhile: that one goes on with its own surface)
+      busy = false;
+      if (stop === ctl) stop = null;
+      if (root.isConnected) {
+        markers();
+        update();
+        if (mode !== 'auto' && shown !== $<HTMLSelectElement>('#sa-target').value) void loadTarget();
+      }
+    }
+  };
+  $<HTMLButtonElement>('#sa-by-hand').onclick = () => setMode('points');
+
   $<HTMLButtonElement>('#sa-match').onclick = async () => {
+    if (mode === 'auto') return runAuto();
     if (!target || busy) return;
     const pp = complete();
     busy = true;
@@ -760,11 +882,13 @@ export function showAlignment(app: App, scan: Scan, hooks: AlignHooks) {
     if (!result) return;
     scan.transform = result.T;
     scan.placement = { method: result.method, rms: result.stats.rms, within05: result.stats.within05, target: targetLabel };
+    // the jaw the teeth say it is (an antagonist, a wax-up … stays what it is)
+    if (result.method === 'auto' && found?.sure && ['upper', 'lower', 'other'].includes(scan.kind) && scan.kind !== found.jaw) setScanKind(scan, found.jaw);
     hooks.setStatus(`${scan.name}: ${placementLabel(scan)}.`);
     app.changed();
     close();
   };
   $<HTMLButtonElement>('.modal-close').onclick = close;
-  setMode('points');
-  void loadTarget();
+  setMode(auto ? 'auto' : 'points');
+  if (auto) void runAuto();
 }
