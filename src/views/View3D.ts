@@ -1,3 +1,5 @@
+import { applyV, rotV } from '../affine';
+import type { ShownImage } from '../timeline';
 import { MeshGL, rayMesh, viewProjection } from '../meshgl';
 import type { WaxViewAdapter } from './waxupEdit';
 import { geometryKey, scanWorld } from '../scans';
@@ -509,6 +511,16 @@ const FULL_FRAME_MS = 200;
 /** the fewest pixels a full-quality frame gets, however slow the computer */
 const MIN_BUDGET = 150_000;
 
+/** A CBCT on the graphics card. */
+interface VolTex {
+  volId: number;
+  tex: WebGLTexture;
+  brick: WebGLTexture;
+  bdims: [number, number, number];
+  dims: [number, number, number];
+  factor: number;
+}
+
 /** GPU ray-cast volume rendering with thresholds; implants are ray-traced cylinders. */
 export class View3D extends View {
   /** max voxels of the 3D texture (lower on phones) */
@@ -529,6 +541,8 @@ export class View3D extends View {
   private uni: Record<string, WebGLUniformLocation | null> = {};
   private tex: WebGLTexture | null = null;
   private texVolId = -1;
+  /** the textures kept (the timeline's CBCTs), last used first */
+  private textures: VolTex[] = [];
   /** the volume whose texture is being made (in a worker) */
   private texPending = -1;
   private brickTex: WebGLTexture | null = null;
@@ -684,13 +698,14 @@ export class View3D extends View {
   }
 
   /** Bind segmentation and nerve data; returns whether segments are rendered. */
-  private bindSegmentation(): boolean {
+  private bindSegmentation(P: (p: Vec3) => Vec3, followUp: boolean): boolean {
     const gl = this.gl!;
     const app = this.app;
     const u = this.uni;
     const seg = app.seg;
     this.segError = '';
-    let segOn = !!seg.labels && seg.segments.some((g) => g.voxels > 0);
+    // (segments are the open CBCT's: a follow-up is drawn by the threshold)
+    let segOn = !followUp && !!seg.labels && seg.segments.some((g) => g.voxels > 0);
     if (segOn) {
       const maxDim = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number;
       if (Math.max(seg.nx, seg.ny, seg.nz) > maxDim) {
@@ -745,7 +760,7 @@ export class View3D extends View {
     const total = nerves.reduce((a, n) => a + nervePath(n).length, 0);
     const every = Math.max(1, Math.ceil(total / MAX_NERVE_SEG));
     for (const n of nerves) {
-      const path = nervePath(n).filter((_, i, a) => i % every === 0 || i === a.length - 1);
+      const path = nervePath(n).filter((_, i, a) => i % every === 0 || i === a.length - 1).map(P);
       const r = n.diameter / 2;
       for (let i = 0; i + 1 < path.length && caps.length < MAX_NERVE_SEG * 8; i++) {
         caps.push(...path[i], r, ...path[i + 1], 0);
@@ -776,7 +791,33 @@ export class View3D extends View {
    * The volume texture (half floats) and its brick maxima, made in a background worker – the page
    * stays responsive while a scan opens – then uploaded. Without workers: made here.
    */
+  /** A CBCT's texture, once made: those of the timeline stay for quick switching, as far as there is room. */
+  private keepTexture(t: VolTex) {
+    this.textures = [t, ...this.textures.filter((x) => x.volId !== t.volId)];
+    const wanted = new Set(this.app.times.points().map((p) => p.vol.id));
+    let voxels = 0;
+    this.textures = this.textures.filter((x, i) => {
+      const n = x.dims[0] * x.dims[1] * x.dims[2];
+      if (i === 0 || (wanted.has(x.volId) && voxels + n <= View3D.textureBudget * 2.2)) return (voxels += n), true;
+      this.gl!.deleteTexture(x.tex);
+      this.gl!.deleteTexture(x.brick);
+      return false;
+    });
+    this.tex = t.tex;
+    this.brickTex = t.brick;
+    this.brickDims = t.bdims;
+    this.texDims = t.dims;
+    this.texFactor = t.factor;
+    this.texVolId = t.volId;
+  }
+
   private prepareVolume(vol: Volume) {
+    const have = this.textures.find((t) => t.volId === vol.id);
+    if (have) {
+      this.texPending = -1;
+      this.keepTexture(have);
+      return;
+    }
     const gl = this.gl!;
     this.texPending = vol.id;
     const maxDim = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number;
@@ -789,7 +830,7 @@ export class View3D extends View {
     }
     const [tx, ty, tz] = dimsFor(f);
     const done = (t: VolumeTexture) => {
-      if (this.texPending !== vol.id || this.app.vol !== vol) return; // another scan meanwhile
+      if (this.texPending !== vol.id || this.app.times.image()?.vol !== vol) return; // another scan meanwhile
       this.texPending = -1;
       try {
         this.uploadVolume(vol, t, f, [tx, ty, tz]);
@@ -826,7 +867,6 @@ export class View3D extends View {
 
   private uploadVolume(vol: Volume, t: VolumeTexture, f: number, dims: [number, number, number]) {
     const gl = this.gl!;
-    if (this.tex) gl.deleteTexture(this.tex);
     const [tx, ty, tz] = dims;
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, tex);
@@ -835,20 +875,15 @@ export class View3D extends View {
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, w, gl.CLAMP_TO_EDGE);
-    this.tex = tex;
     // brick maxima, read with texelFetch (no filtering)
-    if (this.brickTex) gl.deleteTexture(this.brickTex);
-    this.brickTex = this.makeTex(gl.TEXTURE_3D);
+    const brick = this.makeTex(gl.TEXTURE_3D);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, t.bdims[0], t.bdims[1], t.bdims[2], 0, gl.RED, gl.FLOAT, t.bricks);
-    this.brickDims = t.bdims;
-    this.texVolId = vol.id;
-    this.texDims = [tx, ty, tz];
-    this.texFactor = f;
+    this.keepTexture({ volId: vol.id, tex, brick, bdims: t.bdims, dims: [tx, ty, tz], factor: f });
   }
 
   /** The 3D image shows the current scan (its texture is not still being made). */
   override get ready(): boolean {
-    return super.ready && (!this.gl || !this.prog || !!this.error || this.texVolId === this.app.vol?.id);
+    return super.ready && (!this.gl || !this.prog || !!this.error || this.texVolId === this.app.times.image()?.vol.id);
   }
 
   // ---- camera ---------------------------------------------------------------
@@ -1399,8 +1434,9 @@ export class View3D extends View {
   /** First rendered surface point under the screen point (CPU ray cast, same rules as the shader). */
   pickSurface(p: Pt): Vec3 | null {
     const app = this.app;
-    const vol = app.vol;
-    if (!vol || !this.w || !this.h) return null;
+    const im = app.times.image();
+    if (!im || !this.w || !this.h) return null;
+    const { vol, inv } = im;
     const cam = this.camera();
     const th = Math.tan(FOV / 2);
     const nx = (p[0] / this.w) * 2 - 1;
@@ -1408,19 +1444,19 @@ export class View3D extends View {
     const rd = normalize(add(add(this.fwd, scale(this.right, nx * th * (this.w / this.h))), scale(this.up, ny * th)));
     const ro = cam.pos;
     const F = app.frame;
-    const b1 = boxHit(ro, rd, [0, 0, 0], vol.extent);
+    const b1 = inv ? boxHit(applyV(inv, ro), rotV(inv, rd), [0, 0, 0], vol.extent) : boxHit(ro, rd, [0, 0, 0], vol.extent);
     const b2 = boxHit(toFrame(ro, app.O, F), [dot(rd, F[0]), dot(rd, F[1]), dot(rd, F[2])], app.crop.min, app.crop.max);
     const tn = Math.max(b1[0], b2[0], 0);
     const tf = Math.min(b1[1], b2[1]);
     const step = vol.minSpacing * 0.5;
     const seg = app.seg;
-    const anySeg = !!seg.labels && seg.segments.some((g) => g.voxels > 0);
+    const anySeg = !inv && !!seg.labels && seg.segments.some((g) => g.voxels > 0);
     const segOn = anySeg && app.show3dSegments && app.cbct3dShown();
     const unseg = this.unsegmentedShown(anySeg);
-    const { lo, hi } = app.vr;
+    const lo = im.gain * app.vr.lo + im.offset, hi = im.gain * app.vr.hi + im.offset;
     for (let t = tn; t <= tf; t += step) {
       const q = add(ro, scale(rd, t));
-      const v = vol.sample(q);
+      const v = vol.sample(inv ? applyV(inv, q) : q);
       if (segOn) {
         const l = seg.rawLabelAt(q[0], q[1], q[2]);
         const g = l === 0 ? null : seg.segmentById(l);
@@ -1475,7 +1511,8 @@ export class View3D extends View {
   override render() {
     if (!this.visible) return;
     const app = this.app;
-    const vol = app.vol;
+    const im = app.times.image();
+    const vol = im?.vol;
     if (!this.vs.fitted && vol) {
       this.fit();
       this.vs.fitted = true;
@@ -1487,10 +1524,11 @@ export class View3D extends View {
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       this.lastKey = '';
-    } else if (vol && gl && this.prog && !this.error) {
+    }
+    if (vol && gl && this.prog && !this.error && this.texVolId === vol.id) {
       const cam = this.camera();
       const base = JSON.stringify([
-        vol.id, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
+        vol.id, app.times.key(), this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
         app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.waxKey(),
         app.guideView.version, app.guideView.showPassive, app.guideView.showUndercuts, app.guideView.showGuide,
         app.guideWorkspace, app.cbct3dShown(), app.guideView.showOthers, app.guideView.showBase,
@@ -1508,10 +1546,10 @@ export class View3D extends View {
         }
         this.lastChange = now;
         this.lastKey = base;
-        this.draw(vol, cam);
+        this.draw(im!, cam);
         this.measureFrame();
       }
-    } else if (gl) {
+    } else if (gl && !vol) {
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       this.lastKey = '';
@@ -1542,7 +1580,13 @@ export class View3D extends View {
     });
   }
 
-  private draw(vol: Volume, cam: { pos: Vec3 }) {
+  private draw(im: ShownImage, cam: { pos: Vec3 }) {
+    const { vol, inv: M } = im;
+    // a follow-up is drawn in its own world: the camera and what the shader draws with it move there
+    // (distances along the rays stay the same, so meshes drawn apart still meet it correctly)
+    const P = (p: Vec3): Vec3 => (M ? applyV(M, p) : p);
+    const D = (d: Vec3): Vec3 => (M ? rotV(M, d) : d);
+    const grey = (v: number) => im.gain * v + im.offset;
     const gl = this.gl!;
     const app = this.app;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1568,24 +1612,24 @@ export class View3D extends View {
     gl.uniform3f(u.uTexOffset, 0.5 / tx, 0.5 / ty, 0.5 / tz);
     gl.uniform3f(u.uTexel, 1 / tx, 1 / ty, 1 / tz);
     gl.uniform3f(u.uBoxMax, (tx - 1) * f * sp[0], (ty - 1) * f * sp[1], (tz - 1) * f * sp[2]);
-    gl.uniform3fv(u.uCam, cam.pos);
-    gl.uniform3fv(u.uRight, this.right);
-    gl.uniform3fv(u.uUp, this.up);
-    gl.uniform3fv(u.uFwd, this.fwd);
+    gl.uniform3fv(u.uCam, P(cam.pos));
+    gl.uniform3fv(u.uRight, D(this.right));
+    gl.uniform3fv(u.uUp, D(this.up));
+    gl.uniform3fv(u.uFwd, D(this.fwd));
     gl.uniform1f(u.uTanHalf, Math.tan(FOV / 2));
     gl.uniform2f(u.uRes, W, H);
-    const F = app.frame;
+    const F = app.frame.map(D);
     gl.uniformMatrix3fv(u.uFrame, false, [...F[0], ...F[1], ...F[2]]);
-    gl.uniform3fv(u.uOrigin, app.O);
+    gl.uniform3fv(u.uOrigin, P(app.O));
     gl.uniform3fv(u.uCropMin, app.crop.min);
     gl.uniform3fv(u.uCropMax, app.crop.max);
-    gl.uniform1f(u.uLo, app.vr.lo);
-    gl.uniform1f(u.uHi, Math.max(app.vr.lo + 1, app.vr.hi));
+    gl.uniform1f(u.uLo, grey(app.vr.lo));
+    gl.uniform1f(u.uHi, grey(Math.max(app.vr.lo + 1, app.vr.hi)));
     const step = Math.min(sp[0], sp[1], sp[2]) * f * (this.draft ? 1.2 : 0.6);
     gl.uniform1f(u.uStep, step);
     gl.uniform1f(u.uOpac, Math.min(1, (0.12 * step) / 0.3));
-    gl.uniform1f(u.uWC, app.wl.center);
-    gl.uniform1f(u.uWW, Math.max(1, app.wl.width));
+    gl.uniform1f(u.uWC, grey(app.wl.center));
+    gl.uniform1f(u.uWW, Math.max(1, im.gain * app.wl.width));
     gl.uniform1i(u.uMode, app.vr.mode === 'surface' ? 0 : app.vr.mode === 'translucent' ? 1 : 2);
     const parts = app.allParts().slice(0, MAX_CYL);
     const cyl = new Float32Array(MAX_CYL * 12);
@@ -1599,11 +1643,11 @@ export class View3D extends View {
         (!!c.libAbutment && libraryShape(c.implant.abutment!.lib!.id) !== 'none') ||
         c.kind === 'tube' ||
         c.kind === 'sleeve';
-      cyl.set([...c.center, c.r0, ...c.axis, half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
+      cyl.set([...P(c.center), c.r0, ...D(c.axis), half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
     });
     gl.uniform1i(u.uNumCyl, parts.length);
     gl.uniform4fv(u.uCyl, cyl);
-    const segOn = this.bindSegmentation();
+    const segOn = this.bindSegmentation(P, !!M);
     const scansOn = this.drawScans(cam.pos, W, H);
     const impOn = this.drawImplantMeshes(cam.pos, W, H);
     const zoneOn = this.drawZones(cam.pos, W, H);
@@ -1631,7 +1675,7 @@ export class View3D extends View {
     gl.uniform1f(u.uFar, SCAN_FAR);
     // empty-space skipping: below the lowest threshold anything visible is drawn from, a brick is empty
     // (a visible automatic segment's surface does not depend on the values: no skipping for surfaces)
-    let thr = app.vr.lo;
+    let thr = grey(app.vr.lo);
     let skip = !!this.brickTex;
     if (segOn && app.show3dSegments)
       for (const g of app.seg.segments) {
@@ -1892,7 +1936,7 @@ export class View3D extends View {
     o.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawTitle(o);
     const app = this.app;
-    const preparing = !!app.vol && !!this.gl && !!this.prog && this.texVolId !== app.vol.id;
+    const preparing = !!app.vol && !!this.gl && !!this.prog && this.texVolId !== app.times.image()?.vol.id;
     if (this.error || !app.vol || preparing) {
       o.fillStyle = '#a1a1a8';
       o.font = '13px system-ui, sans-serif';

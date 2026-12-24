@@ -206,6 +206,7 @@ export function refreshLayout() {
     segments: app.seg.segments.length,
     nerves: app.nerves.filter((n) => n.pts.length >= 2).length,
     scans: app.scans.length,
+    timeline: app.times.followUps.length,
     waxup: app.wax.model.teeth.length,
   });
   if (vol && !planOpened && !planNudged && app.mode === 'mpr') {

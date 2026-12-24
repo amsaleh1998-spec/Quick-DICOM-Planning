@@ -153,6 +153,7 @@ body {
 .m-chip-primary {
   background: #ececef;
   border-color: #ececef;
+  color: #141416;
 }
 .m-tools-info {
   margin-left: auto;

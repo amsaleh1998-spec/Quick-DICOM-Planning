@@ -20,7 +20,8 @@ export function composeSegmentation(
   const seg = app.seg;
   const colors: ([number, number, number] | null)[] = new Array(128).fill(null);
   let anyLabel = false;
-  if (app.showSegOverlay && seg.labels) {
+  // (segments are the open CBCT's: not drawn on a follow-up, which may have changed there)
+  if (app.showSegOverlay && seg.labels && !app.times.shown()) {
     for (const s of seg.segments) {
       if (s.voxels && app.segmentInSlices(s)) {
         colors[s.id] = s.color;
@@ -28,7 +29,7 @@ export function composeSegmentation(
       }
     }
   }
-  const cuts = seg.cuts;
+  const cuts = app.times.shown() ? [] : seg.cuts;
   if (!anyLabel && !cuts.length) return;
   const n = w * h;
   const lab = anyLabel ? new Uint8Array(n) : null;

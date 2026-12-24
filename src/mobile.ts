@@ -6,6 +6,7 @@ import { App } from './app';
 import { loadDicomFiles, setMaxVoxels } from './dicom';
 import { apicalDiameterOf, isTapered } from './implant';
 import { applyProjectState, readProject } from './project';
+import { mountTimelineBar } from './timelineBar';
 import { setLabelGridBudget } from './segment';
 import { setUiPreference } from './uiMode';
 import { loadPhantom } from './phantom';
@@ -173,9 +174,7 @@ function afterLoad() {
 async function openProject(file: File) {
   try {
     showLoading('Opening project…', 0.2);
-    const buf = await file.arrayBuffer();
-    showLoading('Unpacking project…', 0.5);
-    const { volume, file: pf, entries } = await readProject(buf);
+    const { volume, file: pf, entries } = await readProject(file);
     app.setVolume(volume);
     applyProjectState(app, pf, entries);
     // the desktop layout (maximized view, zoom per view) does not apply on a phone
@@ -336,7 +335,9 @@ function toggleRow(label: string, swatch: string, sub: string, on: boolean, onCh
 
 const rgb = (c: [number, number, number]) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
+const refreshTimes = mountTimelineBar(app, $('m-stage'), null);
 function refresh() {
+  refreshTimes();
   const vol = app.vol;
   const info = vol?.info;
   $('m-title').textContent = info ? (info.patientName ?? '').replace(/\^/g, ' ').trim() || info.seriesDescription || '' : '';

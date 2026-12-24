@@ -4904,3 +4904,177 @@ body.desktop-app #settings-offline {
     margin-top: -10px;
   }
 }
+
+/* ---- timeline: the CBCTs of one patient (the strip above the views: timelineBar.css) ---- */
+#tl-keys kbd,
+.fu-help kbd {
+  display: inline-block;
+  min-width: 17px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: var(--fs-xs)/15px var(--ui-font);
+  text-align: center;
+}
+#panel-timeline.drop-here {
+  outline: 2px dashed var(--border-strong);
+  outline-offset: -4px;
+}
+#tl-list .tl-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.4;
+}
+#tl-list .tl-item .name {
+  font-weight: 600;
+}
+#tl-list .tl-rulers {
+  color: #ffe14d;
+  font-size: var(--fs-xs);
+}
+.tl-warn {
+  color: #ffb86b;
+}
+#tl-edit .row {
+  flex-wrap: wrap;
+}
+
+/* adding a CBCT: where from, which jaw */
+.modal.follow-up {
+  max-width: 600px;
+}
+.fu-jaws {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+.fu-jaws button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  padding: 14px 10px 12px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.fu-jaws button svg {
+  width: 74px;
+  height: 46px;
+}
+.fu-jaws button b {
+  font-size: 14px;
+}
+.fu-jaws button span {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.fu-warn {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 184, 107, 0.4);
+  border-radius: 8px;
+  color: #ffb86b;
+  line-height: 1.45;
+}
+.fu-dates {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 8px 0;
+}
+.fu-studies {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.fu-studies label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 4px;
+}
+
+/* the alignment window (its frame: .scan-align) */
+.fu-window .sa-tabs {
+  align-items: center;
+}
+.fu-busy .bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--field);
+  overflow: hidden;
+}
+.fu-busy .bar > div {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+.fu-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.fu-pane {
+  position: relative;
+  min-width: 0;
+  background: #000;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  touch-action: none;
+  cursor: move;
+}
+.fu-pane.turn {
+  cursor: grab;
+}
+.fu-pane canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.fu-busy {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: rgba(11, 11, 12, 0.72);
+}
+.fu-busy .bar {
+  width: 260px;
+}
+.fu-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.fu-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin: 0 4px 0 8px;
+  vertical-align: -1px;
+}
+#fu-result.warn {
+  color: #ffb86b;
+}
+.scan-align.fu-window footer {
+  gap: 16px;
+}
+.scan-align.fu-window #fu-result {
+  flex: 1;
+  line-height: 1.45;
+}

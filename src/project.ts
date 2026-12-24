@@ -5,7 +5,8 @@ import { Frame, Vec2, Vec3 } from './math';
 import { Nerve, reserveNerveIds } from './nerve';
 import type { AiLayer, Cut, Segment } from './segment';
 import { Volume, VolumeInfo } from './volume';
-import { readZip, writeZip } from './zip';
+import { readZip, readZipFile, writeZip } from './zip';
+import type { FollowUp } from './timeline';
 import { Placement, Scan, ScanKind, reserveScanIds } from './scans';
 import type { Affine } from './affine';
 import type { ViewState } from './views/View';
@@ -18,6 +19,7 @@ import { repairMojibake } from './dicomText';
  *   project.json – plan, orientation and view state
  *   volume.raw   – the CBCT voxels (int16 little endian, x fastest)
  *   scans/<id>.bin – intraoral scan meshes
+ *   followups/<id>.raw – the voxels of further CBCTs of the patient (aligned on the first)
  *   ai/cls.bin, ai/margin.bin – automatic segmentation (class and margin per voxel of its grid)
  */
 const FORMAT = 'quick-dicom-planning-project';
@@ -86,9 +88,17 @@ interface ProjectFile {
     ai?: Omit<AiLayer, 'cls' | 'margin'> | null;
     /** waxup: library teeth (shaped ones' vertices in waxup/<fdi>.f32, library coordinates) */
     waxup?: SavedWaxup;
+    /** further CBCTs of the patient (voxels in followups/<id>.raw) */
+    timeline?: SavedTimeline;
     /** the surgical guide's plan (its meshes are made again from it) */
     guide?: GuidePlan | null;
   };
+}
+
+interface SavedTimeline {
+  order: number[];
+  baseName: string | null;
+  followUps: (Omit<FollowUp, 'vol'> & { dims: [number, number, number]; spacing: Vec3; info: VolumeInfo })[];
 }
 
 interface SavedWaxup {
@@ -228,6 +238,13 @@ export async function buildProject(app: App, onProgress?: (f: number) => void): 
         return meta;
       })(),
       guide: app.guidePlan,
+      timeline: app.times.active
+        ? {
+            order: app.times.order,
+            baseName: app.times.baseName,
+            followUps: app.times.followUps.map(({ vol: v, ...f }) => ({ ...f, dims: v.dims, spacing: v.spacing, info: v.info })),
+          }
+        : undefined,
       waxup: app.wax.model.teeth.length
         ? {
             library: 'generic',
@@ -248,6 +265,7 @@ export async function buildProject(app: App, onProgress?: (f: number) => void): 
     [
       { name: 'project.json', data: json },
       { name: 'volume.raw', data: raw },
+      ...app.times.followUps.map(({ id, vol: v }) => ({ name: `followups/${id}.raw`, data: new Uint8Array(v.data.buffer, v.data.byteOffset, v.data.byteLength) })),
       ...app.scans.map((sc) => ({ name: `scans/${sc.id}.bin`, data: scanBytes(sc) })),
       ...app.wax.model.teeth
         .filter((t) => t.geo !== 0)
@@ -276,8 +294,9 @@ export interface LoadedProject {
   entries: Map<string, Uint8Array>;
 }
 
-export async function readProject(buf: ArrayBuffer): Promise<LoadedProject> {
-  const entries = await readZip(buf);
+/** Read a project (from its file: also one too large to hold in one piece). */
+export async function readProject(src: ArrayBuffer | Blob): Promise<LoadedProject> {
+  const entries = src instanceof Blob ? await readZipFile(src) : await readZip(src);
   const json = entries.get('project.json');
   const raw = entries.get('volume.raw');
   if (!json || !raw) throw new Error('This ZIP is not a Quick DICOM Planning project.');
@@ -287,10 +306,31 @@ export async function readProject(buf: ArrayBuffer): Promise<LoadedProject> {
   const [nx, ny, nz] = file.volume.dims;
   if (raw.byteLength !== nx * ny * nz * 2) throw new Error('Project volume data is incomplete.');
   const data = new Int16Array(raw.buffer, raw.byteOffset, nx * ny * nz);
-  // (projects saved before character sets were supported: their names back from "ÐÐ¾Ñ…")
-  const info = { ...file.volume.info };
-  for (const k of ['patientName', 'patientId', 'seriesDescription', 'institution', 'manufacturer', 'model'] as const) info[k] = repairMojibake(info[k]);
+  const info = repairedInfo(file.volume.info);
   return { volume: new Volume([nx, ny, nz], file.volume.spacing, data, info), file, entries };
+}
+
+// (projects saved before character sets were supported: their names back from "ÐÐ¾Ñ…")
+function repairedInfo(from: VolumeInfo): VolumeInfo {
+  const info = { ...from };
+  for (const k of ['patientName', 'patientId', 'seriesDescription', 'institution', 'manufacturer', 'model'] as const) info[k] = repairMojibake(info[k]);
+  return info;
+}
+
+/** The project's further CBCTs (one whose voxels are missing or cut short is left out). */
+function restoreTimeline(app: App, saved: SavedTimeline | undefined, entries?: Map<string, Uint8Array>) {
+  if (!saved) return;
+  const list: FollowUp[] = [];
+  for (const { dims, spacing, info, ...f } of saved.followUps) {
+    const raw = entries?.get(`followups/${f.id}.raw`);
+    const n = dims[0] * dims[1] * dims[2];
+    if (!raw || raw.byteLength !== n * 2) {
+      console.warn('[project] a follow-up CBCT is incomplete', f.id);
+      continue;
+    }
+    list.push({ ...f, vol: new Volume(dims, spacing, new Int16Array(raw.buffer, raw.byteOffset, n), info) });
+  }
+  app.times.restore(list, saved.order, saved.baseName);
 }
 
 /**
@@ -379,6 +419,7 @@ export function applyProjectState(app: App, file: ProjectFile, entries?: Map<str
   app.activeScanId = st.activeScanId ?? null;
   app.showScanContours = st.showScanContours ?? true;
   restoreWaxup(app, st.waxup, entries);
+  restoreTimeline(app, st.timeline, entries);
   app.guidePlan = st.guide ?? null;
   app.onGuideRestored();
   app.resetHistory();

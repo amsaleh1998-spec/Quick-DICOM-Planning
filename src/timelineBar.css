@@ -1,0 +1,71 @@
+/* ---- timeline: the CBCTs of one patient ---- */
+.timeline-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 32px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 0;
+  background: var(--bg);
+}
+.has-timeline > .layout {
+  top: 32px;
+}
+.tl-chips {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.timeline-bar button {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  font-size: var(--fs-sm, 12px);
+  white-space: nowrap;
+}
+.timeline-bar .tl-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+}
+.timeline-bar .tl-chip span {
+  font-size: var(--fs-xs, 11px);
+}
+.timeline-bar .tl-chip.on {
+  background: var(--titanium, #ececef);
+  border-color: transparent;
+  color: var(--on-accent, #141416);
+}
+.timeline-bar .tl-step {
+  width: 28px;
+  padding: 0;
+  font-size: 17px;
+  line-height: 1;
+}
+.timeline-bar .tl-keys {
+  flex: none;
+  margin-left: 4px;
+  font-size: var(--fs-xs, 11px);
+}
+.timeline-bar .tl-add {
+  margin-left: auto;
+}
+.timeline-bar kbd {
+  display: inline-block;
+  min-width: 17px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong, #46464c);
+  border-radius: 4px;
+  background: var(--panel-2, #232326);
+  color: var(--text);
+  font: var(--fs-xs, 11px)/15px var(--ui-font, system-ui);
+  text-align: center;
+}
+#m-stage .tl-keys {
+  display: none;
+}

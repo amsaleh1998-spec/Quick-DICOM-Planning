@@ -34,6 +34,8 @@ export function makeTestSeries({
   // Specific Character Set (0008,0005), e.g. 'ISO_IR 192'; the patient name may then be given as
   // bytes (a Buffer) in that set
   charset = null,
+  // Study Date (0008,0020), YYYYMMDD
+  studyDate = null,
 } = {}) {
   const pat = { name: 'Test^Loader', id: 'PAT-0042', birth: '19800615', sex: 'F', ...(patient ?? {}) };
   const files = [];
@@ -136,6 +138,7 @@ export function makeTestSeries({
     const nameValue = typeof pat.name === 'string' ? pat.name : pat.name.length % 2 ? Buffer.concat([pat.name, Buffer.from(' ')]) : pat.name;
     const ds = Buffer.concat([
       ...(charset ? [el(0x0008, 0x0005, 'CS', charset)] : []),
+      ...(studyDate ? [el(0x0008, 0x0020, 'DA', studyDate)] : []),
       el(0x0008, 0x0060, 'CS', 'CT'),
       el(0x0008, 0x103e, 'LO', description),
       el(0x0008, 0x0070, 'LO', 'Synthetic Imaging Inc.'),

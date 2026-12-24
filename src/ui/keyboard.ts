@@ -21,6 +21,18 @@ window.addEventListener('keydown', (e) => {
     void pickAndOpen('files');
     return;
   }
+  // [ and ]: the CBCT before / after in the timeline (also with a slider still focused; by their place
+  // on the keyboard too, where the characters need another key)
+  const back = e.key === '[' || (e.code === 'BracketLeft' && !e.altKey), on = e.key === ']' || (e.code === 'BracketRight' && !e.altKey);
+  if ((back || on) && !e.metaKey && !(e.ctrlKey && !e.altKey) && app.times.active) {
+    const t = e.target as HTMLElement;
+    const typing = /^(SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable || (t instanceof HTMLInputElement && !/^(range|checkbox|radio|button|color)$/.test(t.type));
+    if (!typing && !document.querySelector('.modal-backdrop:not([style*="display: none"])')) {
+      e.preventDefault();
+      app.stepTime(back ? -1 : 1);
+      return;
+    }
+  }
   if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) return;
   if (nudgeTooth(e)) return;
   // a keyboard command is a step of its own (e.g. Del right after placing an implant)

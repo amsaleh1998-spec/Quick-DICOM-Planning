@@ -14,6 +14,8 @@ import { profileAt } from '../safety';
 import { ImplantEditor } from './implantEdit';
 import { Vec3, add, cross, distToSegment2, dot, length, normalize, scale, sub } from '../math';
 import { CropSpec, SlabSpec, samplePlane, windowToBytes } from '../render';
+import { applyV, rotV } from '../affine';
+import { cropThrough, slabThrough, toBaseGrey } from '../timeline';
 
 export type Pt = [number, number];
 
@@ -531,7 +533,7 @@ export abstract class View {
     if (!this.measureKind) return [];
     const out: { m: Measurement; a: Pt; b: Pt }[] = [];
     for (const m of this.app.measurements) {
-      if (m.kind !== this.measureKind) continue;
+      if (m.kind !== this.measureKind || !this.app.measurementShown(m)) continue;
       const a = this.measureScreen(m.a);
       const b = this.measureScreen(m.b);
       if (a && b) out.push({ m, a, b });
@@ -720,7 +722,7 @@ export abstract class View {
       this.valuesKey = '';
       this.composeKey = '';
     } else {
-      const fullKey = `${key}|${this.imgW}x${this.imgH}|${this.app.vol!.id}`;
+      const fullKey = `${key}|${this.imgW}x${this.imgH}|${this.app.vol!.id}|${this.app.times.key()}`;
       this.wantKey = fullKey;
       if (fullKey !== this.valuesKey || !this.values) this.updateValues(fullKey);
       // (the values shown: for an earlier geometry while a worker computes the current one)
@@ -837,6 +839,12 @@ export abstract class View {
     return this.title;
   }
 
+  /** "T1 · " when there are several CBCTs of the patient. */
+  protected timeTag(): string {
+    const p = this.app.times.active ? this.app.times.shownPoint() : null;
+    return p ? `${p.label.length > 14 ? `${p.label.slice(0, 13)}…` : p.label} · ` : '';
+  }
+
   /**
    * Title in the view's colour, then its status in grey – on the title's line or under it, never under
    * other controls. Each sits on a dark plate, so it reads over bright bone as well; a title too long
@@ -848,8 +856,10 @@ export abstract class View {
     o.font = `600 12px ${UI_FONT}`;
     const sp = this.headerSpace();
     const room = sp.end1 - 8 - 6;
-    let title = this.title;
-    if (o.measureText(title).width > room) title = this.shortTitle();
+    // (with follow-ups: which CBCT this is comes first)
+    const time = this.timeTag();
+    let title = time + this.title;
+    if (o.measureText(title).width > room) title = time + this.shortTitle();
     title = ellipsize(o, title, room);
     const tw = o.measureText(title).width;
     if (title) {
@@ -1508,7 +1518,12 @@ export abstract class PlaneView extends View {
     const k = 1 / this.imgScale;
     const p0 = this.screenToWorld([0.5 * k, 0.5 * k], pl)!;
     const s = this.vs.scale * k;
-    samplePlane(this.app.vol!, out, w, h, p0, scale(pl.u, s), scale(pl.v, s), this.crop(), this.slab(), this.app.vol!.min);
+    const im = this.app.times.image()!;
+    if (!im.inv) return samplePlane(im.vol, out, w, h, p0, scale(pl.u, s), scale(pl.v, s), this.crop(), this.slab(), im.vol.min);
+    // a follow-up: the same plane in its own world, its values on the open CBCT's scale
+    const M = im.inv;
+    samplePlane(im.vol, out, w, h, applyV(M, p0), scale(rotV(M, pl.u), s), scale(rotV(M, pl.v), s), cropThrough(M, this.crop()), slabThrough(M, this.slab()), im.vol.min);
+    toBaseGrey(im, out);
   }
 
   protected composeExtraKey() {

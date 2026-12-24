@@ -20,6 +20,7 @@ import { refreshWaxup } from './ui/waxLoad';
 import { refreshGuide } from './ui/guideLoad';
 import { refreshSegmentsPanel } from './ui/segmentsPanel';
 import { refreshNervesPanel } from './ui/nervesPanel';
+import { refreshTimeline } from './ui/timelinePanel';
 import { refreshScanUi } from './ui/scansPanel';
 import { refreshViewSettings } from './ui/viewSettings';
 import { refreshUndo } from './ui/undoUi';
@@ -103,6 +104,7 @@ function refreshUi() {
   refreshSegmentsPanel();
   refreshNervesPanel();
   refreshScanUi();
+  refreshTimeline();
   refreshObjects();
   syncSliders();
 }

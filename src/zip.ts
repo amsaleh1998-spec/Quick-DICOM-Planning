@@ -28,8 +28,10 @@ export interface ZipEntry {
   data: Uint8Array;
 }
 
-/** Build a ZIP archive (deflated when the browser supports it). */
-export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => void): Promise<Blob> {
+const U32 = 0xffffffff;
+
+/** Build a ZIP archive (deflated when the browser supports it; ZIP64 where it grows past 4 GB – `farFrom`, smaller in the tests). */
+export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => void, farFrom = U32): Promise<Blob> {
   const parts: BlobPart[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
@@ -62,12 +64,16 @@ export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => 
     lh.setUint32(22, e.data.length, true);
     lh.setUint16(26, name.length, true);
     lh.setUint16(28, 0, true);
-    parts.push(lh.buffer, name as BlobPart, body as BlobPart);
+    // (as a Blob of its own: the browser may keep it on disk while the next one is packed)
+    parts.push(lh.buffer, name as BlobPart, new Blob([body as BlobPart]));
 
+    // an entry that starts past 4 GB: its place in a ZIP64 field
+    const far = offset >= farFrom;
+    const extra = far ? 12 : 0;
     const ch = new DataView(new ArrayBuffer(46));
     ch.setUint32(0, 0x02014b50, true);
     ch.setUint16(4, 20, true);
-    ch.setUint16(6, 20, true);
+    ch.setUint16(6, far ? 45 : 20, true);
     ch.setUint16(8, 0x0800, true);
     ch.setUint16(10, method, true);
     ch.setUint16(12, dosTime, true);
@@ -76,22 +82,48 @@ export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => 
     ch.setUint32(20, body.length, true);
     ch.setUint32(24, e.data.length, true);
     ch.setUint16(28, name.length, true);
-    ch.setUint32(42, offset, true);
-    const c = new Uint8Array(46 + name.length);
+    ch.setUint16(30, extra, true);
+    ch.setUint32(42, far ? U32 : offset, true);
+    const c = new Uint8Array(46 + name.length + extra);
     c.set(new Uint8Array(ch.buffer), 0);
     c.set(name, 46);
+    if (far) {
+      const x = new DataView(c.buffer, 46 + name.length);
+      x.setUint16(0, 1, true);
+      x.setUint16(2, 8, true);
+      x.setBigUint64(4, BigInt(offset), true);
+    }
     central.push(c);
     offset += 30 + name.length + body.length;
     onProgress?.((i + 1) / entries.length);
   }
   const cdSize = central.reduce((a, c) => a + c.length, 0);
+  const tail: ArrayBuffer[] = [];
+  const farEnd = offset >= farFrom;
+  if (farEnd) {
+    // the ZIP64 end record and where it is
+    const z = new DataView(new ArrayBuffer(56));
+    z.setUint32(0, 0x06064b50, true);
+    z.setBigUint64(4, 44n, true);
+    z.setUint16(12, 45, true);
+    z.setUint16(14, 45, true);
+    z.setBigUint64(24, BigInt(entries.length), true);
+    z.setBigUint64(32, BigInt(entries.length), true);
+    z.setBigUint64(40, BigInt(cdSize), true);
+    z.setBigUint64(48, BigInt(offset), true);
+    const l = new DataView(new ArrayBuffer(20));
+    l.setUint32(0, 0x07064b50, true);
+    l.setBigUint64(8, BigInt(offset + cdSize), true);
+    l.setUint32(16, 1, true);
+    tail.push(z.buffer, l.buffer);
+  }
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
   end.setUint16(8, entries.length, true);
   end.setUint16(10, entries.length, true);
   end.setUint32(12, cdSize, true);
-  end.setUint32(16, offset, true);
-  return new Blob([...parts, ...(central as BlobPart[]), end.buffer], { type: 'application/zip' });
+  end.setUint32(16, farEnd ? U32 : offset, true);
+  return new Blob([...parts, ...(central as BlobPart[]), ...tail, end.buffer], { type: 'application/zip' });
 }
 
 /** Read all entries of a ZIP archive. */
@@ -145,12 +177,15 @@ export async function isZipFile(file: Blob): Promise<boolean> {
   return b.getUint32(0, true) === 0x04034b50;
 }
 
-/**
- * List a ZIP archive's entries as File objects without reading the whole archive into memory:
- * stored entries are lazy slices of the original file, deflated ones are inflated one by one.
- * Supports ZIP64 (archives over 4 GB or with more than 65535 entries).
- */
-export async function zipEntriesAsFiles(file: Blob): Promise<File[]> {
+interface Ent {
+  name: string;
+  method: number;
+  csize: number;
+  local: number;
+}
+
+/** The archive's directory (also of ZIP64 archives), read from its end. */
+async function zipDirectory(file: Blob): Promise<Ent[]> {
   const size = file.size;
   const tailLen = Math.min(size, 65557 + 20 + 56);
   const tailStart = size - tailLen;
@@ -180,12 +215,6 @@ export async function zipEntriesAsFiles(file: Blob): Promise<File[]> {
   }
   const cd = new DataView(await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
   const dec = new TextDecoder();
-  interface Ent {
-    name: string;
-    method: number;
-    csize: number;
-    local: number;
-  }
   const ents: Ent[] = [];
   let p = 0;
   for (let i = 0; i < count && p + 46 <= cd.byteLength; i++) {
@@ -215,21 +244,51 @@ export async function zipEntriesAsFiles(file: Blob): Promise<File[]> {
     if (!name.endsWith('/')) ents.push({ name, method, csize, local });
     p = eEnd + commentLen;
   }
+  return ents;
+}
+
+/** An entry's bytes as they are in the archive. */
+async function zipBody(file: Blob, en: Ent): Promise<Blob> {
+  const lh = new DataView(await file.slice(en.local, en.local + 30).arrayBuffer());
+  if (lh.getUint32(0, true) !== 0x04034b50) throw new Error('Corrupt ZIP entry');
+  const start = en.local + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+  return file.slice(start, start + en.csize);
+}
+
+const inflated = (raw: Blob) => new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw') as unknown as TransformStream<Uint8Array, Uint8Array>));
+
+/** Read all entries of an archive from its file, one after the other (it may be larger than one buffer can be). */
+export async function readZipFile(file: Blob): Promise<Map<string, Uint8Array>> {
+  const out = new Map<string, Uint8Array>();
+  for (const en of await zipDirectory(file)) {
+    const raw = await zipBody(file, en);
+    if (en.method === 0) out.set(en.name, new Uint8Array(await raw.arrayBuffer()));
+    else if (en.method === 8) {
+      if (typeof DecompressionStream === 'undefined') throw new Error('This browser cannot decompress the project file');
+      out.set(en.name, new Uint8Array(await inflated(raw).arrayBuffer()));
+    } else throw new Error(`Unsupported ZIP compression method ${en.method}`);
+  }
+  return out;
+}
+
+/**
+ * List a ZIP archive's entries as File objects without reading the whole archive into memory:
+ * stored entries are lazy slices of the original file, deflated ones are inflated one by one.
+ * Supports ZIP64 (archives over 4 GB or with more than 65535 entries).
+ */
+export async function zipEntriesAsFiles(file: Blob): Promise<File[]> {
+  const ents = await zipDirectory(file);
   const out: File[] = [];
   // local headers may carry different extra fields than the directory: read each one
   const BATCH = 64;
   for (let i = 0; i < ents.length; i += BATCH) {
     const part = await Promise.all(
       ents.slice(i, i + BATCH).map(async (en) => {
-        const lh = new DataView(await file.slice(en.local, en.local + 30).arrayBuffer());
-        if (lh.getUint32(0, true) !== 0x04034b50) throw new Error('Corrupt ZIP entry');
-        const start = en.local + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
-        const raw = file.slice(start, start + en.csize);
+        const raw = await zipBody(file, en);
         const base = en.name.split('/').pop() || en.name;
         if (en.method === 0) return new File([raw], base);
         if (en.method === 8) {
-          const s = raw.stream().pipeThrough(new DecompressionStream('deflate-raw') as unknown as TransformStream<Uint8Array, Uint8Array>);
-          return new File([await new Response(s).blob()], base);
+          return new File([await inflated(raw).blob()], base);
         }
         throw new Error(`Unsupported ZIP compression method ${en.method}`);
       }),

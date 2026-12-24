@@ -7,6 +7,7 @@ import { CropSpec, Voxels, sampleLine } from './render';
 
 export type PanoMsg =
   | { type: 'volume'; id: number; data: Int16Array; dims: [number, number, number]; spacing: [number, number, number] }
+  | { type: 'drop'; id: number }
   | {
       type: 'job';
       id: number;
@@ -24,16 +25,19 @@ export type PanoMsg =
       bg: number;
     };
 
-let vol: (Voxels & { id: number }) | null = null;
+/** the volumes handed over (the open CBCT and its follow-ups) */
+const vols = new Map<number, Voxels>();
 
 self.onmessage = (e: MessageEvent<PanoMsg>) => {
   const m = e.data;
   if (m.type === 'volume') {
     const [nx, ny, nz] = m.dims;
-    vol = { id: m.id, data: m.data, nx, ny, nz, spacing: m.spacing };
+    vols.set(m.id, { data: m.data, nx, ny, nz, spacing: m.spacing });
     return;
   }
-  if (!vol || vol.id !== m.volId) {
+  if (m.type === 'drop') return void vols.delete(m.id);
+  const vol = vols.get(m.volId);
+  if (!vol) {
     postMessage({ id: m.id, error: 'the volume is not here' });
     return;
   }

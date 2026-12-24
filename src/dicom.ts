@@ -81,9 +81,18 @@ export interface PatientGroup {
   preview: () => Promise<{ width: number; height: number; data: Uint8ClampedArray } | null>;
 }
 
+/** A volume among several from different days (the largest of its day). */
+export interface StudyGroup {
+  studyDate: string;
+  description: string;
+  slices: number;
+}
+
 export interface LoadOptions {
   /** Called when the files hold scans of more than one patient: the index to open, or null to cancel. */
   choosePatient?: (patients: PatientGroup[]) => Promise<number | null>;
+  /** Called when the files hold volumes from more than one day (without it the largest one is taken): the index to open, or null to cancel. */
+  chooseStudy?: (studies: StudyGroup[]) => Promise<number | null>;
 }
 
 /** Thrown when the user cancels the choice of patient. */
@@ -473,6 +482,21 @@ export async function loadDicomFiles(files: File[], progress: LoadProgress, opts
     candidates = byPatient.get(keys[pick])!;
   }
   let series = candidates.sort((a, b) => b.length - a.length)[0];
+  if (opts.chooseStudy) {
+    // the largest volume of each day (scouts and single images aside), from the first day to the last
+    const days = new Map<string, Slice[]>();
+    for (const g of candidates) {
+      const d = g[0].info.studyDate ?? '';
+      if (g.length >= Math.max(2, series.length * 0.2) && !days.has(d)) days.set(d, g);
+    }
+    if (days.size > 1) {
+      const keys = [...days.keys()].sort();
+      progress('Reading files', 1);
+      const pick = await opts.chooseStudy(keys.map((d) => ({ studyDate: d, description: days.get(d)![0].info.seriesDescription ?? '', slices: days.get(d)!.length })));
+      if (pick === null) throw new LoadCancelled();
+      series = days.get(keys[pick])!;
+    }
+  }
   if (series.length < 2) throw new Error('Need a volume (at least 2 slices); found only single images.');
 
   const ref = series[0];

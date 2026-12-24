@@ -338,9 +338,7 @@ export async function openProject(file: File): Promise<string | null> {
   if (!(await askToSave())) return ((pendingRecent = null), null);
   try {
     showLoading('Opening project…', 0.2);
-    const buf = await file.arrayBuffer();
-    showLoading('Unpacking project…', 0.5);
-    const { volume, file: pf, entries } = await readProject(buf);
+    const { volume, file: pf, entries } = await readProject(file);
     if (projectHasWaxup(pf)) {
       showLoading('Loading the tooth library…', 0.8);
       await ensureLibrary();
@@ -789,11 +787,15 @@ window.addEventListener('dragleave', () => {
     drop.classList.add('hidden');
   }
 });
+const dropDone = () => {
+  dragDepth = 0;
+  drop.classList.add('hidden');
+};
+window.addEventListener('qdp-drop-taken', dropDone); // (dropped on the Timeline panel)
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
-  dragDepth = 0;
-  drop.classList.add('hidden');
+  dropDone();
   if (!e.dataTransfer) return;
   // both read the items synchronously (they are gone after the first await)
   const handles = handlesFromDrop(e.dataTransfer);

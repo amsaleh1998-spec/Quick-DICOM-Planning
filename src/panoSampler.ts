@@ -20,6 +20,9 @@ export interface PanoJob {
   bg: number;
 }
 
+/** All the copies together (the open CBCT and its follow-ups: quick to switch). */
+const MAX_COPIES = 640 * 1024 * 1024;
+
 /** The workers' copy only up to this size (bytes); larger volumes stay on the main thread. */
 const MAX_COPY = 256 * 1024 * 1024;
 
@@ -27,7 +30,8 @@ type Pending = { resolve: (a: Float32Array) => void; reject: (e: Error) => void 
 
 export class PanoSampler {
   private workers: Worker[] = [];
-  private volId = -1;
+  /** the volumes the workers have (last used last) and their size */
+  private sent = new Map<number, number>();
   private pending = new Map<number, Pending>();
   private nextId = 1;
   private broken = false;
@@ -66,10 +70,20 @@ export class PanoSampler {
     }
   }
 
-  /** Hand the volume to the workers (once per volume). */
+  /** Hand the volume to the workers (once, while there is room for it). */
   private sendVolume(vol: Volume) {
-    if (this.volId === vol.id) return;
-    this.volId = vol.id;
+    const had = this.sent.get(vol.id);
+    this.sent.delete(vol.id);
+    this.sent.set(vol.id, vol.data.byteLength);
+    if (had !== undefined) return;
+    let total = 0;
+    for (const b of this.sent.values()) total += b;
+    for (const [id, b] of this.sent) {
+      if (total <= MAX_COPIES || id === vol.id) break;
+      total -= b;
+      this.sent.delete(id);
+      for (const w of this.workers) w.postMessage({ type: 'drop', id } satisfies PanoMsg);
+    }
     const base = { type: 'volume' as const, id: vol.id, dims: [vol.nx, vol.ny, vol.nz] as [number, number, number], spacing: [...vol.spacing] as [number, number, number] };
     if (shareable()) {
       // one copy in shared memory, read by every worker (the volume's own array stays as it is:

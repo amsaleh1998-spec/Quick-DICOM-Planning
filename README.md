@@ -30,8 +30,8 @@ Everything runs locally in the browser – no data is uploaded anywhere.
   a narrow window). In a narrow window what does not fit
   moves into a **⋯ More** menu next to Settings – window / level first, then *Clear*, then *Ruler* – and comes back
   when the window is wider; the bar never wraps.
-- **Left rail**: one side panel at a time – Reorient (step ①), Curve, Implants, Nerves (step ②), Segments and Scans
-  (both steps). Click the open icon again (or the arrow at the bottom) to hide the panel and give the views the full
+- **Left rail**: one side panel at a time – Reorient (step ①), Curve, Implants, Nerves (step ②), Segments, Scans and
+  Timeline (both steps). Click the open icon again (or the arrow at the bottom) to hide the panel and give the views the full
   width. Each panel lists its objects (eye = show / hide) and below that the settings of the selected one; rarely used
   options sit in collapsed sections.
 - **Guided planning**: ② Plan starts on the Curve panel, already drawing the panoramic curve (click along the arch in
@@ -968,6 +968,41 @@ The 3D view with clean-up tools – in the dual scan window, and for any scan (S
 - *Undo* / *Redo* (Ctrl+Z / Ctrl+Y) inside the editor; leaving with changes asks once more. An applied edit of a
   scan is one step of the app's undo.
 
+## Timeline: several CBCTs of one patient
+
+Follow a patient over time – e.g. how a cyst changes from T0 to 6 months, 1 year and 2 years later. **Timeline panel →
+*Add a CBCT…*** (or **Open → *Add a CBCT of this patient…***, or drop it on the panel) adds as many as you like, from
+DICOM files, a folder, a ZIP or a saved project. Files that hold several study dates offer all of them at once. The
+CBCT opened first stays the one the plan is made on.
+
+- **Which jaw should match?** The mouth is never open by the same amount twice, so only one jaw can match everywhere:
+  choose **Maxilla to maxilla** or **Mandible to mandible** (or *Align by hand*). A warning shows when the name, ID or
+  date of birth differ from the open CBCT, or when it is the same scan again.
+- **Automatic alignment** – finds the chosen jaw of the open CBCT in the new one, however the head was held, with
+  other grey values or another field of view, and without any segmentation (with the automatic segmentation it goes by
+  that jaw's bone and teeth; without it by everything on the jaw's side of the *bite* line, which can be dragged if it
+  is not between the teeth). What changed – a cyst, a new filling – is left out of the fit. It takes a few seconds,
+  beside the page.
+- **Check it** on three slices with both scans over each other: the open one warm, the new one cool, grey where they
+  agree. The other jaw usually does not match – that is the mouth's opening. If less than 70 % of the jaw's bone surface
+  lies within 0.5 mm, it says it is **not sure**.
+- **By hand**: drag to move, Shift+drag (or *Turn*) to turn around the crosshair, arrow keys for 0.1 mm (Shift 1 mm).
+  *Fine-tune* starts from there and brings it exactly onto the maxilla or the mandible. Undo with Ctrl+Z.
+- **[ and ]** switch to the CBCT before / after at exactly the same place, in every view (slices, panoramic,
+  cross-sections, 3D) and while you scroll; the bar above the views does the same with a click. The grey values are
+  brought to the open CBCT's scale, so the same window shows the same tissue alike.
+- The time points are sorted by study date and called T0, T1, T2 … with the time since the first; they can be renamed,
+  moved, aligned again and removed (undo brings them back).
+- **Rulers** belong to the CBCT they were made on and are listed per time point in the panel, to compare e.g. a
+  cyst's diameter. Implants, nerves and scans are shown on every CBCT. Segments belong to the open one – the
+  segmentation and nerve tools switch back to it, and the report shows it.
+- Nothing is resampled: each CBCT keeps its own voxels. They are saved in the project (which grows accordingly), and
+  *Apply rotate + crop* takes them along.
+- Measured on made-up follow-ups with known positions (`tests/unit/cbctAlign.test.ts`; another head position, the mouth
+  further open, another grey scale, a growing cyst): within 0.25 mm. Real follow-ups with metal or movement can be less
+  exact – **always check the fit** before comparing sizes.
+- Try it with the demo: *Timeline → Demo follow-ups → Add two* (a cyst in the lower jaw that grows).
+
 ## Export DICOM
 
 **Export ▾ → DICOM series (ZIP)** writes the CBCT volume as it is in the app – also after *Apply rotate + crop* –
@@ -1285,6 +1320,8 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/colors.ts` | Colours shared by the views and the CSS (the panoramic curve) |
 | `src/affine.ts` | Rigid / affine transforms (always loaded: projects, scans, the waxup) |
 | `src/autoAlign.ts`, `src/alignTargets.ts`, `src/alignWorker.ts`, `src/autoAlignApp.ts` | Automatic scan alignment: the scan's crowns, the search over both jaws (in a worker), the crowns and enamel edges in the CBCT, the matched teeth |
+| `src/timeline.ts`, `src/timelineBar.ts`, `src/ui/timelinePanel.ts`, `src/ui/followUpUi.ts` | Timeline: the patient's CBCTs, which one is shown and how it is sampled; the bar above the views; the panel; adding a CBCT and its alignment window (loaded when first used) |
+| `src/cbctAlign.ts`, `src/cbctJaw.ts`, `src/cbctAlignWorker.ts`, `src/demoFollowUp.ts` | Automatic alignment of a follow-up CBCT: the search and fit on the grey values, the region of one jaw, its worker; the demo's made-up follow-ups |
 | `src/register.ts`, `src/alignUi.ts`, `src/meshViewer.ts`, `src/meshgl.ts` | Scan alignment: point pairs (Horn), k-d tree ICP, automatic surface matching; placement dialog and two-pane alignment workspace; WebGL mesh rendering |
 | `src/views/scanContours.ts` | Scan outlines in planar views and the panoramic |
 | `src/stl.ts`, `src/exportStl.ts` | STL export: marching-tetrahedra iso-surfaces, cavity filling, cone/tube solids, binary STL writer, export dialog |
@@ -1297,6 +1334,8 @@ static – scans are processed in the visitor's browser and never uploaded.
 - Not decoded yet: JPEG Extended 12-bit (.51), HTJ2K, deflated transfer syntax and colour images – convert first, e.g.
   `gdcmconv --raw in.dcm out.dcm`.
 - Very large volumes (> ~260 M voxels) are downsampled ×2 on load to fit in browser memory.
+- Every CBCT of a timeline stays in memory at full size (0.2–0.5 GB each for large fields of view): many large ones need a
+  computer with enough memory.
 - Segmentation labels use the same grid as the 3D texture (≤ 48 M voxels), so very large scans are segmented at reduced
   resolution.
 - The automatic segmentation needs a desktop browser; without WebGPU it runs on the CPU and can take a long time for

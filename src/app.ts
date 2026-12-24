@@ -1,3 +1,4 @@
+import { Timeline } from './timeline';
 import { ArchCurve } from './curve';
 import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, PIN_DEFAULT, SLEEVE_TUBE_WALL, TUBE_DEFAULT, apexOf, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
 import { LibMesh, MeshFrame, abutmentsFor, anySleeve, findAbutment, findModel, findPin, findSleeve, libraryShape, meshInFrame, meshOf, meshRadius, pinSleeveId, sleevesFor } from './implantLibrary';
@@ -67,6 +68,8 @@ export interface Measurement {
   kind: 'plane' | 'pano';
   a: Vec3;
   b: Vec3;
+  /** the follow-up CBCT it was measured on (none: the open one) – shown on that one only */
+  time?: number;
 }
 let nextMeasurementId = 1;
 
@@ -108,6 +111,11 @@ export interface GuideTool {
 
 export class App {
   vol: Volume | null = null;
+  /** the follow-up CBCTs aligned on this one, and which of them is shown */
+  readonly times = new Timeline(
+    () => this.vol,
+    () => this.changed(),
+  );
   /** Origin of the planning/crop frame (volume centre). */
   O: Vec3 = [0, 0, 0];
   /** Orientation frame, changed by Ctrl+Alt rotation in the MPR views. */
@@ -358,6 +366,7 @@ export class App {
 
   setVolume(vol: Volume) {
     this.vol = vol;
+    this.times.clear();
     this.projectFile = null; // another scan: saved to a new file
     this.projectPath = null;
     this.O = vol.center;
@@ -566,8 +575,11 @@ export class App {
     const ai: AiLayer | null = oldAi && { ...oldAi, toWorld: composeAffine(oldToNew, oldAi.toWorld ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]) };
     const { activeSegId, activeNerveId, showUnsegmented, show3dSegments, showSegOverlay, cutDepth } = this;
 
+    const times = { list: Timeline.moved(this.times.followUps, oldToNew, composeAffine), order: this.times.order, name: this.times.baseName, shown: this.times.shownId };
     const { projectFile, projectPath } = this; // the same plan: still saved to its file
     this.setVolume(nv);
+    this.times.restore(times.list, times.order, times.name);
+    this.times.shownId = times.shown;
     this.projectFile = projectFile;
     this.projectPath = projectPath;
     this.X = X2;
@@ -1202,6 +1214,45 @@ export class App {
     return this.history.redo();
   }
 
+  // ---- timeline (follow-up CBCTs) -----------------------------------------------
+
+  /** Show the CBCT before (-1) / after (+1) the one shown. */
+  stepTime(d: -1 | 1) {
+    if (!this.times.active) return;
+    this.cancelPendingMeasurement();
+    if (this.times.step(d)) this.afterTimeShown();
+    else this.onStatus(`${this.times.shownPoint()?.label ?? ''} is the ${d < 0 ? 'first' : 'last'} CBCT of the timeline.`);
+  }
+
+  showTime(id: number) {
+    this.cancelPendingMeasurement();
+    if (this.times.show(id)) this.afterTimeShown();
+  }
+
+  private afterTimeShown() {
+    // (picking segments and tracing nerves work on the open CBCT)
+    if (this.times.shown() && this.segTool) this.setSegToolOff();
+    if (this.selectedMeasurementId !== null && !this.measurementShown(this.measurements.find((m) => m.id === this.selectedMeasurementId))) this.selectedMeasurementId = null;
+    this.hoverMeasurementId = null;
+    this.onTimeShown();
+  }
+  private setSegToolOff() {
+    this.segTool = null;
+    this.cutDraft = null;
+  }
+  /** Back to the open CBCT, for what works on its own grey values. */
+  toPlanned(why: string) {
+    if (!this.times.shown()) return;
+    this.times.shownId = 0;
+    this.onStatus(`Back to ${this.times.shownPoint()?.label ?? 'the open CBCT'}, the CBCT the plan is made on. ${why}`);
+    this.changed();
+  }
+  /** Rulers belong to the CBCT they were measured on. */
+  measurementShown(m: Measurement | undefined): boolean {
+    return !!m && (m.time ?? 0) === (this.times.shown()?.id ?? 0);
+  }
+  onTimeShown: () => void = () => {};
+
   // ---- implant visibility -------------------------------------------------------
 
   setImplantHidden(id: number, hidden: boolean) {
@@ -1585,6 +1636,7 @@ export class App {
     this.cutDraft = null;
     this.segTool = t;
     if (t) {
+      this.toPlanned('The segment and nerve tools work on it.');
       this.cancelPendingMeasurement();
       this.ruler = false;
       this.placing = null;
@@ -1796,6 +1848,7 @@ export class App {
     only: number[] | null = null,
     done?: (nerves: ('right' | 'left')[]) => void,
   ): Segment[] {
+    this.toPlanned('The segments are made on it.');
     const seg = this.seg;
     // segments, nerves from the canal and the canal's removal: one undo step
     this.commitHistory();
@@ -1983,6 +2036,8 @@ export class App {
 
   addMeasurement(kind: 'plane' | 'pano', w: Vec3): Measurement {
     const m: Measurement = { id: nextMeasurementId++, kind, a: w, b: w };
+    const f = this.times.shown();
+    if (f) m.time = f.id;
     this.measurements.push(m);
     return m;
   }
@@ -2081,7 +2136,7 @@ export class App {
       this.onCursor('');
       return;
     }
-    const v = this.vol.sample(w, NaN);
+    const v = this.times.valueAt(w);
     const f = toFrame(w, this.O, this.frame);
     const segName = this.seg.segmentById(this.seg.labelAt(w[0], w[1], w[2]))?.name;
     this.onCursor(

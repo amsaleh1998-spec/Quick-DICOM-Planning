@@ -12,6 +12,8 @@ import { Nerve, reserveNerveIds } from './nerve';
 import { Scan, meshId, reserveScanIds } from './scans';
 import type { AiLayer, Cut, Segment } from './segment';
 import type { Affine } from './affine';
+import type { FollowUp } from './timeline';
+import type { Volume } from './volume';
 import type { WaxTooth, Waxup } from './waxup/waxup';
 
 type SavedImplant = Omit<Implant, 'hidden' | 'abutmentHidden' | 'tubeHidden' | 'sleeveHidden'>;
@@ -211,6 +213,30 @@ function guide(app: App): Channel {
   };
 }
 
+function timeline(app: App): Channel {
+  // the CBCTs themselves are kept by reference: a removed follow-up can come back
+  const vols = new Map<number, Volume>();
+  type Saved = { list: (Omit<FollowUp, 'vol'> & { volRef: number })[]; order: number[]; name: string | null };
+  return {
+    label: 'timeline',
+    key() {
+      const t = app.times;
+      for (const f of t.followUps) vols.set(f.vol.id, f.vol);
+      const st: Saved = { list: t.followUps.map(({ vol, ...f }) => ({ ...f, volRef: vol.id })), order: t.order, name: t.baseName };
+      return JSON.stringify(st);
+    },
+    restore(key) {
+      const st = JSON.parse(key) as Saved;
+      app.times.restore(
+        st.list.filter((f) => vols.has(f.volRef)).map(({ volRef, ...f }) => ({ ...f, vol: vols.get(volRef)! })),
+        st.order,
+        st.name,
+      );
+      app.changed();
+    },
+  };
+}
+
 export function planHistory(app: App): History {
   return new History({
     guide: guide(app),
@@ -221,5 +247,6 @@ export function planHistory(app: App): History {
     segments: segments(app),
     scans: scans(app),
     waxup: waxup(app),
+    timeline: timeline(app),
   });
 }

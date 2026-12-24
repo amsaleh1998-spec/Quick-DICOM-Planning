@@ -1,0 +1,133 @@
+// Timeline panel: the CBCTs of one patient (T0, T1 …) – add, show, rename, order, align again, remove.
+// The reading and the alignment window load with the first use (followUpUi.ts).
+
+import { formatDicomDate } from '../dicomMeta';
+import { filesFromDataTransfer } from '../dicom';
+import { length, sub } from '../math';
+import type { TimePoint } from '../timeline';
+import { mountTimelineBar, whenText } from '../timelineBar';
+import { closePopovers } from './popover';
+import { retryable, withFeature } from './lazy';
+import { $, app, escapeHtml, setList, setStatus } from './shell';
+
+const followUps = retryable(() => import('./followUpUi'));
+const NAME = 'the follow-up CBCT window';
+
+export function addFollowUp() {
+  closePopovers();
+  if (!app.vol) return setStatus('Open the first CBCT, then add the later (or earlier) ones to it.', true);
+  withFeature(NAME, followUps, (m) => m.openAddFollowUp());
+}
+/** Files dropped on the panel. */
+function addFiles(files: Promise<File[]>) {
+  withFeature(NAME, followUps, async (m) => m.addFollowUpFiles(await files));
+}
+for (const input of [$<HTMLInputElement>('tl-files'), $<HTMLInputElement>('tl-folder')])
+  input.onchange = () => {
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (files.length) addFiles(Promise.resolve(files));
+  };
+
+const list = $('tl-list');
+const edit = $('tl-edit');
+const nameInput = $<HTMLInputElement>('tl-name');
+const refreshBar = mountTimelineBar(app, $('viewport'), addFollowUp);
+
+$('btn-tl-add').onclick = addFollowUp;
+$('btn-open-followup').onclick = addFollowUp;
+$('btn-tl-demo').onclick = () => withFeature(NAME, followUps, (m) => m.addDemoFollowUps());
+
+const shownId = () => app.times.shown()?.id ?? 0;
+nameInput.onchange = () => app.times.rename(shownId(), nameInput.value);
+nameInput.onkeydown = (e) => {
+  if (e.key === 'Enter') nameInput.blur();
+};
+$('btn-tl-earlier').onclick = () => app.times.move(shownId(), -1);
+$('btn-tl-later').onclick = () => app.times.move(shownId(), 1);
+$('btn-tl-align').onclick = () => {
+  const id = shownId();
+  if (id) withFeature(NAME, followUps, (m) => m.alignAgain(id));
+};
+$('btn-tl-remove').onclick = () => {
+  const p = app.times.shownPoint();
+  if (!p?.followUp) return;
+  app.measurements = app.measurements.filter((m) => m.time !== p.id);
+  app.times.remove(p.id);
+  setStatus(`${p.label} removed from the timeline (Ctrl+Z brings it back).`);
+};
+
+app.onTimeShown = () => {
+  const pts = app.times.points();
+  const p = app.times.shownPoint();
+  if (!p) return;
+  const w = whenText(pts, p);
+  setStatus(`${[p.label, w.date, w.since].filter(Boolean).join(' · ')}${p.followUp ? '' : ' – the CBCT the plan is made on'}`);
+};
+
+// a CBCT dropped on the panel joins the timeline (elsewhere it opens on its own)
+const panel = $('panel-timeline');
+panel.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  panel.classList.add('drop-here');
+});
+panel.addEventListener('dragleave', (e) => {
+  if (!panel.contains(e.relatedTarget as Node | null)) panel.classList.remove('drop-here');
+});
+panel.addEventListener('drop', (e) => {
+  panel.classList.remove('drop-here');
+  if (!app.vol || !e.dataTransfer) return;
+  e.preventDefault();
+  e.stopPropagation();
+  window.dispatchEvent(new Event('qdp-drop-taken')); // (the page's drop overlay goes)
+  const dt = e.dataTransfer;
+  addFiles(readDrop(dt));
+});
+async function readDrop(dt: DataTransfer): Promise<File[]> {
+  // (the items are gone after the first await: the module is part of the page already)
+  return filesFromDataTransfer(dt);
+}
+
+const ALIGNED = { upper: 'aligned on the maxilla', lower: 'aligned on the mandible', hand: 'placed by hand' };
+
+/** Lengths of the rulers measured on a CBCT, to compare over time. */
+function rulers(p: TimePoint): string {
+  const d = app.measurements.filter((m) => m.kind === 'plane' && (m.time ?? 0) === p.id && m !== app.pendingMeasurement?.m).map((m) => length(sub(m.a, m.b)));
+  if (!d.length) return '';
+  const more = d.length > 6 ? ` … (${d.length})` : '';
+  return `<span class="tl-rulers">${d.length === 1 ? 'Ruler' : 'Rulers'}: ${d.slice(0, 6).map((x) => x.toFixed(1)).join(' · ')} mm${more}</span>`;
+}
+
+export function refreshTimeline() {
+  refreshBar();
+  const pts = app.times.points();
+  const id = shownId();
+  $('tl-empty').classList.toggle('hidden', app.times.active);
+  $('tl-keys').classList.toggle('hidden', !app.times.active);
+  $('tl-demo').classList.toggle('hidden', app.vol?.info.source !== 'Demo phantom' || app.times.active);
+  setList(
+    list,
+    pts.map((p) => {
+      const w = whenText(pts, p);
+      const f = p.followUp;
+      const how = f ? (f.sure ? ALIGNED[f.on] : `${ALIGNED[f.on]} <span class="tl-warn">– check it</span>`) : 'the plan is made on it';
+      return {
+        key: String(p.id),
+        sel: p.id === id,
+        html: `<span class="tl-item"><span class="name">${escapeHtml(p.label)}</span><span class="dim">${[w.date || (p.vol.info.seriesDescription ?? ''), w.since].filter(Boolean).map(escapeHtml).join(' · ')}</span><span class="dim">${how}</span>${rulers(p)}</span>`,
+        onClick: () => app.showTime(p.id),
+      };
+    }),
+  );
+  const p = app.times.shownPoint();
+  edit.classList.toggle('hidden', !p || !app.times.active);
+  if (!p) return;
+  if (document.activeElement !== nameInput) nameInput.value = p.label;
+  const i = pts.findIndex((q) => q.id === id);
+  $('btn-tl-earlier').toggleAttribute('disabled', i <= 0);
+  $('btn-tl-later').toggleAttribute('disabled', i >= pts.length - 1);
+  $('btn-tl-align').classList.toggle('hidden', !p.followUp);
+  $('btn-tl-remove').classList.toggle('hidden', !p.followUp);
+  const v = p.vol;
+  $('tl-info').textContent = `${v.nx} × ${v.ny} × ${v.nz} voxels · ${v.spacing[0].toFixed(2)} mm${v.info.studyDate ? ` · ${formatDicomDate(v.info.studyDate)}` : ''}`;
+}
