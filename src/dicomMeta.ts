@@ -293,7 +293,7 @@ export function formatPatientName(pn: string | undefined): string {
 /** YYYYMMDD -> YYYY-MM-DD (as is when not a DICOM date). */
 export function formatDicomDate(d: string | undefined): string {
   if (!d) return '';
-  const m = /^(\d{4})(\d{2})(\d{2})$/.exec(d.trim());
+  const m = /^(\d{4})[./-]?(\d{2})[./-]?(\d{2})$/.exec(d.trim());
   return m ? `${m[1]}-${m[2]}-${m[3]}` : d;
 }
 

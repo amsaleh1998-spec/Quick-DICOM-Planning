@@ -3,7 +3,7 @@
 // with both scans laid over each other, corrected by hand where needed.
 
 import { Affine, applyV, axisAngle, compose, fromRot, invert, rotV } from '../affine';
-import { CbctFit, Greys, Jaw, greyAt, isSureCbct } from '../cbctAlign';
+import { CbctFit, Greys, Jaw, greyAt, isSureCbct, sawJaw } from '../cbctAlign';
 import { JawAlignInput, JawLabels, Prepared, biteOf, prepare } from '../cbctJaw';
 import { StudyGroup, loadDicomFiles } from '../dicom';
 import { formatDicomDate, formatPatientName } from '../dicomMeta';
@@ -144,12 +144,19 @@ function doubts(vol: Volume): string[] {
   const out: string[] = [];
   const norm = (s?: string) => (s ?? '').replace(/[\^,\s]+/g, ' ').trim().toUpperCase();
   const differ = (x?: string, y?: string) => !!norm(x) && !!norm(y) && norm(x) !== norm(y);
-  const what = [
-    differ(a.patientName, b.patientName) ? `the name (${formatPatientName(b.patientName)} – open: ${formatPatientName(a.patientName)})` : '',
-    differ(a.patientId, b.patientId) ? `the patient ID (${b.patientId} – open: ${a.patientId})` : '',
-    differ(a.birthDate, b.birthDate) ? `the date of birth (${formatDicomDate(b.birthDate)} – open: ${formatDicomDate(a.birthDate)})` : '',
-  ].filter(Boolean);
-  if (what.length) out.push(`Is this the same patient? Different: ${what.join(', ')}.`);
+  // (machines write dates as 19720101, 1972/01/01 or 1972.01.01)
+  const day = (s?: string) => (s ?? '').replace(/\D/g, '');
+  const born = !!day(a.birthDate) && !!day(b.birthDate);
+  const name = differ(a.patientName, b.patientName), birth = born && day(a.birthDate) !== day(b.birthDate);
+  // (each machine and practice numbers its patients its own way: another ID alone says nothing)
+  if (name || birth) {
+    const what = [
+      name ? `the name (${formatPatientName(b.patientName)} – open: ${formatPatientName(a.patientName)})` : '',
+      differ(a.patientId, b.patientId) ? `the patient ID (${b.patientId} – open: ${a.patientId})` : '',
+      birth ? `the date of birth (${formatDicomDate(b.birthDate)} – open: ${formatDicomDate(a.birthDate)})` : '',
+    ].filter(Boolean);
+    out.push(`Is this the same patient? Different: ${what.join(', ')}.${born && !birth ? ' The date of birth is the same.' : ''}`);
+  }
   for (const p of app.times.points()) {
     const v = p.vol;
     if (v.data.length !== vol.data.length || v.nx !== vol.nx || v.ny !== vol.ny) continue;
@@ -483,17 +490,26 @@ function alignWindow(vol: Volume, how: AlignedOn, current: FollowUp | null, more
         const ai = labels && { nx: labels.nx, ny: labels.ny, nz: labels.nz, gs: labels.gs, cls: labels.cls, toWorld: labels.toWorld };
         const r = await runWorker({ base: slim(p.base), other: slim(p.other), frame: F, jaw: on2, labels: ai, bite: ai ? undefined : bite, start: start ?? undefined }, (f) => busy(what, f), my.signal);
         busy(null);
-        if (!r) return say(`The ${JAW_NAME[on2]} was not found in both scans. Try the other jaw, or move the new CBCT by hand and press “Fine-tune”.`, true);
+        const other: Jaw = on2 === 'upper' ? 'lower' : 'upper';
+        // (a small field of view often shows one jaw only)
+        if (!r || (!start && !sawJaw(r))) return say(`Too little of the ${JAW_NAME[on2]} is in both scans to align on it – one of them may show the ${JAW_NAME[other]} only. Try the ${JAW_NAME[other]}, or move the new CBCT by hand and press “Fine-tune”.`, true);
+        // (a place where hardly any bone meets bone is no place: the new CBCT stays where it was)
+        if (!start && r.within05 < 0.2 && r.median > 1)
+          return say(`No match found on the ${JAW_NAME[on2]} – one of the scans may show too little of it${labels ? '' : ', or the bite line is not between the teeth'}. The new CBCT was left where it was. Try the ${JAW_NAME[other]}, or move it by hand and press “Fine-tune”.`, true);
         remember();
         T = r.T;
         grey = { gain: r.gain, offset: r.offset };
         on = on2;
         sure = isSureCbct(r);
-        // (the crosshair where the jaw is, so the slices show it)
+        // (the crosshair into the jaw, so the slices show what was aligned)
+        if (!start && !ai) {
+          const h = Math.max(2, Math.min(dot(base.extent, F[2]) - 2, bite + (on2 === 'upper' ? 14 : -14)));
+          X = add(X, scale(F[2], h - dot(X, F[2])));
+        }
         const pc = Math.round(100 * r.within05);
         say(
           sure
-            ? `${on2 === 'upper' ? 'Maxilla on maxilla' : 'Mandible on mandible'}: ${pc} % of its bone surface lies within 0.5 mm. Scroll through the slices to check it.`
+            ? `${on2 === 'upper' ? 'Maxilla on maxilla' : 'Mandible on mandible'}: ${pc} % of its bone surface lies within 0.5 mm${pc < 70 ? ' (usual for two different machines, or with metal in the mouth)' : ''}. Scroll through the slices to check it.`
             : `Not sure about this one: only ${pc} % of the ${JAW_NAME[on2]}'s bone surface lies within 0.5 mm. Check it closely${labels ? '' : ', correct the bite line if it is not between the teeth'}, try the other jaw, or move it by hand and press “Fine-tune”.`,
           !sure,
         );

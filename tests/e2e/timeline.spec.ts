@@ -15,22 +15,26 @@ const STILL: FollowUpSpec = { nod: 0, turn: 0, tilt: 0, shift: [0, 0, 0], open: 
 const LATER: FollowUpSpec = { ...STILL, nod: 5, turn: -4, tilt: 2, shift: [3, -3, 2], open: 3, cyst: 3.5, gain: 0.9, offset: 40 };
 const LAST: FollowUpSpec = { ...STILL, nod: -4, turn: 3, tilt: -2, shift: [-2, 2, 3], open: 2, cyst: 5 };
 
-let first: string[], later: string[], last: string[], stranger: string[];
+let first: string[], later: string[], last: string[], stranger: string[], top: string[];
+/** from this height (mm) the scan `top` begins: above the lower teeth */
+const TOP_FROM = 53.3;
 const truth: Record<string, ReturnType<typeof demoFollowUp>> = {};
 
 test.beforeAll(() => {
   const phantom = createPhantom();
   const dir = join(tmpdir(), `qdp-timeline-${process.pid}`);
-  const series = (key: string, spec: FollowUpSpec, studyDate: string, no: number, patient?: { name: string; id: string }) => {
+  const series = (key: string, spec: FollowUpSpec, studyDate: string, no: number, patient?: { name: string; id: string }, from = 0) => {
     const f = (truth[key] = demoFollowUp(phantom, spec));
     const { vol } = f, sp = spec.spacing;
     const d = join(dir, key);
     mkdirSync(d, { recursive: true });
     const at = (v: number) => Math.round(v / sp);
+    // (`from`: a small field of view that begins this far up)
+    const k0 = at(from);
     return makeTestSeries({
-      cols: vol.nx, rows: vol.ny, slices: vol.nz, ps: sp, dz: sp, studyDate, prefix: key, uid: `1.2.826.0.1.3680043.8.498.7${no}`,
+      cols: vol.nx, rows: vol.ny, slices: vol.nz - k0, ps: sp, dz: sp, studyDate, prefix: key, uid: `1.2.826.0.1.3680043.8.498.7${no}`,
       description: `Made-up ${key}`, patient,
-      voxel: (x: number, y: number, z: number) => vol.data[(at(z) * vol.ny + at(y)) * vol.nx + at(x)],
+      voxel: (x: number, y: number, z: number) => vol.data[((at(z) + k0) * vol.ny + at(y)) * vol.nx + at(x)],
     } as unknown as Parameters<typeof makeTestSeries>[0]).map((s) => {
       const p = join(d, s.name);
       writeFileSync(p, s.data);
@@ -41,6 +45,7 @@ test.beforeAll(() => {
   later = series('later', LATER, '20240912', 2);
   last = series('last', LAST, '20250315', 3);
   stranger = series('stranger', LAST, '20250315', 4, { name: 'Other^Person', id: 'PAT-9' });
+  top = series('top', LATER, '20241101', 5, undefined, TOP_FROM);
 });
 
 test.beforeEach(async ({ page }) => {
@@ -253,3 +258,30 @@ test('another jaw, by hand, undo, and what does not fit', async ({ page }) => {
   });
   await expect(page.locator('.tl-chip.on b')).toHaveText('T0');
 });
+
+test('a scan that shows one jaw only says so, and aligns on the jaw it has', async ({ page }) => {
+  test.setTimeout(150_000);
+  const T = () => page.evaluate(() => Array.from((document.querySelector('.modal-backdrop') as unknown as { fu: { T: number[] } }).fu.T));
+  await page.setInputFiles('#tl-files', top);
+  // the mandible is asked for, and the scan begins above the lower teeth
+  await page.click('.fu-jaws [data-how="lower"]', { timeout: 30_000 });
+  await expect(page.locator('#fu-result')).toContainText(/Too little of the mandible is in both scans|No match found on the mandible/, { timeout: 60_000 });
+  await expect(page.locator('#fu-result')).toContainText('Try the maxilla');
+  await expect(page.locator('.fu-busy')).toBeHidden();
+  // … nothing was moved: still middle on middle, unturned
+  const before = await T();
+  expect([before[0], before[5], before[10]]).toEqual([1, 1, 1]);
+  await page.locator('.sa-tabs[aria-label="Align automatically on"] button', { hasText: 'Maxilla' }).click();
+  await aligned(page);
+  await expect(page.locator('#fu-result')).toContainText('Maxilla on maxilla');
+  // a point of the upper jaw comes to lie where it is in the open CBCT
+  const at = Math.round(TOP_FROM / LATER.spacing) * LATER.spacing;
+  const P: Vec3 = [52, 30, 66];
+  const own = inverse(truth.top.upper, P);
+  const p = applyV((await T()) as Parameters<typeof applyV>[0], [own[0], own[1], own[2] - at]);
+  expect(Math.hypot(...p.map((x, k) => x - P[k]))).toBeLessThan(0.5);
+  await page.click('#fu-keep');
+  await expect(page.locator('.fu-window')).toHaveCount(0);
+  await expect(page.locator('#panel-timeline')).toContainText('aligned on the maxilla');
+});
+

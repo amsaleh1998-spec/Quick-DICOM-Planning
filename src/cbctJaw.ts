@@ -6,7 +6,7 @@
 import type { Frame, Vec3 } from './math';
 import type { Affine } from './affine';
 import { bitePlane } from './alignTargets';
-import { CbctFit, FINE, Greys, Grid, Jaw, NoJaw, Region, alignCbct, differ, greysOf, isSureCbct, reduce } from './cbctAlign';
+import { CbctFit, FINE, Greys, Grid, Jaw, NoJaw, Region, alignCbct, greysOf, markMetal, reduce } from './cbctAlign';
 import { Volume } from './volume';
 
 /** The automatic segmentation's classes on their own grid (index × gs, then toWorld). */
@@ -34,8 +34,16 @@ export interface Prepared {
 
 export function prepare(vol: Volume): Prepared {
   const grid = reduce(vol, FINE);
-  const small = new Volume([grid.nx, grid.ny, grid.nz], grid.step, grid.data as Int16Array, { source: '' });
-  return { grid, grey: greysOf(small.data, small.boneThreshold()), vol: small };
+  const d = grid.data as Int16Array;
+  if (grid.bad) {
+    // where the scan holds no picture: air, for all that is found from the grey values
+    let air = Infinity;
+    for (let i = 0; i < d.length; i += 5) if (!grid.bad[i] && d[i] < air) air = d[i];
+    for (let i = 0; i < d.length; i++) if (grid.bad[i]) d[i] = air;
+  }
+  const grey = greysOf(grid);
+  markMetal(vol, grid, grey);
+  return { grid, grey, vol: new Volume([grid.nx, grid.ny, grid.nz], grid.step, d, { source: '' }) };
 }
 
 /** Mark the region around the jaw's own voxels, leaving out what is nearer to the other jaw's. */
@@ -81,7 +89,7 @@ function fromLabels(base: Grid, L: JawLabels, jaw: Jaw): Region | null {
 /** Height of the bite in the reference scan along the frame's up axis (mm). */
 export function biteOf(base: Prepared, F: Frame): number {
   const o = base.grid.origin;
-  return bitePlane(base.vol, F[2]) + o[0] * F[2][0] + o[1] * F[2][1] + o[2] * F[2][2];
+  return bitePlane(base.vol, F[2], (base.grey.soft + base.grey.bone) / 2) + o[0] * F[2][0] + o[1] * F[2][1] + o[2] * F[2][2];
 }
 
 /** The jaw above / below the bite, around the dental arch. */
@@ -142,24 +150,17 @@ export interface JawAlignInput {
   bite?: number;
   /** fine-tune from here instead of searching (a position set by hand) */
   start?: Affine;
+  seed?: number;
 }
 
 const asPrepared = (p: Pick<Prepared, 'grid' | 'grey'>): Prepared => ({ ...p, vol: new Volume([p.grid.nx, p.grid.ny, p.grid.nz], p.grid.step, p.grid.data as Int16Array, { source: '' }) });
 
 /** Align the other scan on a jaw of the reference (null: the jaw is not in both of them). */
 export function alignJaw(o: JawAlignInput, onProgress: (f: number) => void = () => {}): CbctFit | null {
-  const run = (grey: Greys, from: number, to: number): CbctFit | null => {
-    const base = asPrepared({ grid: o.base.grid, grey });
-    try {
-      return alignCbct({ base: o.base.grid, other: o.other.grid, baseGrey: grey, otherGrey: o.other.grey, region: jawRegion(base, o.frame, o.jaw, o.labels, o.bite), start: o.start }, (f) => onProgress(from + (to - from) * f));
-    } catch (e) {
-      if (e instanceof NoJaw) return null;
-      throw e;
-    }
-  };
-  const first = run(o.base.grey, 0, 0.6);
-  // (a small reference shows little to tell bone from soft tissue by: the other scan's grey values)
-  if ((first && isSureCbct(first)) || !differ(o.base.grey, o.other.grey)) return first;
-  const second = run(o.other.grey, 0.6, 1);
-  return second && (!first || second.within05 * second.points > first.within05 * first.points) ? second : first;
+  try {
+    return alignCbct({ base: o.base.grid, other: o.other.grid, baseGrey: o.base.grey, otherGrey: o.other.grey, region: jawRegion(asPrepared(o.base), o.frame, o.jaw, o.labels, o.bite), start: o.start, seed: o.seed }, onProgress);
+  } catch (e) {
+    if (e instanceof NoJaw) return null;
+    throw e;
+  }
 }

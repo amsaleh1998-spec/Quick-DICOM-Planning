@@ -16,12 +16,12 @@ const AWAY = 16;
 /** at most this much crown surface per jaw (mm²): about sixteen teeth */
 const CROWN_AREA = 2600;
 
-/** Height (along `up`, mm) at which the jaws meet. */
-export function bitePlane(vol: Volume, up: Vec3): number {
+/** Height (along `up`, mm) at which the jaws meet. `bone`: the grey value from which it is bone. */
+export function bitePlane(vol: Volume, up: Vec3, bone = vol.boneThreshold()): number {
   const a = [0, 1, 2].reduce((m, k) => (Math.abs(up[k]) > Math.abs(up[m]) ? k : m), 0);
   const c = vol.center;
   const at = [...c] as Vec3;
-  at[a] = occlusalSplit(vol.data, vol.dims, vol.spacing, [0, 0, 0], vol.extent, a, vol.boneThreshold());
+  at[a] = occlusalSplit(vol.data, vol.dims, vol.spacing, [0, 0, 0], vol.extent, a, bone);
   return at[0] * up[0] + at[1] * up[1] + at[2] * up[2];
 }
 

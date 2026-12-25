@@ -976,16 +976,23 @@ DICOM files, a folder, a ZIP or a saved project. Files that hold several study d
 CBCT opened first stays the one the plan is made on.
 
 - **Which jaw should match?** The mouth is never open by the same amount twice, so only one jaw can match everywhere:
-  choose **Maxilla to maxilla** or **Mandible to mandible** (or *Align by hand*). A warning shows when the name, ID or
-  date of birth differ from the open CBCT, or when it is the same scan again.
+  choose **Maxilla to maxilla** or **Mandible to mandible** (or *Align by hand*). A warning shows when the name or the
+  date of birth differ from the open CBCT (another patient ID alone does not count: each machine numbers its own
+  way), or when it is the same scan again.
 - **Automatic alignment** – finds the chosen jaw of the open CBCT in the new one, however the head was held, with
-  other grey values or another field of view, and without any segmentation (with the automatic segmentation it goes by
-  that jaw's bone and teeth; without it by everything on the jaw's side of the *bite* line, which can be dragged if it
-  is not between the teeth). What changed – a cyst, a new filling – is left out of the fit. It takes a few seconds,
-  beside the page.
+  another field of view, and without any segmentation (with the automatic segmentation it goes by that jaw's bone and
+  teeth; without it by everything on the jaw's side of the *bite* line, which can be dragged if it is not between the
+  teeth). What changed – a cyst, a new filling – is left out of the fit. It takes a few seconds, beside the page.
+- **Two different machines** are fine. Nothing is taken from the scanners' grey scales (few CBCTs are in Hounsfield
+  units): soft tissue and bone are told apart in each scan by the picture itself – the fullest grey value above the
+  air, and the grey value where the picture is steepest. What would mislead is left out: **metal** (crowns, implants,
+  fillings – the pile at the very top of a scan's scale) with what lies right next to it, and where a scan **holds no
+  picture** – some machines fill what lies outside the reconstructed field with noise, or write a blank first slice.
 - **Check it** on three slices with both scans over each other: the open one warm, the new one cool, grey where they
-  agree. The other jaw usually does not match – that is the mouth's opening. If less than 70 % of the jaw's bone surface
-  lies within 0.5 mm, it says it is **not sure**.
+  agree. The other jaw usually does not match – that is the mouth's opening. Two scans of one machine reach 80 % and
+  more of the jaw's bone surface within 0.5 mm, two machines about 60 %; below 55 % (or with a median distance over
+  0.45 mm) it says it is **not sure**. When a scan shows too little of the chosen jaw – a small field of view often
+  shows one jaw only – it says so and leaves the new CBCT where it was.
 - **By hand**: drag to move, Shift+drag (or *Turn*) to turn around the crosshair, arrow keys for 0.1 mm (Shift 1 mm).
   *Fine-tune* starts from there and brings it exactly onto the maxilla or the mandible. Undo with Ctrl+Z.
 - **[ and ]** switch to the CBCT before / after at exactly the same place, in every view (slices, panoramic,
@@ -999,8 +1006,10 @@ CBCT opened first stays the one the plan is made on.
 - Nothing is resampled: each CBCT keeps its own voxels. They are saved in the project (which grows accordingly), and
   *Apply rotate + crop* takes them along.
 - Measured on made-up follow-ups with known positions (`tests/unit/cbctAlign.test.ts`; another head position, the mouth
-  further open, another grey scale, a growing cyst): within 0.25 mm. Real follow-ups with metal or movement can be less
-  exact – **always check the fit** before comparing sizes.
+  further open, another grey scale, a growing cyst): within 0.25 mm – and within 0.3 mm on one written as another
+  machine would (a scale that is not Hounsfield and ends where metal begins, crowns with streaks, noise outside the
+  reconstructed field), whichever of the two is the open one. Real follow-ups with metal or movement can be less exact
+  – **always check the fit** before comparing sizes.
 - Try it with the demo: *Timeline → Demo follow-ups → Add two* (a cyst in the lower jaw that grows).
 
 ## Export DICOM
