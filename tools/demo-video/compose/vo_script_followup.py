@@ -7,7 +7,7 @@ HOLDS = {'intro': 0.8, 'topen': 3.4, 'tcurve': 1.4}
 LINES = [
     ('intro+1.0', 'This is the timeline, in quickdicom.app.', 'This is the timeline, in quick dicom, dot app.'),
     ('topen+0.4', 'It compares scans of the same patient, taken months apart.', None),
-    ('topen+4.4', 'Start with the first CBCT.', None),
+    ('topen+4.4', 'Start with the first scan.', None),
     ('topen.details', 'This one was taken in July 2026.', 'This one was taken in July, twenty twenty six.'),
     ('tcurve+0.3', 'A panoramic curve is optional. The timeline also works in the MPR views.', 'A panoramic curve is optional. The timeline also works in the M P R views.'),
     ('tcurve.level+0.8', 'Here, we draw one along the arch,', None),
@@ -21,8 +21,7 @@ LINES = [
     ('talign.added+0.5', 'Both scans are now on the timeline.', None),
     ('tcompare+0.3', 'Now switch between July and December. Same slice, same place.', None),
     ('tcompare.close+0.3', 'This is useful to show any bone loss.', None),
-    # (the engine's own "furcation" swallows the first syllable: respelled, see vo_lexicon.txt)
-    ('tcompare.furc+0.3', 'In this case, there is a furcation involvement on the first molar,', 'In this case, there is a furkation involvement on the first molar,'),
+    ('tcompare.furc+0.3', 'In this case, there is a furcation involvement on the first molar,', None),
     ('tcompare.sinus+0.3', 'and sinus membrane thickening.', None),
     ('texport+0.3', 'You can also export both scans as DICOM files,', 'You can also export both scans as dicom files,'),
     ('texport.dialog+2.0', 'already aligned, so they match in any other software.', None),
