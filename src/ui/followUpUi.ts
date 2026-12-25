@@ -14,6 +14,7 @@ import { AlignedOn, FollowUp, cropThrough, dicomDay, sinceText, toBaseGrey } fro
 import type { Volume } from '../volume';
 import { isZipFile, zipEntriesAsFiles } from '../zip';
 import { dialog, dialogHead as head } from './modal';
+import { MANDIBLE, MAXILLA } from './jawIcons';
 import { choosePatient } from './patientChooser';
 import { $, app, escapeHtml as esc, hideLoading, setStatus, showLoading } from './shell';
 
@@ -148,9 +149,6 @@ function doubts(vol: Volume): string[] {
   return out;
 }
 
-const ARCH = (up: boolean) =>
-  `<svg viewBox="0 0 74 46" aria-hidden="true"><g transform="${up ? '' : 'translate(0 46) scale(1 -1)'}" fill="none" stroke="currentColor" stroke-linejoin="round"><path d="M7 6c8-4 52-4 60 0l-3 14H10z" fill="currentColor" fill-opacity=".16" stroke-width="1.4"/>${[13, 22, 31, 43, 52, 61].map((x, i) => `<path d="M${x - 4} 20h8l-1 ${i > 1 && i < 4 ? 14 : 11}q-3 3-6 0z" fill="currentColor" fill-opacity=".85" stroke="none"/>`).join('')}</g></svg>`;
-
 /** Ask on which jaw to align. Null: cancelled. */
 function askJaw(vol: Volume): Promise<Jaw | 'hand' | null> {
   const a = app.vol!.info.studyDate, b = vol.info.studyDate;
@@ -166,8 +164,8 @@ function askJaw(vol: Volume): Promise<Jaw | 'hand' | null> {
       ${warn.map((w) => `<p class="fu-warn" role="alert">${esc(w)}</p>`).join('')}
       <p class="intro">The mouth is never open by exactly the same amount in two scans, so only one jaw can match everywhere. Choose the one you want to compare.</p>
       <div class="fu-jaws">
-        <button data-how="upper">${ARCH(true)}<b>Maxilla to maxilla</b><span>For the upper jaw, the sinus, the upper teeth</span></button>
-        <button data-how="lower">${ARCH(false)}<b>Mandible to mandible</b><span>For the lower jaw and the lower teeth</span></button>
+        <button data-how="upper">${MAXILLA}<b>Maxilla to maxilla</b><span>For the upper jaw, the sinus, the upper teeth</span></button>
+        <button data-how="lower">${MANDIBLE}<b>Mandible to mandible</b><span>For the lower jaw and the lower teeth</span></button>
       </div>
       <footer><button class="fu-cancel">Cancel</button><span class="grow"></span><button data-how="hand">Align by hand…</button></footer>`,
       () => resolve(null),

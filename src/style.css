@@ -4965,8 +4965,9 @@ body.desktop-app #settings-offline {
   line-height: 1.35;
 }
 .fu-jaws button svg {
-  width: 74px;
-  height: 46px;
+  width: 92px;
+  height: 86px;
+  opacity: 0.85;
 }
 .fu-jaws button b {
   font-size: 14px;
