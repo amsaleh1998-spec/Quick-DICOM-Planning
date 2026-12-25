@@ -15,6 +15,7 @@ import { closePopovers } from './popover';
 import { addRecent, ago, clearRecent, handlesFromDrop, listRecent, readRecent, RecentEntry, recentFromHandles, RecentSource, removeRecent } from './recent';
 import { DirLike, folderFiles, withLimit } from '../folderFiles';
 import { showFileCheck } from './fileCheck';
+import { exportTimeline } from './timelinePanel';
 import { $, app, cancellableWait, escapeHtml, hideLoading, setStatus, showLoading, timed } from './shell';
 import { rail, setMode } from './layout';
 import type { PanelId } from './rail';
@@ -478,7 +479,9 @@ $('btn-export-guide').onclick = () => {
 };
 $('btn-export-dicom').onclick = () => {
   closePopovers();
-  void exportDicom();
+  // several CBCTs: which of them, and how, is asked
+  if (app.times.active) exportTimeline();
+  else void exportDicom();
 };
 
 /** The volume as a DICOM series, one file per slice, in a ZIP. */

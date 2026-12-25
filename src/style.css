@@ -5000,6 +5000,43 @@ body.desktop-app #settings-offline {
   padding: 7px 4px;
 }
 
+/* exporting the aligned CBCTs */
+#btn-tl-export {
+  align-self: flex-start;
+  margin: 4px 0 10px;
+}
+.et-how {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+}
+.export-timeline label.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.et-how .muted,
+.et-who .muted {
+  display: block;
+  font-size: var(--fs-sm);
+}
+.et-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 26px;
+}
+.et-area.off {
+  opacity: 0.45;
+}
+.et-who {
+  margin-bottom: 14px;
+}
+.export-timeline footer {
+  align-items: center;
+}
+
 /* the alignment window (its frame: .scan-align) */
 .fu-window .sa-tabs {
   align-items: center;

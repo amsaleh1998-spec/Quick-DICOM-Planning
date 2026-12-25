@@ -1,7 +1,7 @@
 // Several CBCTs of one patient: added as files, aligned on a jaw or by hand, switched with [ and ],
 // undone, turned with the open one, saved and opened again. The scans are made up (the demo's jaws).
 import { type Page } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeTestSeries } from '../../scripts/make-test-dicom.mjs';
@@ -9,6 +9,7 @@ import { applyV } from '../../src/affine';
 import { DEMO_CYST, type FollowUpSpec, demoFollowUp } from '../../src/demoFollowUp';
 import type { Vec3 } from '../../src/math';
 import { createPhantom } from '../../src/phantom';
+import { readZip } from '../../src/zip';
 import { expect, test } from './fixtures';
 
 const STILL: FollowUpSpec = { nod: 0, turn: 0, tilt: 0, shift: [0, 0, 0], open: 0, cyst: 2, gain: 1, offset: 0, noise: 30, spacing: 0.65 };
@@ -285,3 +286,78 @@ test('a scan that shows one jaw only says so, and aligns on the jaw it has', asy
   await expect(page.locator('#panel-timeline')).toContainText('aligned on the maxilla');
 });
 
+/** The DICOM series in an exported ZIP, by folder, each opened on its own – with its values at patient positions. */
+async function series(page: Page, path: string, at: Vec3[]) {
+  const dir = `${path}-unpacked`, byFolder = new Map<string, string[]>();
+  const b = readFileSync(path);
+  for (const [name, data] of await readZip(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer)) {
+    const [, folder, file] = name.split('/');
+    mkdirSync(join(dir, folder), { recursive: true });
+    writeFileSync(join(dir, folder, file), data);
+    byFolder.set(folder, [...(byFolder.get(folder) ?? []), join(dir, folder, file)]);
+  }
+  const read = async ([folder, files]: [string, string[]]) => {
+    const p = await page.context().newPage();
+    await p.goto('./');
+    await p.setInputFiles('#file-input', files);
+    await p.waitForFunction(() => !!window.app.vol);
+    const v = await p.evaluate((list) => {
+      const v = window.app.vol!, A = v.info.patientAffine!;
+      const uid = (t: string) => v.info.meta!.find((m) => m.tag === t)?.value;
+      const values = list.map((q: number[]) => {
+        const d = [q[0] - A[3], q[1] - A[7], q[2] - A[11]];
+        return v.sample([0, 1, 2].map((c) => A[c] * d[0] + A[4 + c] * d[1] + A[8 + c] * d[2]) as [number, number, number]);
+      });
+      return { dims: v.dims as number[], affine: A, name: v.info.patientName, id: v.info.patientId, frame: uid('0020,0052'), study: uid('0020,000D'), values };
+    }, at);
+    await p.close();
+    return { folder, ...v };
+  };
+  return Promise.all([...byFolder].map(read));
+}
+
+test('the aligned CBCTs are exported as DICOM in the open one’s coordinates', async ({ page }) => {
+  test.setTimeout(150_000);
+  await expect(page.locator('#btn-tl-export')).toBeHidden();
+  await addOn(page, stranger, 'lower'); // (filed under another name and ID)
+  const points: Vec3[] = [[30, 48, 25], [52, 21, 28], [73, 48, 25], [40, 40, 45], [60, 30, 20]];
+  // what the app shows of the follow-up there, on the follow-up's own grey scale
+  const shown = await page.evaluate((list) => list.map((p: number[]) => window.app.times.valueAt(p)), points);
+
+  // from the panel: all on one grid
+  await page.click('#btn-tl-export');
+  await expect(page.locator('.export-timeline [data-id]')).toHaveCount(2);
+  await expect(page.locator('#et-size')).toContainText('2 CBCTs');
+  const grid = (await page.locator('#et-size').innerText()).match(/(\d+) × (\d+) × (\d+)/)!.slice(1).map(Number);
+  await page.check('#et-who');
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 90_000 }), page.click('#et-go')]);
+  expect(dl.suggestedFilename()).toMatch(/_aligned_DICOM\.zip$/);
+  await expect(page.locator('#status-msg')).toContainText('Exported T0, T1 as DICOM');
+  const A = await page.evaluate(() => window.app.vol!.info.patientAffine!);
+  const at = points.map((p) => applyV(A, p));
+  const [a, b] = await series(page, (await dl.path())!, at);
+  expect([a.folder, b.folder]).toEqual(['T0_20240310', 'T1_20250315']);
+  expect(a.dims).toEqual(grid);
+  expect(b.dims).toEqual(grid);
+  b.affine.forEach((x, i) => expect(x).toBeCloseTo(a.affine[i], 5));
+  // the same patient and the same frame of reference, another study
+  expect([b.name, b.id]).toEqual([a.name, a.id]);
+  expect(b.frame).toBe(a.frame);
+  expect(b.study).not.toBe(a.study);
+  // the follow-up shows at each place of the open CBCT what the app shows there
+  b.values.forEach((v, i) => expect(Math.abs(v - shown[i])).toBeLessThan(120));
+
+  // from the Export menu: the follow-up alone, its own voxels
+  await page.click('#btn-export-menu');
+  await page.click('#btn-export-dicom');
+  await page.uncheck('.export-timeline [data-id="0"]');
+  await page.check('[name="et-how"][value="own"]');
+  await expect(page.locator('#et-area')).toBeDisabled();
+  await expect(page.locator('#et-size')).toContainText('1 CBCT ');
+  const [dl2] = await Promise.all([page.waitForEvent('download', { timeout: 90_000 }), page.click('#et-go')]);
+  const own = await series(page, (await dl2.path())!, at);
+  expect(own.map((v) => v.folder)).toEqual(['T1_20250315']);
+  expect([...own[0].dims].sort()).toEqual([...truth.stranger.vol.dims].sort());
+  expect(own[0].id).toBe('PAT-9');
+  own[0].values.forEach((v, i) => expect(Math.abs(v - shown[i])).toBeLessThan(5));
+});

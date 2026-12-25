@@ -13,6 +13,7 @@ import { samplePlane } from '../render';
 import { AlignedOn, FollowUp, cropThrough, dicomDay, sinceText, toBaseGrey } from '../timeline';
 import type { Volume } from '../volume';
 import { isZipFile, zipEntriesAsFiles } from '../zip';
+import { dialog, dialogHead as head } from './modal';
 import { choosePatient } from './patientChooser';
 import { $, app, escapeHtml as esc, hideLoading, setStatus, showLoading } from './shell';
 
@@ -20,29 +21,6 @@ const filesInput = $<HTMLInputElement>('tl-files');
 const folderInput = $<HTMLInputElement>('tl-folder');
 const JAW_NAME: Record<Jaw, string> = { upper: 'maxilla', lower: 'mandible' };
 const pause = () => new Promise((r) => setTimeout(r, 0));
-
-/** A dialog; Esc and × close it (`onClose` then). */
-function dialog(cls: string, html: string, onClose: () => void): { root: HTMLDivElement; close: () => void } {
-  const root = document.createElement('div');
-  root.className = 'modal-backdrop';
-  root.innerHTML = `<div class="modal ${cls}" role="dialog" aria-modal="true" aria-labelledby="fu-title">${html}</div>`;
-  const close = () => {
-    window.removeEventListener('keydown', onKey, true);
-    root.remove();
-  };
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    close();
-    onClose();
-  };
-  window.addEventListener('keydown', onKey, true);
-  document.body.append(root);
-  root.querySelector<HTMLButtonElement>('.modal-close')!.onclick = () => (close(), onClose());
-  return { root, close };
-}
-const head = (title: string) => `<header><h2 id="fu-title">${title}</h2><button class="modal-close" title="Cancel (Esc)">×</button></header>`;
 
 // ---- where from ------------------------------------------------------------------------------------
 

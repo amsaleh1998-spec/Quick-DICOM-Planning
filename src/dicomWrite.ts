@@ -3,7 +3,8 @@
 // lines up with the original scan and with plans exported in DICOM coordinates, also after
 // "Apply rotate + crop". Patient and study are kept; the series and every image are new.
 
-import type { Volume } from './volume';
+import type { Vec3 } from './math';
+import type { Volume, VolumeInfo } from './volume';
 
 const CT_IMAGE = '1.2.840.10008.5.1.4.1.1.2';
 const EXPLICIT_LE = '1.2.840.10008.1.2.1';
@@ -100,27 +101,59 @@ export interface DicomExportOptions {
   description?: string;
   /** Series Number (default 900) */
   seriesNumber?: number;
+  /** Study Instance UID (default: the original one, else a new one) */
+  studyUid?: string;
+  /** Frame of Reference UID (default: the original one, else a new one): the same one = the same coordinates */
+  frameUid?: string;
+}
+
+/** What is written: a volume, or slices made one at a time (a resampled volume need not fit in memory). */
+export interface DicomSource {
+  nx: number;
+  ny: number;
+  nz: number;
+  spacing: Vec3;
+  /** with `patientAffine`: from the slices' own coordinates to the patient's */
+  info: VolumeInfo;
+  /** the voxels of slice k (nx × ny), valid until the next call */
+  slice(k: number): Int16Array;
 }
 
 /** A value of the original series' first file (e.g. "0020,000D"), if it was kept. */
-function metaValue(vol: Volume, tag: string): string | undefined {
-  const v = vol.info.meta?.find((m) => m.tag === tag)?.value?.trim();
+export function metaValue(info: VolumeInfo, tag: string): string | undefined {
+  const v = info.meta?.find((m) => m.tag === tag)?.value?.trim();
   return v || undefined;
 }
 
+/** A volume's own slices. */
+export const slicesOf = (vol: Volume): DicomSource => {
+  const { nx, ny, nz, spacing, info, data } = vol;
+  return { nx, ny, nz, spacing, info, slice: (k) => data.subarray(k * nx * ny, (k + 1) * nx * ny) };
+};
+
+/** The volume as DICOM files, all of them (see dicomFiles). */
+export async function volumeToDicom(vol: Volume, opts: DicomExportOptions = {}, onProgress?: (f: number) => void): Promise<{ name: string; data: Uint8Array }[]> {
+  const out: { name: string; data: Uint8Array }[] = [];
+  for await (const f of dicomFiles(slicesOf(vol), opts)) {
+    out.push(f);
+    onProgress?.(out.length / vol.nz);
+  }
+  return out;
+}
+
 /**
- * The volume as DICOM files (one per slice, named IM00001.dcm …). `onProgress` gets 0…1.
+ * DICOM files one after the other (one per slice, named IM00001.dcm …).
  * Without patient coordinates (e.g. the demo), the volume's own coordinates are used.
  */
-export async function volumeToDicom(vol: Volume, opts: DicomExportOptions = {}, onProgress?: (f: number) => void): Promise<{ name: string; data: Uint8Array }[]> {
-  const { nx, ny, nz, spacing: sp, data, info } = vol;
+export async function* dicomFiles(src: DicomSource, opts: DicomExportOptions = {}): AsyncGenerator<{ name: string; data: Uint8Array }> {
+  const { nx, ny, nz, spacing: sp, info } = src;
   const A = info.patientAffine ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
   // world -> patient (LPS): p = R·w + t; slice k lies at w = (0, 0, k·dz), rows along x, columns along y
   const rowDir = [A[0], A[4], A[8]], colDir = [A[1], A[5], A[9]], sliceDir = [A[2], A[6], A[10]];
   const t = [A[3], A[7], A[11]];
-  const studyUid = metaValue(vol, '0020,000D') ?? newUid();
+  const studyUid = opts.studyUid ?? metaValue(info, '0020,000D') ?? newUid();
   // same patient coordinates as the original: same frame of reference
-  const frameUid = metaValue(vol, '0020,0052') ?? newUid();
+  const frameUid = opts.frameUid ?? metaValue(info, '0020,0052') ?? newUid();
   const seriesUid = newUid();
   const description = (opts.description ?? `${info.seriesDescription?.trim() || 'CBCT'} (Quick DICOM Planning)`).slice(0, 64);
   const today = new Date();
@@ -134,7 +167,6 @@ export async function volumeToDicom(vol: Volume, opts: DicomExportOptions = {}, 
   // text is written as UTF-8: declared when there is any beyond ASCII (names in Cyrillic, Arabic …)
   const texts = [description, info.patientName, info.patientId, info.manufacturer, info.institution, info.model];
   const utf8 = texts.some((t) => !!t && /[^\x00-\x7f]/.test(t));
-  const files: { name: string; data: Uint8Array }[] = [];
   for (let k = 0; k < nz; k++) {
     const sopUid = newUid();
     const pos = [0, 1, 2].map((c) => t[c] + sliceDir[c] * k * sp[2]);
@@ -190,8 +222,8 @@ export async function volumeToDicom(vol: Volume, opts: DicomExportOptions = {}, 
     // the slice's voxels as 16-bit little endian
     const px = new Uint8Array(sliceBytes);
     const dv = new DataView(px.buffer);
-    const off = k * nx * ny;
-    for (let i = 0; i < nx * ny; i++) dv.setInt16(i * 2, data[off + i], true);
+    const voxels = src.slice(k);
+    for (let i = 0; i < nx * ny; i++) dv.setInt16(i * 2, voxels[i], true);
     w.bytes(0x7fe0, 0x0010, 'OW', px);
     const body = w.concat();
 
@@ -213,12 +245,7 @@ export async function volumeToDicom(vol: Volume, opts: DicomExportOptions = {}, 
     out.set(gl, 132);
     out.set(metaBody, 132 + gl.length);
     out.set(body, 132 + gl.length + metaBody.length);
-    files.push({ name: `IM${String(k + 1).padStart(5, '0')}.dcm`, data: out });
-    if (k % 16 === 15) {
-      onProgress?.((k + 1) / nz);
-      await new Promise((r) => setTimeout(r, 0)); // let the page show the progress
-    }
+    yield { name: `IM${String(k + 1).padStart(5, '0')}.dcm`, data: out };
+    if (k % 16 === 15) await new Promise((r) => setTimeout(r, 0)); // let the page show the progress
   }
-  onProgress?.(1);
-  return files;
 }

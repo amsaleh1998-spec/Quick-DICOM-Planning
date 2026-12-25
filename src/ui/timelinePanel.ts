@@ -13,6 +13,10 @@ import { $, app, escapeHtml, setList, setStatus } from './shell';
 const followUps = retryable(() => import('./followUpUi'));
 const NAME = 'the follow-up CBCT window';
 
+const exporter = retryable(() => import('./exportTimeline'));
+/** The aligned CBCTs as DICOM series (asks which and how). */
+export const exportTimeline = () => withFeature('the DICOM export', exporter, (m) => m.openExportTimeline());
+
 export function addFollowUp() {
   closePopovers();
   if (!app.vol) return setStatus('Open the first CBCT, then add the later (or earlier) ones to it.', true);
@@ -35,6 +39,7 @@ const nameInput = $<HTMLInputElement>('tl-name');
 const refreshBar = mountTimelineBar(app, $('viewport'), addFollowUp);
 
 $('btn-tl-add').onclick = addFollowUp;
+$('btn-tl-export').onclick = exportTimeline;
 $('btn-open-followup').onclick = addFollowUp;
 $('btn-tl-demo').onclick = () => withFeature(NAME, followUps, (m) => m.addDemoFollowUps());
 
@@ -104,6 +109,7 @@ export function refreshTimeline() {
   const id = shownId();
   $('tl-empty').classList.toggle('hidden', app.times.active);
   $('tl-keys').classList.toggle('hidden', !app.times.active);
+  $('btn-tl-export').classList.toggle('hidden', !app.times.active);
   $('tl-demo').classList.toggle('hidden', app.vol?.info.source !== 'Demo phantom' || app.times.active);
   setList(
     list,

@@ -485,6 +485,7 @@
                 <button id="btn-tl-remove" class="danger" title="Take this CBCT out of the timeline">Remove</button>
               </div>
             </div>
+            <button id="btn-tl-export" class="hidden" title="Write the CBCTs as DICOM files in the open CBCT's coordinates, as aligned – to compare them in other software">Export aligned DICOM…</button>
             <div id="tl-keys" class="muted small hidden"><kbd>[</kbd> and <kbd>]</kbd> show the CBCT before and after, at the same place. Implants, nerves and scans stay where they are. Rulers and segments belong to the CBCT they were made on.</div>
           </section>
 
@@ -816,7 +817,7 @@
     <div id="pop-export" class="popover menu hidden" role="menu">
       <button id="btn-export-stl" role="menuitem"><span class="mi">STL files…<span class="mi-sub">Bone, segments, implants, nerves, scans, waxup</span></span></button>
       <button id="btn-export-guide" role="menuitem"><span class="mi">Surgical guide (STL)…<span class="mi-sub">Watertight, with a fit offset per sleeve; calibration pieces</span></span></button>
-      <button id="btn-export-dicom" role="menuitem"><span class="mi">DICOM series (ZIP)…<span class="mi-sub">The CBCT volume as it is now (also after Rotate + crop), in its patient coordinates</span></span></button>
+      <button id="btn-export-dicom" role="menuitem"><span class="mi">DICOM series (ZIP)…<span class="mi-sub">The CBCT as it is now (also after Rotate + crop) – or every CBCT of the timeline, as aligned</span></span></button>
       <button id="btn-export-report" role="menuitem"><span class="mi">Planning report (PDF)…<span class="mi-sub">Overview, implant list, one page per implant</span></span></button>
       <button id="btn-export-save" role="menuitem">Project (.qdp) <span class="kbd">Ctrl+S</span></button>
       <button id="btn-export-save-as" role="menuitem">Project as… <span class="kbd">Ctrl+Shift+S</span></button>

@@ -1022,6 +1022,21 @@ coordinates. Patient, study and frame of reference are kept; the series (*… (Q
 every image get new UIDs. Planning objects (implants, segments, nerves) are not part of it – use *Export STL* or the
 project for those.
 
+**With several CBCTs in the timeline** the same menu entry – or **Timeline → Export aligned DICOM…** – writes each of
+them **in the open CBCT's coordinates, as aligned**: tick the ones you want; the ZIP holds a folder of DICOM files per
+CBCT (`T0_20240310`, `T1_20240915` …). Two ways:
+
+- **Same slices for all** (default) – every CBCT is sampled on the open one's axes and voxel size over the same box, so
+  slice 100 shows the same place in each and they match in any software. The open CBCT's own voxels are copied
+  unchanged; the others are interpolated once. *Area*: everything the CBCTs show (air is written where one of them
+  shows nothing), or only what the open CBCT shows (smaller files).
+- **Original voxels** – nothing is resampled; only the position and direction in the files are new. The slices of a
+  follow-up then lie at an angle, which the other software has to support (3D Slicer does).
+
+All of them carry the same frame of reference; each keeps its date, its study and its own grey values. When the scans
+are filed under different names, patient IDs or dates of birth, a box lets you file them all under the open CBCT's patient – otherwise
+other software lists them as different patients.
+
 ## Export STL
 
 **Export ▾ → STL** (top bar) writes binary STL files in millimetres in the **original DICOM patient coordinates**

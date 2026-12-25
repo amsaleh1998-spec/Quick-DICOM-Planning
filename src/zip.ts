@@ -30,8 +30,12 @@ export interface ZipEntry {
 
 const U32 = 0xffffffff;
 
-/** Build a ZIP archive (deflated when the browser supports it; ZIP64 where it grows past 4 GB – `farFrom`, smaller in the tests). */
-export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => void, farFrom = U32): Promise<Blob> {
+/**
+ * Build a ZIP archive (deflated when the browser supports it; ZIP64 where it grows past 4 GB – `farFrom`,
+ * smaller in the tests). Entries made one at a time (a generator) are packed as they come, so they need
+ * not all be in memory; the progress then counts to `total`.
+ */
+export async function writeZip(entries: ZipEntry[] | AsyncIterable<ZipEntry>, onProgress?: (f: number) => void, farFrom = U32, total = Array.isArray(entries) ? entries.length : 0): Promise<Blob> {
   const parts: BlobPart[] = [];
   const central: Uint8Array[] = [];
   let offset = 0;
@@ -39,8 +43,8 @@ export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => 
   const now = new Date();
   const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
   const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
-  for (let i = 0; i < entries.length; i++) {
-    const e = entries[i];
+  let count = 0;
+  for await (const e of entries) {
     const name = enc.encode(e.name);
     const crc = crc32(e.data);
     let body = e.data;
@@ -95,7 +99,8 @@ export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => 
     }
     central.push(c);
     offset += 30 + name.length + body.length;
-    onProgress?.((i + 1) / entries.length);
+    count++;
+    if (total) onProgress?.(Math.min(1, count / total));
   }
   const cdSize = central.reduce((a, c) => a + c.length, 0);
   const tail: ArrayBuffer[] = [];
@@ -107,8 +112,8 @@ export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => 
     z.setBigUint64(4, 44n, true);
     z.setUint16(12, 45, true);
     z.setUint16(14, 45, true);
-    z.setBigUint64(24, BigInt(entries.length), true);
-    z.setBigUint64(32, BigInt(entries.length), true);
+    z.setBigUint64(24, BigInt(count), true);
+    z.setBigUint64(32, BigInt(count), true);
     z.setBigUint64(40, BigInt(cdSize), true);
     z.setBigUint64(48, BigInt(offset), true);
     const l = new DataView(new ArrayBuffer(20));
@@ -119,8 +124,8 @@ export async function writeZip(entries: ZipEntry[], onProgress?: (f: number) => 
   }
   const end = new DataView(new ArrayBuffer(22));
   end.setUint32(0, 0x06054b50, true);
-  end.setUint16(8, entries.length, true);
-  end.setUint16(10, entries.length, true);
+  end.setUint16(8, count, true);
+  end.setUint16(10, count, true);
   end.setUint32(12, cdSize, true);
   end.setUint32(16, farEnd ? U32 : offset, true);
   return new Blob([...parts, ...(central as BlobPart[]), ...tail, end.buffer], { type: 'application/zip' });

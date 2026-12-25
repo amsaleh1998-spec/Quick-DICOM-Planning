@@ -26,6 +26,16 @@ describe('ZIP archives', () => {
       if (what === 'usual') expect((await readZip(await zip.arrayBuffer())).get('volume.raw')!.length).toBe(5000);
     });
 
+  it('packs entries as they are made', async () => {
+    async function* made() {
+      yield* entries;
+    }
+    const seen: number[] = [];
+    const all = await readZipFile(await writeZip(made(), (f) => seen.push(f), undefined, entries.length));
+    expect([...all.keys()]).toEqual(entries.map((e) => e.name));
+    expect(seen).toEqual([0.25, 0.5, 0.75, 1]);
+  });
+
   it('says so when a file is no archive', async () => {
     await expect(readZipFile(new Blob([noise(500, 1)]))).rejects.toThrow('Not a ZIP');
   });
