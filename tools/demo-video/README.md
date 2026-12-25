@@ -147,12 +147,13 @@ python3 compose/mix.py timeline.mp4.vo.json vo4 - voice.wav                     
 ffmpeg -i timeline.mp4 -i voice.wav -map 0:v -map 1:a -c:v copy -af loudnorm=I=-16:TP=-1.5 -c:a aac -b:a 192k timeline-voiceover.mp4
 ```
 
-- The app fills the frame here (no backdrop round the window), and there are no captions but the
-  date of the CBCT that is shown while the two are compared.
+- After a title card the app fills the frame (no backdrop round the window). There are no captions
+  but the date of the CBCT that is shown while the two are compared, with a ring around what is
+  compared (`ROOTS`, `SINUS` in `edit_followup.py`: where in the middle cross-section).
 - The dates in the app and in the exported folders (`T0_20260715`, `T1_20261215`) are the study
   dates of the two series: the example's DICOM files carry 15 July and 15 December 2026.
 - The system's folder dialog and the contents of the exported ZIP are not part of the page: the
   editor shows an illustration of each over the app (`cards.folder_pick`, `cards.folder_list`).
 - `lib/plan-followup.cjs` holds what was worked out for this case: where the maxillary arch runs
-  and where along it the two scans are compared (the roots of an upper molar, the floor of the
-  sinus above its neighbour).
+  and where along it the two scans are compared (the upper right first molar: its furcation and
+  the floor of the sinus above it, in the same three cross-sections).

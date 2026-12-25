@@ -87,7 +87,7 @@ def outro(frame, k, n):
 
 # ---- the dual scan video -----------------------------------------------------------------------
 
-def titled(sub):
+def titled(sub, promise='The denture, placed in the CBCT by its markers.'):
     """An opening card with the name, a headline under it and the promise."""
     def card(frame, k, n):
         t = k / FPS
@@ -97,7 +97,7 @@ def titled(sub):
         blend_f(frame, name, W / 2 - name.shape[1] / 2, 420, 1.0)
         title = _text(sub, 'Bold', 104)
         blend_f(frame, title, W / 2 - title.shape[1] / 2, 500, 1.0)
-        _rise(frame, _text('The denture, placed in the CBCT by its markers.', 'Medium', 40, MUTED, tracking=-0.3), W / 2, 668, t, 0.25)
+        _rise(frame, _text(promise, 'Medium', 40, MUTED, tracking=-0.3), W / 2, 668, t, 0.25)
     return card
 
 

@@ -72,7 +72,7 @@ async function tcurve(st) {
   const c = await page.evaluate(() => (window.app.curve ? +window.app.curve.length.toFixed(1) : null));
   console.log('  curve:', c, 'mm, level', await page.evaluate(() => +window.app.focusC.toFixed(1)));
   if (!c) throw new Error('no curve');
-  // the section line to the upper right molars
+  // the section line to the upper right first molar
   const from = await panoAt(page), to = await panoAt(page, plan.stops[0]);
   await st.moveTo(from, { dur: 0.8 });
   await st.hold(0.3);
@@ -150,7 +150,7 @@ async function talign(st) {
   console.log('  timeline:', await page.evaluate(() => JSON.stringify(window.app.times.points().map((p) => ({ label: p.label, date: p.vol.info.studyDate, on: p.followUp?.on })))));
 }
 
-/** [ and ]: the first CBCT and the second at the same place, at the molars and a little further along the arch. */
+/** [ and ]: the first CBCT and the second at the same place, in the sections through the upper right first molar. */
 async function tcompare(st) {
   st.begin('tcompare');
   const page = st.page;
@@ -176,23 +176,15 @@ async function tcompare(st) {
   await st.moveTo([cs[0] + cs[2] * 0.5, cs[1] + cs[3] * 0.86], { dur: 0.8 });
   st.mark('tcompare.close');
   await st.hold(0.8);
-  for (const [k, h] of [['[', 2.0], [']', 2.0], ['[', 1.6], [']', 2.0]]) await sw(k, h);
-  st.mark('tcompare.second');
-  // further along the arch: the floor of the sinus
-  const from = await panoAt(page), to = await panoAt(page, plan.stops[1]);
-  await st.moveTo(from, { dur: 0.8 });
-  await st.hold(0.2);
-  await st.press();
-  await st.frame();
-  await st.dragMove([from, to], { dur: 1.3, ease: smooth });
-  await st.release();
-  st.mark('tcompare.moved');
+  for (const [k, h] of [['[', 2.0], [']', 2.0]]) await sw(k, h);
+  // the first molar: its furcation (the two are shown once more, for a closer look)
+  st.mark('tcompare.furc');
   await st.hold(0.5);
-  const tg = await viewRect(page, 'tang');
-  await st.moveTo([tg[0] + tg[2] * 0.2, tg[1] + tg[3] * 0.86], { dur: 0.8 });
+  for (const [k, h] of [['[', 2.2], [']', 2.8]]) await sw(k, h);
+  // the same sections, higher: the floor of the sinus
   st.mark('tcompare.sinus');
-  await st.hold(0.6);
-  for (const [k, h] of [['[', 2.0], [']', 2.0], ['[', 1.6], [']', 2.2]]) await sw(k, h);
+  await st.hold(0.5);
+  for (const [k, h] of [['[', 2.0], [']', 2.8]]) await sw(k, h);
   st.mark('tcompare.end');
   await st.hold(0.4);
 }

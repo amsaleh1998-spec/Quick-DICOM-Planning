@@ -1,8 +1,9 @@
 """The edit of the timeline video (see edit.py for the implant demo and for what the pieces are).
 
-The app fills the frame; the camera goes where the pointer works. No captions but the date of the
-CBCT that is shown while the two are compared; the system's folder dialog and the exported ZIP
-(neither is part of the page) are illustrations over the app.
+A title card, then the app over the whole frame; the camera goes where the pointer works. No
+captions but the date of the CBCT that is shown while the two are compared, and a ring around what
+is compared; the system's folder dialog and the exported ZIP (neither is part of the page) are
+illustrations over the app.
 
   python3 edit_followup.py <capture dir> [...] --out timeline.mp4 [--vo lines.json] [--scale 0.5] [--stills DIR --times 3,12.5]
 """
@@ -27,7 +28,20 @@ SCANS = [('CBCT 2026-07', '450 DICOM files'), ('CBCT 2026-12', '296 DICOM files'
 DATES = {'T0': ('T0 · July 2026', 'July 2026'), 'T1': ('T1 · December 2026', 'December 2026')}
 ZIP_FOLDERS = [('T0_20260715', 'DICOM files, as it was'), ('T1_20261215', 'DICOM files, aligned to T0')]
 # parts of the video that are not scenes of the recording (held, not slowed, for a voiceover)
-FIXED = ('picker', 'jaws', 'zip', 'outro')
+# where to look in the middle cross-section while the two are compared: (x, y) as fractions of its tile, radius in app pixels
+ROOTS = (0.46, 0.462, 20)  # between the buccal and the palatal root of the first molar: the furcation
+SINUS = (0.50, 0.345, 24)  # the floor of the sinus above them: its membrane
+FIXED = ('intro', 'picker', 'jaws', 'zip', 'outro')
+
+
+def ring(cap, cam, k0, x, y, r):
+    """A note: a ring around the app pixel (x, y), drawn where the camera shows it."""
+    def note(frame, k, n):
+        lay = engine.Layout(cap.w, cap.h, cam.at(k0 + k))
+        a = min(engine.ease_out(k / 14.0), engine.ease_out((n - k) / 10.0))
+        px, py = lay.pt(x, y)
+        engine.draw_ring(frame, px, py, r * lay.s * (1.25 - 0.25 * engine.ease_out(k / 18.0)), 0.9 * a, color=(255, 205, 96), width=4)
+    return note
 
 
 def build(S, pace=None):
@@ -50,20 +64,24 @@ def build(S, pace=None):
     def more(name):
         return pace.get(name, {}).get('pad', 0)
 
-    def pre(sc, name):
+    def pre(sc, name, xfade=0):
         d = pace.get(name, {}).get('pre', 0)
         if d > 0:
-            tl.still(sc.cap, sc.a, d)
+            tl.still(sc.cap, sc.a, d, xfade=xfade)
 
     def pad(sc, name):
         if more(name) > 0:
             tl.still(sc.cap, sc.b - 1, more(name))
 
+    # ---- the title --------------------------------------------------------------------------------------
+    begin('intro')
+    tl.card(cards.titled('Timeline', 'CBCTs of one patient, compared at the same place.'), 2.8 + more('intro'))
+
     # ---- the first CBCT is dropped in; when it was made --------------------------------------------
     if 'topen' in S:
         s = S['topen']
         t0 = begin('topen')
-        pre(s, 'topen')
+        pre(s, 'topen', xfade=18)
         la, lb, _ = s.lapse('load')
         tl.clip(s.cap, s.a, la, 1.0)
         tl.lapse(s.cap, min(la + 1, lb), lb, 1.3)
@@ -80,6 +98,7 @@ def build(S, pace=None):
     if 'tcurve' in S:
         s = S['tcurve']
         t0 = begin('tcurve')
+        pre(s, 'tcurve')
         tl.clip(s.cap, s.a, s.b, [(s.a, 1.0), (s.m('level') + s.d(40), 1.5), (s.m('drawn'), 1.0)])  # (the clicks along the arch a little faster)
         pad(s, 'tcurve')
         cam.to(at(s, s.m('open'), t0) + 44, view_of(s.r('planArea'), fill=0.98, zmax=1.5), move=44)
@@ -138,19 +157,29 @@ def build(S, pace=None):
         s = S['tcompare']
         t0 = begin('tcompare')
         ev = [e for e in s.cap.events if e['type'] == 'time' and s.a <= e['i'] < s.b]
-        # (at the second place the two are shown once each: the recording goes on switching, the picture after it is the same)
-        after = [e['i'] for e in ev if e['i'] > s.m('sinus')]
-        end = after[2] - 1 if len(after) > 2 else s.b
-        tl.clip(s.cap, s.a, end, 1.0)
-        if more('tcompare') > 0:
-            tl.still(s.cap, end - 1, more('tcompare'))
-        ev = [e for e in ev if e['i'] < end]
+        tl.clip(s.cap, s.a, s.b, 1.0)
+        pad(s, 'tcompare')
         views = view_of(union(s.r('timeBar'), s.r('viewport')), fill=1.0, zmax=1.28)
         sections = view_of(grow(union(s.r('cs1'), s.r('cs2'), s.r('cs3'), s.r('tang')), 6, 6), fill=1.0, zmax=2.05)
+        cs = [s.r('cs1'), s.r('cs2'), s.r('cs3')]
+        tg = s.r('tang')
+
+        def close(x0, x1, fy):
+            """A close view of the section tiles from x0 to x1, around the height fy of a tile (0 its top, 1 its bottom)."""
+            w = x1 - x0
+            h = w * 9 / 16
+            return view_of([x0, cs[0][1] + cs[0][3] * fy - h / 2, w, h], fill=1.0, zmax=2.7)
+
+        molar = close(cs[0][0] - 30, cs[2][0] + cs[2][2] + 30, ROOTS[1])
+        sinus = close(cs[1][0] - 20, tg[0] + tg[2] * 0.78, SINUS[1])
         cam.to(t0 + 44, views, move=44)
         cam.to(at(s, s.m('close'), t0) + 30, sections, move=46)
-        cam.to(at(s, s.m('second'), t0) + 44, views, move=40)
-        cam.to(at(s, s.m('sinus'), t0) + 30, sections, move=44)
+        cam.to(at(s, s.m('furc'), t0) + 40, molar, move=44)
+        cam.to(at(s, s.m('sinus'), t0) + 40, sinus, move=44)
+        # what to look at: a ring in the middle section, from the closer look on
+        for mark, nxt, (fx, fy, r) in (('furc', 'sinus', ROOTS), ('sinus', 'end', SINUS)):
+            k0, k1 = at(s, s.m(mark), t0) + 44, at(s, s.m(nxt), t0) - 2
+            mv.notes.append((k0, k1, ring(s.cap, cam, k0, cs[1][0] + cs[1][2] * fx, cs[1][1] + cs[1][3] * fy, r)))
         # which CBCT is shown, in words
         for e, nxt in zip(ev, ev[1:] + [None]):
             k0 = at(s, e['i'], t0)

@@ -2,15 +2,16 @@
 VOICE = 3  # Kokoro "af_heart"
 SPEED = 0.92
 # the welcome screen while the video is introduced
-HOLDS = {'topen': 5.6}
+# the title card; the welcome screen and the Plan views while they are introduced
+HOLDS = {'intro': 0.8, 'topen': 3.4, 'tcurve': 1.4}
 LINES = [
-    ('topen+0.5', 'This is the timeline, in quickdicom.app.', 'This is the timeline, in quick dicom, dot app.'),
-    ('topen+3.6', 'It compares scans of the same patient, taken months apart.', None),
-    ('topen+6.6', 'Start with the first CBCT.', None),
+    ('intro+1.0', 'This is the timeline, in quickdicom.app.', 'This is the timeline, in quick dicom, dot app.'),
+    ('topen+0.4', 'It compares scans of the same patient, taken months apart.', None),
+    ('topen+4.4', 'Start with the first CBCT.', None),
     ('topen.details', 'This one was taken in July 2026.', 'This one was taken in July, twenty twenty six.'),
-    ('tcurve+0.4', 'Draw the panoramic curve along the arch,', None),
-    ('tcurve.level+0.8', 'Point by point, from right to left.', None),
-    ('tcurve.settled+0.4', 'and go to the area you want to follow.', None),
+    ('tcurve+0.3', 'A panoramic curve is optional. The timeline also works in the MPR views.', 'A panoramic curve is optional. The timeline also works in the M P R views.'),
+    ('tcurve.level+0.8', 'Here, we draw one along the arch,', None),
+    ('tcurve.settled+0.4', 'and go to the tooth we want to follow.', None),
     ('tadd+0.3', 'Now open the timeline, and add a second scan of the same patient.', None),
     ('picker+0.3', 'This one is from December 2026, five months later.', 'This one is from December, twenty twenty six. Five months later.'),
     ('jaws+0.9', 'Choose the jaw that should match. Here, the maxilla.', None),
@@ -21,8 +22,8 @@ LINES = [
     ('tcompare+0.3', 'Now switch between July and December. Same slice, same place.', None),
     ('tcompare.close+0.3', 'This is useful to show any bone loss.', None),
     # (the engine's own "furcation" swallows the first syllable: respelled, see vo_lexicon.txt)
-    ('tcompare.close+3.6', 'In this case, there is a furcation involvement,', 'In this case, there is a furkation involvement,'),
-    ('tcompare.sinus', 'and sinus membrane thickening.', None),
+    ('tcompare.furc+0.3', 'In this case, there is a furcation involvement on the first molar,', 'In this case, there is a furkation involvement on the first molar,'),
+    ('tcompare.sinus+0.3', 'and sinus membrane thickening.', None),
     ('texport+0.3', 'You can also export both scans as DICOM files,', 'You can also export both scans as dicom files,'),
     ('texport.dialog+2.0', 'already aligned, so they match in any other software.', None),
     ('zip+0.3', 'One ZIP file, with a folder for each date.', 'One zip file, with a folder for each date.'),
