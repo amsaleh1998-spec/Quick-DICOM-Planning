@@ -972,7 +972,7 @@ The 3D view with clean-up tools – in the dual scan window, and for any scan (S
 
 Follow a patient over time – e.g. how a cyst changes from T0 to 6 months, 1 year and 2 years later. **Timeline panel →
 *Add a CBCT…*** (or **Open → *Add a CBCT of this patient…***, or drop it on the panel) adds as many as you like, from
-DICOM files, a folder, a ZIP or a saved project. Files that hold several study dates offer all of them at once. The
+a folder, DICOM files, a ZIP or a saved project. Files that hold several study dates offer all of them at once. The
 CBCT opened first stays the one the plan is made on.
 
 - **Which jaw should match?** The mouth is never open by the same amount twice, so only one jaw can match everywhere:

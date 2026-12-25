@@ -3697,7 +3697,8 @@ details.sub[open] > summary::before {
 .modal.dual-scan {
   max-width: 760px;
 }
-.dual-scan .ds-pick {
+.dual-scan .ds-pick,
+.follow-up .ds-pick {
   display: flex;
   gap: 8px;
   margin: 6px 0 4px;

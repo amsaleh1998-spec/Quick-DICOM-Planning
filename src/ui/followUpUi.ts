@@ -30,15 +30,15 @@ export function openAddFollowUp() {
     `${head('Add a CBCT of this patient')}
     <p class="intro">Another scan of ${esc(formatPatientName(app.vol?.info.patientName) || 'the same patient')}, taken later or earlier. It is aligned on the open one; the plan stays as it is.</p>
     <div class="ds-pick">
-      <button class="primary fu-files">DICOM files, ZIP or project…</button>
-      <button class="fu-folder">Folder…</button>
+      <button class="primary fu-folder">Folder…</button>
+      <button class="fu-files">DICOM files, ZIP or project…</button>
     </div>`,
     () => {},
   );
   const pick = (input: HTMLInputElement) => () => (close(), input.click());
   root.querySelector<HTMLButtonElement>('.fu-files')!.onclick = pick(filesInput);
   root.querySelector<HTMLButtonElement>('.fu-folder')!.onclick = pick(folderInput);
-  root.querySelector<HTMLButtonElement>('.fu-files')!.focus();
+  root.querySelector<HTMLButtonElement>('.fu-folder')!.focus();
 }
 
 /** Several dates in the files: which to add (their indices). */

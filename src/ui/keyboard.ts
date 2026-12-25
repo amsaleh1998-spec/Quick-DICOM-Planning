@@ -10,6 +10,8 @@ import { nudgeTooth } from './waxNudge';
 import { removeTooth } from '../waxup/waxApp';
 
 // ---- keyboard ---------------------------------------------------------------
+const dialogOpen = () => !!document.querySelector('.modal-backdrop:not([style*="display: none"])');
+
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
     e.preventDefault();
@@ -27,7 +29,7 @@ window.addEventListener('keydown', (e) => {
   if ((back || on) && !e.metaKey && !(e.ctrlKey && !e.altKey) && app.times.active) {
     const t = e.target as HTMLElement;
     const typing = /^(SELECT|TEXTAREA)$/.test(t.tagName) || t.isContentEditable || (t instanceof HTMLInputElement && !/^(range|checkbox|radio|button|color)$/.test(t.type));
-    if (!typing && !document.querySelector('.modal-backdrop:not([style*="display: none"])')) {
+    if (!typing && !dialogOpen()) {
       e.preventDefault();
       app.stepTime(back ? -1 : 1);
       return;
@@ -40,11 +42,13 @@ window.addEventListener('keydown', (e) => {
   // Ctrl/⌘+Z undo, Ctrl/⌘+Shift+Z or Ctrl+Y redo: every change of the plan, unlimited
   if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'z' || e.key === 'Z' || e.key === 'y' || e.key === 'Y')) {
     e.preventDefault();
-    if (document.querySelector('.modal-backdrop:not([style*="display: none"])')) return; // a dialog is open
+    if (dialogOpen()) return;
     const redo = e.key === 'y' || e.key === 'Y' || e.shiftKey;
     undoRedo(redo);
     return;
   }
+  // a dialog is open: its keys are its own (Enter presses its button, Del does not reach the plan behind it)
+  if (dialogOpen()) return;
   // waxup panel open: Del removes the selected tooth, Esc deselects it (a ruler picked since comes first)
   const rulerPicked = app.selectedMeasurementId !== null || app.hoverMeasurementId !== null;
   if (app.wax.editing && app.wax.selected !== null && !app.ruler && !app.drawing?.length && !rulerPicked) {

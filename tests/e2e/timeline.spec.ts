@@ -87,6 +87,17 @@ function inverse(T: ArrayLike<number>, p: Vec3): Vec3 {
 test('follow-ups are aligned on the chosen jaw and switched with the brackets', async ({ page }) => {
   test.setTimeout(150_000);
   await expect(page.locator('.timeline-bar')).toBeHidden();
+  // adding asks for a folder first; Enter opens it – also while the curve is being drawn, which Enter ends otherwise
+  expect(await page.evaluate(() => !!window.app.drawing)).toBe(true);
+  // (listening before the key is pressed: started together, the event can be missed)
+  const asked = page.waitForEvent('filechooser', { timeout: 30_000 });
+  await page.click('#btn-tl-add');
+  await expect(page.locator('.follow-up .primary')).toHaveText('Folder…');
+  await expect(page.locator('.fu-folder')).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await (await asked).element().getAttribute('id')).toBe('tl-folder');
+  await expect(page.locator('.follow-up')).toHaveCount(0);
+  expect(await page.evaluate(() => !!window.app.drawing)).toBe(true);
   // the later one first: they are put in order by date
   await addOn(page, last, 'lower');
   await addOn(page, later, 'lower');
@@ -303,7 +314,7 @@ async function series(page: Page, path: string, at: Vec3[]) {
     await p.waitForFunction(() => !!window.app.vol);
     const v = await p.evaluate((list) => {
       const v = window.app.vol!, A = v.info.patientAffine!;
-      const uid = (t: string) => v.info.meta!.find((m) => m.tag === t)?.value;
+      const uid = (t: string) => v.info.meta!.find((m: { tag: string }) => m.tag === t)?.value;
       const values = list.map((q: number[]) => {
         const d = [q[0] - A[3], q[1] - A[7], q[2] - A[11]];
         return v.sample([0, 1, 2].map((c) => A[c] * d[0] + A[4 + c] * d[1] + A[8 + c] * d[2]) as [number, number, number]);
@@ -339,7 +350,7 @@ test('the aligned CBCTs are exported as DICOM in the open one’s coordinates', 
   expect([a.folder, b.folder]).toEqual(['T0_20240310', 'T1_20250315']);
   expect(a.dims).toEqual(grid);
   expect(b.dims).toEqual(grid);
-  b.affine.forEach((x, i) => expect(x).toBeCloseTo(a.affine[i], 5));
+  b.affine.forEach((x: number, i: number) => expect(x).toBeCloseTo(a.affine[i], 5));
   // the same patient and the same frame of reference, another study
   expect([b.name, b.id]).toEqual([a.name, a.id]);
   expect(b.frame).toBe(a.frame);
