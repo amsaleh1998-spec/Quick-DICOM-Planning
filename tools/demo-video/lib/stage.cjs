@@ -46,6 +46,8 @@ select option:hover, select option:focus-visible { background: #3a3a40; outline:
 select option:checked { background: #34343a; font-weight: 500; }
 select option::checkmark { width: 12px; font-size: 11px; }
 select optgroup { padding: 2px 0; font-weight: 600; color: #a1a1a8; }
+/* (a select that draws an arrow of its own) */
+#et-area::picker-icon { display: none; }
 /* progress bars are sampled in real time: no easing between their steps */
 #loading-bar, #ai-bar-fill, .lib-progress div { transition: none !important; }
 `;

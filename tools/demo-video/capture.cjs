@@ -73,7 +73,7 @@ const checkpoints = !!arg('checkpoints', false);
       await page.waitForTimeout(500);
       await tidy(page);
     });
-  } else if (list[0] !== 'open' && list[0] !== 'dopen') {
+  } else if (!['open', 'dopen', 'topen'].includes(list[0])) {
     await st.offcam(async (page) => {
       await page.setInputFiles('#file-input', cfg.dicomFiles);
       await idle(page);

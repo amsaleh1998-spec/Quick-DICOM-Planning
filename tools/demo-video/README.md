@@ -129,3 +129,30 @@ The dual scan video has its narration too (`compose/vo_script_dual.py`, the same
 `voice.py <model> vo3 vo_script_dual`, `edit_dual.py out/dual --vo vo3/lines.json --out dual-vo.mp4`,
 then `music_tour.py` and `mix.py` on `dual-vo.mp4.vo.json`.
 
+
+## The timeline video
+
+`followup.cjs` (scenes `topen, tcurve, tadd, talign, tcompare, texport`), `lib/plan-followup.cjs`
+and `compose/edit_followup.py` are a third video on the same recorder: the timeline, on a case with
+two CBCTs of one patient (`--data` is the folder that holds `CBCT 2026-07/` and `CBCT 2026-12/`).
+The first is dropped in and gets its panoramic curve, the second is added to the timeline and
+aligned on the maxilla by the app, the two are compared at the same place with `[` and `]`, and
+both are exported as DICOM. It is narrated and has no music:
+
+```bash
+node capture.cjs --data "/path/to/Timeline Demo" --out out/tl --scenes topen,tcurve,tadd,talign,tcompare,texport
+python3 compose/voice.py /path/to/kokoro-multi-lang-v1_0 vo4 vo_script_followup
+python3 compose/edit_followup.py out/tl --vo vo4/lines.json --out timeline.mp4      # also writes timeline.mp4.vo.json
+python3 compose/mix.py timeline.mp4.vo.json vo4 - voice.wav                          # "-": no music, the voice alone
+ffmpeg -i timeline.mp4 -i voice.wav -map 0:v -map 1:a -c:v copy -af loudnorm=I=-16:TP=-1.5 -c:a aac -b:a 192k timeline-voiceover.mp4
+```
+
+- The app fills the frame here (no backdrop round the window), and there are no captions but the
+  date of the CBCT that is shown while the two are compared.
+- The dates in the app and in the exported folders (`T0_20260715`, `T1_20261215`) are the study
+  dates of the two series: the example's DICOM files carry 15 July and 15 December 2026.
+- The system's folder dialog and the contents of the exported ZIP are not part of the page: the
+  editor shows an illustration of each over the app (`cards.folder_pick`, `cards.folder_list`).
+- `lib/plan-followup.cjs` holds what was worked out for this case: where the maxillary arch runs
+  and where along it the two scans are compared (the roots of an upper molar, the floor of the
+  sinus above its neighbour).

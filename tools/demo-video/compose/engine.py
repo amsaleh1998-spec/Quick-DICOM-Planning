@@ -455,6 +455,10 @@ def chip_sprite(text, size=20, icon=None):
         u = size * 0.34
         for dx in (-u * 0.85, u * 0.55):
             d.polygon([(cx + dx - u * 0.6, cy - u), (cx + dx + u * 0.6, cy), (cx + dx - u * 0.6, cy + u)], fill=ACCENT + (255,))
+    elif icon == 'folder':
+        u = size * 0.62
+        d.rounded_rectangle([cx - u * 0.9, cy - u * 0.5, cx + u * 0.9, cy + u * 0.72], radius=size * 0.14, fill=(236, 190, 86, 255))
+        d.rounded_rectangle([cx - u * 0.9, cy - u * 0.8, cx - u * 0.05, cy - u * 0.2], radius=size * 0.12, fill=(236, 190, 86, 255))
     elif icon == 'file':
         u = size * 0.62
         d.rounded_rectangle([cx - u * 0.72, cy - u, cx + u * 0.72, cy + u], radius=size * 0.14, fill=(232, 236, 244, 255))
@@ -492,6 +496,7 @@ class Movie:
         self.hide_cursor = []  # (t0, t1)
         self.notes = []  # (t0, t1, fn(frame, k)) extra drawing
         self.badges = []  # (t0, t1): stretches shown faster than they happened
+        self.drag_icon = 'file'  # what is dragged in from the desktop: 'file' or 'folder'
 
     def badge(self, t0, t1):
         """Label output frames t0..t1 as a time-lapse."""
@@ -570,7 +575,7 @@ class Movie:
         # files dragged in from the desktop
         for a, b, label in ev['drag']:
             if a <= i <= b + int(0.2 * cap.fps):
-                spr = chip_sprite(label, 22, 'file')
+                spr = chip_sprite(label, 22, self.drag_icon)
                 gone = max(0.0, (i - b) / (0.2 * cap.fps))
                 blend_f(frame, spr, x + size * 0.42, y + size * 0.5, (1 - gone) * min(1.0, (i - a) / (0.15 * cap.fps) + 0.2))
         if any(t0 <= k < t1 for t0, t1 in self.hide_cursor):
