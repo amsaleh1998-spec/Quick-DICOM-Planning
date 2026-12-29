@@ -25,9 +25,35 @@ export const DS_MODEL = {
   classes: 6,
 };
 
+/** What the sliding window needs to know about a network. */
+export interface NetPlan {
+  name: string;
+  patch: [number, number, number];
+  spacing: [number, number, number];
+  /** maps the network gives per voxel: its classes, or features (see dsEngine.ts, Head) */
+  channels: number;
+  /** patient direction (LPS) of each model axis */
+  want: Vec3[];
+  /** fixed grey value normalisation, or null: the region's own mean and spread */
+  norm: { clipLo: number; clipHi: number; mean: number; std: number } | null;
+}
+
+export const DS_NET: NetPlan = {
+  name: DS_MODEL.name,
+  patch: DS_MODEL.patch,
+  spacing: DS_MODEL.spacing,
+  channels: DS_MODEL.classes,
+  want: [
+    [0, 1, 0],
+    [0, 0, 1],
+    [1, 0, 0],
+  ],
+  norm: { clipLo: DS_MODEL.clipLo, clipHi: DS_MODEL.clipHi, mean: DS_MODEL.mean, std: DS_MODEL.std },
+};
+
 export interface DsLabel {
   cls: number;
-  /** label as named by DentalSegmentator */
+  /** label as named by the model */
   original: string;
   name: string;
   color: [number, number, number];
@@ -84,17 +110,11 @@ export function axisWeightSum(size: number, patch: number, steps: number[], g: F
 }
 
 /**
- * Which world axis (and direction) each model axis follows. The model expects axis 0 = posterior,
+ * Which world axis (and direction) each model axis follows. DentalSegmentator expects axis 0 = posterior,
  * 1 = superior, 2 = patient left (ITK arrays of axial scans). `patientAffine` maps world mm to
  * DICOM LPS; without it the world axes are taken as L, P, S (how the DICOM loader stores scans).
  */
-export function modelAxes(patientAffine?: number[]): { ax: [number, number, number]; sg: [number, number, number] } {
-  // LPS direction wanted for each model axis
-  const want: Vec3[] = [
-    [0, 1, 0],
-    [0, 0, 1],
-    [1, 0, 0],
-  ];
+export function modelAxes(patientAffine?: number[], want: Vec3[] = DS_NET.want): { ax: [number, number, number]; sg: [number, number, number] } {
   const M = patientAffine;
   // LPS direction of world axis a = column a of the rotation part
   const col = (a: number): Vec3 => (M ? [M[a], M[4 + a], M[8 + a]] : ([a === 0 ? 1 : 0, a === 1 ? 1 : 0, a === 2 ? 1 : 0] as Vec3));
@@ -140,7 +160,7 @@ export interface ModelGrid {
  * nnU-Net's resampling convention: the box edges (half a CT voxel outside the centres) are kept,
  * the number of voxels is rounded and the spacing adjusted.
  */
-export function modelGrid(lo: Vec3, hi: Vec3, ctSpacing: Vec3, axes: { ax: [number, number, number]; sg: [number, number, number] }, step: number): ModelGrid {
+export function modelGrid(lo: Vec3, hi: Vec3, ctSpacing: Vec3, axes: { ax: [number, number, number]; sg: [number, number, number] }, step: number, net: Pick<NetPlan, 'patch' | 'spacing'> = DS_NET): ModelGrid {
   const { ax, sg } = axes;
   const n: [number, number, number] = [0, 0, 0];
   const pad: [number, number, number] = [0, 0, 0];
@@ -153,10 +173,10 @@ export function modelGrid(lo: Vec3, hi: Vec3, ctSpacing: Vec3, axes: { ax: [numb
     const e0 = lo[a] - ctSpacing[a] / 2;
     const e1 = hi[a] + ctSpacing[a] / 2;
     const extent = e1 - e0;
-    n[k] = Math.max(1, Math.round(extent / DS_MODEL.spacing[k]));
+    n[k] = Math.max(1, Math.round(extent / net.spacing[k]));
     sp[k] = extent / n[k];
     c0[k] = sg[k] > 0 ? e0 + sp[k] / 2 : e1 - sp[k] / 2;
-    const P = DS_MODEL.patch[k];
+    const P = net.patch[k];
     pad[k] = n[k] < P ? Math.floor((P - n[k]) / 2) : 0;
     size[k] = Math.max(n[k], P);
     steps[k] = slidingSteps(size[k], P, step);
@@ -181,15 +201,16 @@ export function patchCount(g: ModelGrid): number {
 /**
  * Region the network looks at for a requested box: the box plus `margin` mm of real context on
  * every side, and at least one tile in every direction (instead of padding), inside the scan.
+ * `slack`: mm more than a tile (a voxel less: exactly one tile, not two).
  */
-export function contextBox(lo: Vec3, hi: Vec3, scanLo: Vec3, scanHi: Vec3, axes: { ax: [number, number, number] }, margin = 10): { lo: Vec3; hi: Vec3 } {
+export function contextBox(lo: Vec3, hi: Vec3, scanLo: Vec3, scanHi: Vec3, axes: { ax: [number, number, number] }, margin = 10, net: Pick<NetPlan, 'patch' | 'spacing'> = DS_NET, slack = 1): { lo: Vec3; hi: Vec3 } {
   const L: Vec3 = [0, 0, 0];
   const H: Vec3 = [0, 0, 0];
   for (let k = 0; k < 3; k++) {
     const a = axes.ax[k];
     let l = lo[a] - margin;
     let h = hi[a] + margin;
-    const need = DS_MODEL.patch[k] * DS_MODEL.spacing[k] + 1;
+    const need = net.patch[k] * net.spacing[k] + slack;
     if (h - l < need) {
       const c = (l + h) / 2;
       l = c - need / 2;

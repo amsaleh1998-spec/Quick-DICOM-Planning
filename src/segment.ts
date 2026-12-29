@@ -2,6 +2,7 @@ import { ArchCurve } from './curve';
 import { Frame, Vec2, Vec3, dot, sub } from './math';
 import type { CropSpec } from './render';
 import { Volume } from './volume';
+import { LOWER_TEETH, UPPER_TEETH, isTeethClass, jawOfClass } from './ai/aiClasses';
 
 /**
  * Threshold based segmentation (maxilla, mandible, teeth, existing implants …).
@@ -55,6 +56,8 @@ export interface Segment {
   slices?: boolean;
   /** automatic segment: class `cls` of the stored AI result (Segmentation.ai) instead of seeds */
   ai?: { cls: number; model: string };
+  /** only in jawTeeth(): the segments (ids) this one stands for */
+  group?: number[];
 }
 
 /** A nerve canal (the automatic mandibular canal, or a segment named so by hand). */
@@ -299,6 +302,27 @@ export class Segmentation {
     return { cls: this.aiCls!, margin: this.aiMargin! };
   }
 
+  /**
+   * A jaw's teeth from the automatic segmentation: the segment of all its teeth, or – when each
+   * tooth is a segment of its own – one that stands for them and their crowns (not in the list).
+   */
+  jawTeeth(jaw: 'upper' | 'lower'): Segment | null {
+    const cls = jaw === 'upper' ? UPPER_TEETH : LOWER_TEETH;
+    const all = this.segments.filter((s) => s.voxels > 0 && s.ai);
+    const whole = all.find((s) => s.ai!.cls === cls);
+    if (whole) return whole;
+    const own = all.filter((s) => isTeethClass(s.ai!.cls) && jawOfClass(s.ai!.cls) === jaw);
+    if (!own.length) return null;
+    return {
+      ...own[0],
+      id: jaw === 'upper' ? -1 : -2,
+      name: jaw === 'upper' ? 'Upper teeth' : 'Lower teeth',
+      ai: { cls, model: own[0].ai!.model },
+      voxels: own.reduce((n, s) => n + s.voxels, 0),
+      group: own.map((s) => s.id),
+    };
+  }
+
   /** Paint the AI segments into the labels (plus a one-voxel shell for the smooth surface). */
   private paintAi(labels: Uint8Array) {
     const g = this.aiOnGrid();
@@ -348,9 +372,9 @@ export class Segmentation {
   /**
    * Smooth signed field of AI segment `id` at a world point (logit units, > 0 inside): the
    * trilinear blend of the eight surrounding voxels' margins, positive where the voxel belongs
-   * to the segment and negative elsewhere.
+   * to the segment and negative elsewhere. `id`: a segment, or several (1 at their ids).
    */
-  aiFieldAt(id: number, x: number, y: number, z: number): number {
+  aiFieldAt(id: number | Uint8Array, x: number, y: number, z: number): number {
     const L = this.labels;
     const M = this.aiMargin;
     if (!L || !M) return -1;
@@ -363,7 +387,7 @@ export class Segmentation {
     const fx = gx - i0, fy = gy - j0, fz = gz - k0;
     const di = i0 < nx - 1 ? 1 : 0, dj = j0 < ny - 1 ? nx : 0, dk = k0 < nz - 1 ? nx * ny : 0;
     const b = i0 + j0 * nx + k0 * nx * ny;
-    const v = (o: number) => (L[o] === id ? M[o] : -M[o]);
+    const v = typeof id === 'number' ? (o: number) => (L[o] === id ? M[o] : -M[o]) : (o: number) => (id[L[o]] ? M[o] : -M[o]);
     const c00 = v(b) + (v(b + di) - v(b)) * fx;
     const c10 = v(b + dj) + (v(b + dj + di) - v(b + dj)) * fx;
     const c01 = v(b + dk) + (v(b + dk + di) - v(b + dk)) * fx;
@@ -458,11 +482,15 @@ export class Segmentation {
     if (!L || !vol || !seg.voxels) return null;
     const { nx, ny, nz, f } = this;
     const nxy = nx * ny;
+    // (several segments as one: jawTeeth)
+    const group = seg.group ? new Uint8Array(256) : null;
+    for (const id of seg.group ?? []) group![id] = 1;
     let i0 = nx, j0 = ny, k0 = nz, i1 = -1, j1 = -1, k1 = -1;
     for (let k = 0, idx = 0; k < nz; k++)
       for (let j = 0; j < ny; j++)
         for (let i = 0; i < nx; i++, idx++) {
-          if ((L[idx] & 127) !== seg.id) continue;
+          const l = L[idx] & 127;
+          if (group ? !group[l] : l !== seg.id) continue;
           if (i < i0) i0 = i;
           if (i > i1) i1 = i;
           if (j < j0) j0 = j;
@@ -493,7 +521,7 @@ export class Segmentation {
           for (let a = 1; a < sx - 1; a++) {
             const vi = lo[0] + (a - 1) * st;
             if (vi > hi[0]) continue;
-            out[a + rowOut] = this.aiFieldAt(seg.id, vi * sp[0], vj * sp[1], vk * sp[2]);
+            out[a + rowOut] = this.aiFieldAt(group ?? seg.id, vi * sp[0], vj * sp[1], vk * sp[2]);
           }
         }
       }

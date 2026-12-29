@@ -6,7 +6,7 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 > **For demonstration and educational purposes only.** Quick DICOM Planning is not a medical device and must not be
 > used for diagnosis, treatment planning or any other clinical purpose. It works with **open-source or generic
 > libraries only** – generic implants (or implant models from an open-source or generic library file you import),
-> open-source tooth shapes (BodyParts3D) and the open-source DentalSegmentator model. No manufacturer implant library
+> open-source tooth shapes (BodyParts3D) and the openly published DentalSegmentator and TotalSegmentator models. No manufacturer implant library
 > is included or provided. The app shows the same notice on its start screen, in its status bar, in the help and in
 > the planning report.
 
@@ -140,7 +140,9 @@ Everything runs locally in the browser – no data is uploaded anywhere.
 
 **Automatic segmentation (AI)** (Segments panel → *Automatic (AI) – Run…*) – see
 [Automatic segmentation](#automatic-segmentation-dentalsegmentator) below: maxilla & upper skull, mandible, upper teeth,
-lower teeth and mandibular canals in one go, with the DentalSegmentator model by Dot et al. (2024).
+lower teeth and mandibular canals in one go, with the DentalSegmentator model by Dot et al. (2024); or every tooth on its
+own with its pulp, with the TotalSegmentator model for teeth by Wasserthal et al. (2023) –
+[Each tooth and pulp](#each-tooth-and-pulp-totalsegmentator).
 
 **Segmentation** (Segments panel → *Segment by threshold, separation cuts*; works in both steps)
 - Adjust the 3D *lower/upper threshold* until the structures are separated, add a segment (*+ Maxilla*, *+ Mandible*,
@@ -393,6 +395,41 @@ runs work offline.
   the 3D view shows the segments without the bone outside them (*Segments + scan* or *Whole scan* bring the rest of the
   CBCT back), so only the segmented structures remain (the jaws slightly see-through); the segments are not tinted in
   the slices (switch them on with *Slices*), where the nerves are drawn.
+
+### Each tooth and pulp (TotalSegmentator)
+
+The second choice in the dialog, **Each tooth & pulp**, segments every tooth on its own, numbered (FDI 11–48), the
+**pulp**, **crowns and bridges** and **implants** in the scan, with the model for teeth of
+**[TotalSegmentator](https://github.com/wasserth/TotalSegmentator)** (Wasserthal et al.). Like the other model it runs in the
+browser and in the Windows app, on the graphics card when there is one, and the scan is never uploaded; it is 62 MB,
+downloaded on its first use (the Windows app has both models inside).
+
+- It first looks at the whole region once on a coarse grid to find the teeth, then segments them with 10 mm around them –
+  usually about 10 tiles in all.
+- **The two models combine**, in either order: the single teeth take the place of the *Upper teeth* / *Lower teeth* in one
+  piece, the jaws, canals and nerves stay; running the jaws again keeps the single teeth.
+- In the *Segments* list a jaw's teeth are one row that opens (▸) to the single teeth; its *3D* and *Slices* switches are for
+  all of them. *Export → STL files* offers each tooth and a jaw's teeth in one piece; aligning an intraoral scan uses a
+  jaw's teeth and crowns together.
+- **Pulp: lower teeth, and some upper molars.** The model never finds the pulp of the upper incisors, canines, premolars and
+  wisdom teeth: the accuracy recorded in it is 0 there (lower teeth 0.84–0.91, upper first and second molars 0.76–0.89, Dice).
+  It works on a 0.5 mm grid: the chamber and wide canals, not thin root canals; root fillings may be taken for pulp.
+- Metal can split or cut a tooth. Two parts of one tooth with two numbers (a cut through the tooth, not a contact) are
+  joined, and crumbs away from a tooth are dropped. **Check the numbers and outlines.**
+
+**Credits – please cite when you use the results:**
+
+- Wasserthal J, Breit HC, Meyer MT, et al. TotalSegmentator: robust segmentation of 104 anatomic structures in CT images.
+  *Radiology: Artificial Intelligence* 2023;5(5):e230024. doi:[10.1148/ryai.230024](https://doi.org/10.1148/ryai.230024)
+- Model weights: [TotalSegmentator](https://github.com/wasserth/TotalSegmentator), task `teeth` –
+  [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0). The copy in `public/models/totalsegmentator-teeth/` is converted to
+  ONNX with half-precision weights (all changes in the README there; conversion scripts in `tools/totalsegmentator/`).
+- Training data (by the model's authors): ToothFairy3 – Bolelli F, et al.
+  [Segmenting Maxillofacial Structures in CBCT Volumes](https://openaccess.thecvf.com/content/CVPR2025/html/Bolelli_Segmenting_Maxillofacial_Structures_in_CBCT_Volumes_CVPR_2025_paper.html).
+  *CVPR* 2025. The [dataset](https://toothfairy3.grand-challenge.org/dataset/) is reported to be for **non-commercial use**
+  ([CC BY-NC-SA](https://creativecommons.org/licenses/by-nc-sa/4.0/)). Quick DICOM Planning is free and non-commercial; ask the
+  authors before any commercial use of this model.
+- nnU-Net (Isensee et al. 2021), as below.
 
 ### Desktop AI service (the full model, Windows) – not offered
 
@@ -1072,7 +1109,7 @@ the Windows app uses the laptop's NVIDIA / AMD card by itself. Or
 `%LOCALAPPDATA%\Programs\QuickDICOMPlanning` (another folder can be chosen). Start menu and desktop shortcuts, and `.qdp` projects open in it with a double-click.
 
 - **Works offline, from the start.** Everything is installed with it – the app, every part the web version loads on
-  demand (waxup, scan alignment, mesh editor, PDF report, image codecs) and the AI segmentation model with its runtime.
+  demand (waxup, scan alignment, mesh editor, PDF report, image codecs) and the two AI segmentation models with their runtime.
   It never downloads anything to start or to work: no browser, no offline download, no service worker.
 - **On the fast graphics card, by itself.** Windows chooses the graphics card per program; this is its own program
   (`QuickDICOMPlanning.exe`), so it gets the NVIDIA / AMD card without touching Edge or Chrome. It sets itself to
@@ -1189,7 +1226,7 @@ content) are served from the browser's cache, so the app starts without waiting 
 (HTML, `build.json`, the web manifest) is asked for first, so a new version shows at once (the kept copy when offline);
 other files (icons, the tooth library, the AI runtime) come from the cache and are refreshed in the background. Every
 build writes `build.json` (its version and files) and stamps the version into `sw.js`, so each deploy installs a new
-service worker, which deletes the files of earlier builds from its cache. The AI model keeps its own cache and is not
+service worker, which deletes the files of earlier builds from its cache. The AI models keep their own caches and are not
 stored a second time. The worker also adds the cross-origin isolation headers (shared memory for the AI and the
 panoramic workers).
 
@@ -1200,8 +1237,8 @@ file of the build into the service worker's cache, with a progress bar, and asks
 storage. Afterwards Settings says *Available offline* with the version and its date. The list of files is
 `build.json`, written at build time. When a new version has been deployed, Settings says the offline copy is out of
 date and offers *Update the offline copy*; a dot on the Settings button and a note in the status bar point to it. The
-AI segmentation model (about 61 MB) is a separate tick box with its size, not part of the default download; it goes
-into the model's own cache, the one *Automatic segmentation* uses (`src/ai/modelCache.ts`).
+two AI segmentation models (about 62 MB each) are a separate tick box with their size, not part of the default download; they go
+into the models' own caches, the ones *Automatic segmentation* uses (`src/ai/modelCache.ts`).
 
 ## Development
 
@@ -1349,6 +1386,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/register.ts`, `src/alignUi.ts`, `src/meshViewer.ts`, `src/meshgl.ts` | Scan alignment: point pairs (Horn), k-d tree ICP, automatic surface matching; placement dialog and two-pane alignment workspace; WebGL mesh rendering |
 | `src/views/scanContours.ts` | Scan outlines in planar views and the panoramic |
 | `src/stl.ts`, `src/exportStl.ts` | STL export: marching-tetrahedra iso-surfaces, cavity filling, cone/tube solids, binary STL writer, export dialog |
+| `src/ai/teethPlan.ts`, `src/ai/aiClasses.ts` | TotalSegmentator's teeth model: its plan, classes and credits, finding the teeth, joining split teeth, crowns per jaw; the classes stored by the app and how the results of the two models combine |
 | `src/ai/dsPlan.ts`, `src/ai/dsEngine.ts` | DentalSegmentator: nnU-Net constants, tile grid, Gaussian weights; sliding-window engine (tile input, blending ring buffer, resampling to the label grid) |
 | `src/ai/dsWorker.ts`, `src/ai/dentalSegmentator.ts` | Model download/cache, ONNX Runtime Web (WebGPU / WebAssembly) in a worker; dialog, progress and credits |
 | `public/models/dentalsegmentator/`, `tools/dentalsegmentator/` | The converted model (CC BY 4.0, Dot et al.) and the conversion scripts |

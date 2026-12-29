@@ -1,10 +1,10 @@
 // Offline use: every file of this build – also those loaded only when first used (the waxup
 // editing, scan alignment, the mesh editor, the dual scan, the PDF report, the image codecs, the AI
 // runtime under ort/) – fetched once into the service worker's cache, so the whole app works without
-// a network. The list comes from build.json, written at build time (vite.config.ts). The AI model
-// (about 61 MB) is a separate choice and goes into its own cache (src/ai/modelCache.ts).
+// a network. The list comes from build.json, written at build time (vite.config.ts). The AI models
+// (about 62 MB each) are a separate choice and go into their own caches (src/ai/modelCache.ts).
 
-import { modelCached, modelCacheName, modelFile, modelFiles, modelManifest } from './ai/modelCache';
+import { AI_MODELS, AiModel, modelCached, modelCacheName, modelFile, modelFiles, modelManifest } from './ai/modelCache';
 
 /** build.json */
 export interface BuildInfo {
@@ -34,7 +34,10 @@ export interface Saved {
 }
 
 const abs = (p: string) => new URL(p, document.baseURI).href;
-export const modelBase = () => abs('models/dentalsegmentator/');
+export const modelBase = (model: AiModel) => abs(`models/${model}/`);
+/** both AI models are in their caches */
+const modelsCached = async () =>
+  (await Promise.all(AI_MODELS.map(async (m) => modelCached(modelBase(m), await modelManifest(modelBase(m)))))).every(Boolean);
 
 /** This build's file list (null in the development server, which has none). */
 export async function currentBuild(): Promise<BuildInfo | null> {
@@ -73,12 +76,12 @@ export interface OfflineState {
   complete: boolean;
   /** a download of an earlier build (now out of date), or of this one */
   saved: Saved | null;
-  /** the AI model is kept too */
+  /** the AI models are kept too */
   model: boolean;
 }
 
 export async function offlineState(b: BuildInfo): Promise<OfflineState> {
-  const [missing, model] = await Promise.all([missingFiles(b), modelCached(modelBase(), await modelManifest(modelBase())).catch(() => false)]);
+  const [missing, model] = await Promise.all([missingFiles(b), modelsCached().catch(() => false)]);
   return { complete: missing.length === 0, saved: savedOffline(), model };
 }
 
@@ -92,7 +95,7 @@ export async function askPersistent(): Promise<boolean> {
 }
 
 /**
- * Fetch every file of the build (and the model, when asked) into the caches. `progress` gets the
+ * Fetch every file of the build (and the AI models, when asked) into the caches. `progress` gets the
  * bytes done and in all; files already kept count as done at once.
  */
 export async function downloadForOffline(b: BuildInfo, withModel: boolean, progress: (done: number, total: number) => void): Promise<void> {
@@ -130,10 +133,11 @@ export async function downloadForOffline(b: BuildInfo, withModel: boolean, progr
     }),
   );
   if (withModel) {
-    const base = modelBase();
-    const man = await modelManifest(base);
-    const name = modelCacheName(man.version);
-    for (const f of modelFiles(man)) await modelFile(base, name, f, add); // (its manifest is kept by modelManifest)
+    for (const m of AI_MODELS) {
+      const base = modelBase(m);
+      const man = await modelManifest(base);
+      for (const f of modelFiles(man)) await modelFile(base, modelCacheName(man), f, add); // (its manifest is kept by modelManifest)
+    }
   }
   try {
     localStorage.setItem(SAVED_KEY, JSON.stringify({ version: b.version, app: b.app, built: b.built, at: Date.now() } satisfies Saved));

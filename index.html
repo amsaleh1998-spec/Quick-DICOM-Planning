@@ -623,8 +623,8 @@
           <section id="panel-seg" class="panel" data-panel="segments">
             <div class="ph"><h2>Segments</h2></div>
             <div class="ai-box">
-              <div class="ai-head"><b>Automatic (AI)</b><button id="btn-ai-seg" class="primary" title="Segment the maxilla, mandible, upper and lower teeth and the mandibular canals automatically (DentalSegmentator deep-learning model, runs in this browser)">Run…</button></div>
-              <div class="muted small">Jaws, teeth and mandibular canals with <a href="https://doi.org/10.1016/j.jdent.2024.105130" target="_blank" rel="noopener" title="Dot G, et al. DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation. Journal of Dentistry (2024)">DentalSegmentator</a> (Dot et al. 2024, CC BY 4.0) · nnU-Net</div>
+              <div class="ai-head"><b>Automatic (AI)</b><button id="btn-ai-seg" class="primary" title="Segment the jaws, teeth and mandibular canals, or each tooth on its own with its pulp, automatically (deep-learning models, run in this browser)">Run…</button></div>
+              <div class="muted small">Jaws, teeth and mandibular canals with <a href="https://doi.org/10.1016/j.jdent.2024.105130" target="_blank" rel="noopener" title="Dot G, et al. DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation. Journal of Dentistry (2024)">DentalSegmentator</a> (Dot et al. 2024, CC BY 4.0) · each tooth and pulp with <a href="https://doi.org/10.1148/ryai.230024" target="_blank" rel="noopener" title="Wasserthal J, et al. TotalSegmentator: robust segmentation of 104 anatomic structures in CT images. Radiology: Artificial Intelligence (2023)">TotalSegmentator</a> (Wasserthal et al. 2023, Apache-2.0; trained on <a href="https://toothfairy3.grand-challenge.org/dataset/" target="_blank" rel="noopener">ToothFairy3</a>, non-commercial) · nnU-Net</div>
             </div>
             <ul id="seg-list" class="obj-list"></ul>
             <div id="seg-edit" class="hidden edit-box">
@@ -881,7 +881,7 @@
       <div id="settings-offline" class="hidden">
         <div class="pop-hd">Offline use</div>
         <div id="offline-status" class="small offline-status" role="status"></div>
-        <label class="check small"><input id="offline-model" type="checkbox" /> <span id="offline-model-label">Also the AI segmentation model</span></label>
+        <label class="check small"><input id="offline-model" type="checkbox" /> <span id="offline-model-label">Also the two AI segmentation models</span></label>
         <div id="offline-progress" class="lib-progress hidden" role="progressbar" aria-label="Download for offline use" aria-valuemin="0" aria-valuemax="100"><div></div></div>
         <div class="row"><button id="btn-offline">Download everything for offline use</button></div>
       </div>

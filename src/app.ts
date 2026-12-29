@@ -32,7 +32,9 @@ import { PinWarning, pinWarnings } from './guide/pins';
 import { TriMesh, basisOf, hollowCylinder } from './guide/tubeMesh';
 import { CropSpec } from './render';
 import { AiLayer, Cut, SEGMENT_PRESETS, Segment, Segmentation, segmentInSlices } from './segment';
-import { DS_LABELS } from './ai/dsPlan';
+import { DS_LABELS, DsLabel } from './ai/dsPlan';
+import { TEETH_LABELS } from './ai/teethPlan';
+import { AiJawName, LOWER_TEETH, UPPER_TEETH, isTeethModelClass, isToothClass, jawOfClass, mergeAi } from './ai/aiClasses';
 import { canalCentrelines } from './ai/canal';
 import { Volume, composeAffine, resampleVolume } from './volume';
 import type { History } from './history';
@@ -1830,10 +1832,6 @@ export class App {
   }
 
   /**
-   * Result of the automatic segmentation (classes + margins on the current label grid): replaces
-   * earlier automatic segments and adds one segment per structure found.
-   */
-  /**
    * Show an automatic segmentation. `only`: the classes computed (one jaw) – the others keep what an
    * earlier run found; null = the whole result replaces the earlier one.
    */
@@ -1848,41 +1846,54 @@ export class App {
     only: number[] | null = null,
     done?: (nerves: ('right' | 'left')[]) => void,
   ): Segment[] {
+    // teeth that are segments of their own stay, instead of that jaw's teeth in one piece
+    const single = new Set<AiJawName>();
+    for (const g of this.seg.segments) if (g.ai && isToothClass(g.ai.cls)) single.add(jawOfClass(g.ai.cls)!);
+    const owns = (c: number) => (only ? only.includes(c) : DS_LABELS.some((l) => l.cls === c));
+    const labels = DS_LABELS.filter((l) => owns(l.cls) && !(l.cls === UPPER_TEETH && single.has('upper')) && !(l.cls === LOWER_TEETH && single.has('lower')));
+    return this.placeAi(res, model, labels, owns, () => 20, done);
+  }
+
+  /**
+   * Segments of the single teeth, the pulp, crowns and implants from the teeth model's result (classes
+   * as in src/ai/aiClasses.ts). They take the place of the jaw's teeth in one piece; the jaws and
+   * canals of an earlier run stay, and so do the teeth of a jaw this run did not see.
+   */
+  applyTeethSegmentation(res: { cls: Uint8Array; margin: Uint8Array; counts: number[] }, model: string, done?: () => void): Segment[] {
+    const least = (c: number) => (isToothClass(c) ? 15 : 2) / this.seg.voxelVolume; // (mm³: less is noise)
+    const jaws = new Set<AiJawName>();
+    for (const l of TEETH_LABELS) if (isToothClass(l.cls) && (res.counts[l.cls] ?? 0) >= least(l.cls)) jaws.add(jawOfClass(l.cls)!);
+    if (!jaws.size) return [];
+    const owns = (c: number) => {
+      const jaw = jawOfClass(c);
+      return (isTeethModelClass(c) || c === UPPER_TEETH || c === LOWER_TEETH) && (!jaw || jaws.has(jaw));
+    };
+    return this.placeAi(res, model, TEETH_LABELS.filter((l) => owns(l.cls)), owns, least, done);
+  }
+
+  /** Put a run's result in place: the classes it `owns` are replaced, `labels` become segments. */
+  private placeAi(
+    res: { cls: Uint8Array; margin: Uint8Array; counts: number[] },
+    model: string,
+    labels: DsLabel[],
+    owns: (c: number) => boolean,
+    least: (c: number) => number,
+    done?: (nerves: ('right' | 'left')[]) => void,
+  ): Segment[] {
     this.toPlanned('The segments are made on it.');
     const seg = this.seg;
     // segments, nerves from the canal and the canal's removal: one undo step
     this.commitHistory();
     this.historyHeld = true;
-    let { cls, margin, counts } = res;
-    const old = only ? seg.aiLabels() : null;
-    if (only) {
-      // this jaw from the new run, the other jaw from the earlier one
-      const mine = new Uint8Array(256);
-      for (const c of only) mine[c] = 1;
-      cls = new Uint8Array(res.cls.length);
-      margin = new Uint8Array(res.cls.length);
-      counts = new Array(256).fill(0);
-      for (let i = 0; i < cls.length; i++) {
-        const n = res.cls[i];
-        const o = old ? old.cls[i] : 0;
-        if (mine[n]) {
-          cls[i] = n;
-          margin[i] = res.margin[i];
-        } else if (o && !mine[o]) {
-          cls[i] = o;
-          margin[i] = old!.margin[i];
-        } else margin[i] = res.margin[i];
-        counts[cls[i]]++;
-      }
-    }
-    const keep = (g: Segment) => !!only && !!g.ai && !only.includes(g.ai.cls);
-    for (const s of seg.segments.filter((g) => g.ai && !keep(g))) seg.removeSegment(s.id);
-    seg.setAi({ model, created: new Date().toISOString(), nx: seg.nx, ny: seg.ny, nz: seg.nz, gs: [...seg.gs], cls, margin, toWorld: null });
+    const teethRun = labels.some((l) => isTeethModelClass(l.cls));
+    const others = seg.segments.filter((g) => g.ai && !owns(g.ai.cls));
+    const { cls, margin, counts } = mergeAi(others.length ? seg.aiLabels() : null, res, owns, (c) => !teethRun && isTeethModelClass(c));
+    const models = [...new Set([...others.map((g) => g.ai!.model), model])].join(' + ');
+    for (const s of seg.segments.filter((g) => g.ai && owns(g.ai.cls))) seg.removeSegment(s.id);
+    seg.setAi({ model: models, created: new Date().toISOString(), nx: seg.nx, ny: seg.ny, nz: seg.nz, gs: [...seg.gs], cls, margin, toWorld: null });
     const added: Segment[] = [];
-    for (const l of DS_LABELS) {
-      if (only && !only.includes(l.cls)) continue;
-      if (seg.segments.some((g) => g.ai?.cls === l.cls)) continue;
-      if ((counts[l.cls] ?? 0) < 20) continue; // nothing (or only noise) found
+    for (const l of labels) {
+      if ((counts[l.cls] ?? 0) < least(l.cls)) continue; // nothing (or only noise) found
       const g = seg.addSegment(l.name, l.color, l.opacity);
       if (!g) break;
       g.color = [...l.color];

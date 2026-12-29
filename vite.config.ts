@@ -72,9 +72,13 @@ function buildManifest(): Plugin {
         .update(files.map((f) => `${f.path}:${f.bytes}`).join('\n'))
         .digest('hex')
         .slice(0, 12);
-      // the AI model (public/models): offered on its own, with its size
-      const mdir = fileURLToPath(new URL('./public/models/dentalsegmentator/', import.meta.url));
-      const model = existsSync(mdir) ? readdirSync(mdir).filter((n) => !n.endsWith('.md')).map((n) => ({ path: `models/dentalsegmentator/${n}`, bytes: statSync(join(mdir, n)).size })) : [];
+      // the AI models (public/models/*): offered on their own, with their size
+      const mdir = fileURLToPath(new URL('./public/models/', import.meta.url));
+      const model = (existsSync(mdir) ? readdirSync(mdir) : []).flatMap((m) =>
+        readdirSync(join(mdir, m))
+          .filter((n) => !n.endsWith('.md') && n !== 'LICENSE')
+          .map((n) => ({ path: `models/${m}/${n}`, bytes: statSync(join(mdir, m, n)).size })),
+      );
       // the app's version (package.json) and the build's date, shown with the offline copy
       const app = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8')).version as string;
       const built = new Date().toISOString().slice(0, 10);

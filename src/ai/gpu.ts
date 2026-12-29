@@ -39,10 +39,14 @@ export async function findGpu(): Promise<GpuInfo | string> {
   }
 }
 
-/** Largest activation of the network: 64 × 130 × 160 × 112 floats (≈ 600 MB). */
-export function gpuBuffersTooSmall(g: GpuInfo): boolean {
+/**
+ * Largest activation of a network: its last 64 maps, one slice more on either side
+ * (DentalSegmentator: 64 × 130 × 160 × 112 floats ≈ 600 MB; the teeth: 64 × 66 × 160 × 160 ≈ 433 MB).
+ */
+export function gpuBuffersTooSmall(g: GpuInfo, patch: [number, number, number] = [128, 160, 112]): boolean {
   const l = (g.adapter as GpuAdapterLike).limits;
-  return (l.maxStorageBufferBindingSize ?? 0) < 600e6 || (l.maxBufferSize ?? 0) < 600e6;
+  const need = 64 * (patch[0] + 2) * patch[1] * patch[2] * 4;
+  return (l.maxStorageBufferBindingSize ?? 0) < need || (l.maxBufferSize ?? 0) < need;
 }
 
 /** Running in Microsoft Edge (rather than Chrome)? */

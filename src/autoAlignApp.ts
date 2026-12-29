@@ -47,7 +47,7 @@ const THIN = 0.5;
 /** The segment that shows a jaw's crowns best: its automatic teeth, else one named after its teeth, else after the jaw. */
 export function jawSegment(app: App, jaw: Jaw): Segment | null {
   const list = app.seg.segments.filter((s) => s.voxels > 0);
-  const ai = list.find((s) => s.ai?.cls === (jaw === 'upper' ? 3 : 4));
+  const ai = app.seg.jawTeeth(jaw);
   if (ai) return ai;
   const named = jaw === 'upper' ? /maxill|upper|oberk/i : /mandib|lower|unterk/i;
   // (the automatic jaws are bone only; a canal is no jaw)

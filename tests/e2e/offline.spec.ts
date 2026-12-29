@@ -13,16 +13,16 @@ test('after the download for offline use, on-demand parts work with the network 
   await page.reload();
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
 
-  // the size is shown before starting; the AI model is a separate choice, not ticked
+  // the size is shown before starting; the AI models are a separate choice, not ticked
   await page.click('#btn-settings');
   const btn = page.locator('#btn-offline');
   await expect(btn).toHaveText(/^Download everything for offline use \(\d+ MB\)$/);
-  await expect(page.locator('#offline-model-label')).toContainText(/AI segmentation model \(\d+ MB\)/);
+  await expect(page.locator('#offline-model-label')).toContainText(/AI segmentation models \(\d+ MB\)/);
   await expect(page.locator('#offline-model')).not.toBeChecked();
   await btn.click();
   await expect(page.locator('#offline-status')).toContainText('Available offline – version', { timeout: 120_000 });
-  // (the AI model was not downloaded)
-  expect(await page.evaluate(async () => (await caches.keys()).some((k) => k.startsWith('qdp-ai-dentalsegmentator')))).toBe(false);
+  // (the AI models were not downloaded)
+  expect(await page.evaluate(async () => (await caches.keys()).some((k) => /^qdp-ai-(dental|total)segmentator/.test(k)))).toBe(false);
 
   // the network cut: the demo, the waxup's editing and the PDF report load from the kept copy
   await context.setOffline(true);

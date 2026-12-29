@@ -5,9 +5,13 @@
 // Memory: the blended logits are kept only for the rows of tiles still in use (a ring of
 // patch[0] + 1 model rows, int16 fixed point); finished rows are resampled to the label grid
 // (trilinear logits, then argmax – like nnU-Net's export) and dropped.
+//
+// A network with many classes gives its last feature maps instead of its classes (Head): the last
+// layer is linear, so blending the features and applying it afterwards is the same as blending the
+// classes – with the memory of 32 maps instead of 78.
 
 import type { Vec3 } from '../math';
-import { DS_MODEL, ModelGrid, axisWeightSum, gaussian1d, modelAxes, modelGrid, worldToModel } from './dsPlan';
+import { DS_NET, ModelGrid, NetPlan, axisWeightSum, gaussian1d, modelAxes, modelGrid, worldToModel } from './dsPlan';
 
 export interface EngineInput {
   /** CT voxels (x fastest) and geometry; world = origin + index × spacing */
@@ -26,6 +30,24 @@ export interface EngineInput {
   step: number;
   /** output grid (the app's label grid): voxel (i, j, k) sits at world (i, j, k) × gs */
   label: { nx: number; ny: number; nz: number; gs: Vec3 };
+}
+
+/** The network's last layer (1×1×1 convolution), applied to the blended feature maps. */
+export interface Head {
+  classes: number;
+  /** [classes][channels] */
+  weights: Float32Array;
+  bias: Float32Array;
+  /** features that stand for an empty tile (background) */
+  air: Float32Array;
+}
+
+/** What the engine runs: the network's plan, the grey values it is given, its last layer. */
+export interface EngineNet {
+  plan: NetPlan;
+  /** the region's mean and spread, for a plan without a fixed normalisation */
+  stats?: { mean: number; std: number };
+  head?: Head;
 }
 
 export interface EngineResult {
@@ -74,15 +96,45 @@ export function nonzeroBox(data: Int16Array, dims: [number, number, number], spa
   };
 }
 
-const SCALE = 128; // fixed point of the blended logits
 const BG_LOGIT = 10; // tiles skipped as empty count as confident background
-const NC = DS_MODEL.classes;
+
+/** Mean and spread of the voxels inside a world box (every few voxels of a large one). */
+export function boxStats(data: Int16Array, dims: [number, number, number], spacing: Vec3, lo: Vec3, hi: Vec3, origin: Vec3 = [0, 0, 0]): { mean: number; std: number } {
+  const i0 = [0, 1, 2].map((a) => Math.max(0, Math.ceil((lo[a] - origin[a]) / spacing[a] - 1e-6)));
+  const i1 = [0, 1, 2].map((a) => Math.min(dims[a] - 1, Math.floor((hi[a] - origin[a]) / spacing[a] + 1e-6)));
+  const n = [0, 1, 2].reduce((p, a) => p * Math.max(1, i1[a] - i0[a] + 1), 1);
+  const st = Math.max(1, Math.floor(Math.cbrt(n / 4e6)));
+  let c = 0, s = 0, s2 = 0;
+  for (let k = i0[2]; k <= i1[2]; k += st)
+    for (let j = i0[1]; j <= i1[1]; j += st) {
+      const row = (k * dims[1] + j) * dims[0];
+      for (let i = i0[0]; i <= i1[0]; i += st) {
+        const v = data[row + i];
+        c++;
+        s += v;
+        s2 += v * v;
+      }
+    }
+  const mean = c ? s / c : 0;
+  return { mean, std: Math.max(1e-8, Math.sqrt(Math.max(0, c ? s2 / c - mean * mean : 0))) };
+}
 
 export class DsEngine {
   readonly grid: ModelGrid;
   readonly tiles: [number, number, number][] = [];
   private readonly inp: EngineInput;
-  private readonly P = DS_MODEL.patch;
+  private readonly net: EngineNet;
+  private readonly P: [number, number, number];
+  /** channels of the ring, classes of the result */
+  private readonly NR: number;
+  private readonly NC: number;
+  /** fixed point of the ring, and the largest value it holds */
+  private readonly scale: number;
+  private readonly most: number;
+  /** what an empty tile counts as, per channel */
+  private readonly empty: Float32Array;
+  /** the logits of the model rows in use (the row's number, [NC][cells]) */
+  private readonly rows: { r: number; v: Float32Array }[] = [];
   /** per axis: normalised Gaussian factor g / W for every tile start */
   private readonly rk: Map<number, Float32Array>[] = [new Map(), new Map(), new Map()];
   private readonly R: number;
@@ -95,9 +147,19 @@ export class DsEngine {
   readonly out: EngineResult;
   private readonly outStride: [number, number, number];
 
-  constructor(inp: EngineInput) {
+  constructor(inp: EngineInput, net: EngineNet = { plan: DS_NET }) {
     this.inp = inp;
-    const g = modelGrid(inp.roiLo, inp.roiHi, inp.spacing, modelAxes(inp.patientAffine), inp.step);
+    this.net = net;
+    const plan = net.plan;
+    this.P = plan.patch;
+    this.NR = plan.channels;
+    this.NC = net.head?.classes ?? plan.channels;
+    // logits: ±250; features (after the activation): −1…35, finer steps
+    this.scale = net.head ? 800 : 128;
+    this.most = net.head ? 40 : 250;
+    this.empty = net.head?.air ?? Float32Array.from({ length: this.NR }, (_, c) => (c ? 0 : BG_LOGIT));
+    const NC = this.NC;
+    const g = modelGrid(inp.roiLo, inp.roiHi, inp.spacing, modelAxes(inp.patientAffine, plan.want), inp.step, plan);
     this.grid = g;
     for (const s0 of g.steps[0]) for (const s1 of g.steps[1]) for (const s2 of g.steps[2]) this.tiles.push([s0, s1, s2]);
     for (let k = 0; k < 3; k++) {
@@ -111,7 +173,7 @@ export class DsEngine {
       }
     }
     this.R = this.P[0] + 1;
-    this.plane = NC * g.size[1] * g.size[2];
+    this.plane = this.NR * g.size[1] * g.size[2];
     this.ring = new Int16Array(this.R * this.plane);
     const L = inp.label;
     const n = L.nx * L.ny * L.nz;
@@ -166,7 +228,7 @@ export class DsEngine {
       fr.push(f);
       valid.push(v);
     }
-    const { clipLo, clipHi, mean, std } = DS_MODEL;
+    const { clipLo, clipHi, mean, std } = this.net.plan.norm ?? { clipLo: -Infinity, clipHi: Infinity, ...(this.net.stats ?? { mean: 0, std: 1 }) };
     const inv = 1 / std;
     const [P0, P1, P2] = this.P;
     let mn = Infinity, mx = -Infinity;
@@ -220,7 +282,7 @@ export class DsEngine {
     this.zeroedTo = Math.max(this.zeroedTo, last);
   }
 
-  /** Blend the network output of tile t (logits [6][P0][P1][P2]); null = skipped tile. */
+  /** Blend the network output of tile t ([channels][P0][P1][P2]); null = skipped tile. */
   addTile(t: [number, number, number], logits: Float32Array | null) {
     this.beginRow(t[0]);
     const g = this.grid;
@@ -234,26 +296,30 @@ export class DsEngine {
     const vox = P0 * P1 * P2;
     const chStride = S1 * S2;
     const w = new Float32Array(n2);
+    const { NR, most, empty } = this;
     for (let m0 = 0; m0 < n0; m0++) {
       const slot = ((t[0] + m0) % this.R) * this.plane;
-      const f0 = r0[m0] * SCALE;
+      const f0 = r0[m0] * this.scale;
       for (let m1 = 0; m1 < n1; m1++) {
         const f01 = f0 * r1[m1];
         for (let m2 = 0; m2 < n2; m2++) w[m2] = f01 * r2[m2];
         const a0 = slot + (t[1] + m1) * S2 + t[2];
         if (!logits) {
-          for (let m2 = 0; m2 < n2; m2++) ring[a0 + m2] += ((BG_LOGIT * w[m2] + 32768.5) | 0) - 32768;
+          for (let c = 0; c < NR; c++) {
+            const v = empty[c];
+            if (v) for (let m2 = 0, ai = a0 + c * chStride; m2 < n2; m2++) ring[ai + m2] += ((v * w[m2] + 32768.5) | 0) - 32768;
+          }
           continue;
         }
         const l0 = m0 * P1 * P2 + m1 * P2;
-        // the blend is a convex combination of tile logits: |sum| ≤ SCALE · max|logit|, so only
-        // the (rare) huge logits need clamping to stay inside int16
-        for (let c = 0; c < NC; c++) {
+        // the blend is a convex combination of tile values: |sum| ≤ scale · max|value|, so only
+        // the (rare) huge ones need clamping to stay inside int16
+        for (let c = 0; c < NR; c++) {
           const ai = a0 + c * chStride;
           const li = l0 + c * vox;
           for (let m2 = 0; m2 < n2; m2++) {
             let x = logits[li + m2];
-            x = x > 250 ? 250 : x < -250 ? -250 : x;
+            x = x > most ? most : x < -most ? -most : x;
             // round to nearest (Math.round is several times slower here)
             ring[ai + m2] += ((x * w[m2] + 32768.5) | 0) - 32768;
           }
@@ -286,6 +352,37 @@ export class DsEngine {
     this.pending = keep;
   }
 
+  /** The logits of a finished model row ([classes][cells]); the last two are kept. */
+  private rowLogits(r: number): Float32Array {
+    const hit = this.rows.find((x) => x.r === r);
+    if (hit) return hit.v;
+    const { NR, NC, ring } = this;
+    const cells = this.plane / NR;
+    // (the older of the two is written over)
+    const slot = this.rows.length < 2 ? { r, v: new Float32Array(NC * cells) } : this.rows.shift()!;
+    slot.r = r;
+    this.rows.push(slot);
+    const v = slot.v;
+    const at = (r % this.R) * this.plane;
+    const k = 1 / this.scale;
+    const head = this.net.head;
+    if (!head) {
+      for (let i = 0; i < v.length; i++) v[i] = ring[at + i] * k;
+      return v;
+    }
+    for (let q = 0; q < NC; q++) {
+      const o = v.subarray(q * cells, (q + 1) * cells).fill(head.bias[q]);
+      // four features at a time: fewer passes over the plane
+      for (let c = 0; c < NR; c += 4) {
+        const w = q * NR + c;
+        const w0 = head.weights[w] * k, w1 = (head.weights[w + 1] ?? 0) * k, w2 = (head.weights[w + 2] ?? 0) * k, w3 = (head.weights[w + 3] ?? 0) * k;
+        const a = at + c * cells, b = a + cells, d = b + cells, e = d + cells;
+        for (let i = 0; i < cells; i++) o[i] += ring[a + i] * w0 + ring[b + i] * w1 + ring[d + i] * w2 + ring[e + i] * w3;
+      }
+    }
+    return v;
+  }
+
   /** Inside the output box along world axis a (half a label voxel of slack). */
   private inOut(a: number, w: number): boolean {
     const { outLo, outHi, label } = this.inp;
@@ -312,11 +409,10 @@ export class DsEngine {
       return;
     }
     // 1. interpolate the two rows along axis 0 (normalised logits)
-    const ring = this.ring;
-    const sa = (ra % this.R) * this.plane, sb = (rb % this.R) * this.plane;
+    const NC = this.NC;
+    const la = this.rowLogits(ra), lb = this.rowLogits(rb);
     const pl = new Float32Array(NC * cells);
-    const k = 1 / SCALE;
-    for (let i = 0; i < NC * cells; i++) pl[i] = (ring[sa + i] + (ring[sb + i] - ring[sa + i]) * t0) * k;
+    for (let i = 0; i < NC * cells; i++) pl[i] = la[i] + (lb[i] - la[i]) * t0;
     // 2. per cell argmax and margin
     const lab = new Uint8Array(cells);
     const mar = new Float32Array(cells);

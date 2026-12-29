@@ -8,6 +8,7 @@ import type { Affine } from './affine';
 import { bitePlane } from './alignTargets';
 import { CbctFit, FINE, Greys, Grid, Jaw, NoJaw, Region, alignCbct, greysOf, markMetal, reduce } from './cbctAlign';
 import { Volume } from './volume';
+import { jawOfClass } from './ai/aiClasses';
 
 /** The automatic segmentation's classes on their own grid (index × gs, then toWorld). */
 export interface JawLabels {
@@ -18,8 +19,6 @@ export interface JawLabels {
   cls: Uint8Array;
   toWorld: number[] | null;
 }
-/** its classes of a jaw: bone, then teeth (src/ai/dsPlan.ts), and the canal in the mandible */
-const CLASSES: Record<Jaw, number[]> = { upper: [1, 3], lower: [2, 4, 5] };
 
 /** Spacing of the region's grid (mm). */
 const STEP = 1.2;
@@ -48,18 +47,23 @@ export function prepare(vol: Volume): Prepared {
 
 /** Mark the region around the jaw's own voxels, leaving out what is nearer to the other jaw's. */
 function fromLabels(base: Grid, L: JawLabels, jaw: Jaw): Region | null {
-  const own = new Set(CLASSES[jaw]), other = new Set(CLASSES[jaw === 'upper' ? 'lower' : 'upper']);
+  const own = new Uint8Array(256), other = new Uint8Array(256);
+  for (let c = 1; c < 256; c++) {
+    const j = jawOfClass(c);
+    if (j) (j === jaw ? own : other)[c] = 1;
+  }
   const nx = Math.ceil((base.nx * base.step[0]) / STEP) + 1, ny = Math.ceil((base.ny * base.step[1]) / STEP) + 1, nz = Math.ceil((base.nz * base.step[2]) / STEP) + 1;
   const kind = new Uint8Array(nx * ny * nz); // 1 this jaw, 2 the other
   const M = L.toWorld ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
-  let n = 0;
+  let n = 0, bone = 0;
   for (let k = 0; k < L.nz; k++)
     for (let j = 0; j < L.ny; j++)
       for (let i = 0; i < L.nx; i++) {
         const c = L.cls[i + L.nx * (j + L.ny * k)];
         if (!c) continue;
-        const mine = own.has(c);
-        if (!mine && !other.has(c)) continue;
+        const mine = own[c];
+        if (!mine && !other[c]) continue;
+        if (mine && c <= 2) bone++;
         const x = i * L.gs[0], y = j * L.gs[1], z = k * L.gs[2];
         const a = Math.round((M[0] * x + M[1] * y + M[2] * z + M[3]) / STEP), b = Math.round((M[4] * x + M[5] * y + M[6] * z + M[7]) / STEP), d = Math.round((M[8] * x + M[9] * y + M[10] * z + M[11]) / STEP);
         if (a < 0 || b < 0 || d < 0 || a >= nx || b >= ny || d >= nz) continue;
@@ -67,7 +71,8 @@ function fromLabels(base: Grid, L: JawLabels, jaw: Jaw): Region | null {
         if (mine) (kind[o] = 1), n++;
         else if (!kind[o]) kind[o] = 2;
       }
-  if (n < 5000) return null;
+  // (only the teeth were segmented, not the jaw: too little to go by)
+  if (n < 5000 || !bone) return null;
   // two steps outwards (2.4 mm: the surface lies well inside), both jaws at the same pace
   let cur = kind;
   for (let s = 0; s < 2; s++) {

@@ -3,6 +3,8 @@
 // RealGuide, exoplan or coDiagnostiX).
 
 import type { App } from './app';
+import { isTeethModelClass } from './ai/aiClasses';
+import type { Segment } from './segment';
 import { MAX_SAMPLES, thresholdField } from './exportStl';
 import type { Vec3 } from './math';
 import { vertexNormals } from './meshio';
@@ -105,7 +107,9 @@ interface TargetChoice {
 function targetChoices(app: App): TargetChoice[] {
   const vol = app.vol!;
   const out: TargetChoice[] = [];
-  for (const sg of app.seg.segments.filter((s) => s.voxels > 0)) {
+  // (each tooth a segment of its own: a jaw's teeth together, not one by one)
+  const teeth = (['upper', 'lower'] as const).map((j) => app.seg.jawTeeth(j)).filter((s) => s?.group) as Segment[];
+  for (const sg of [...teeth, ...app.seg.segments.filter((s) => s.voxels > 0 && !(s.ai && isTeethModelClass(s.ai.cls)))]) {
     out.push({
       key: `seg${sg.id}`,
       label: `Segment: ${sg.name}`,

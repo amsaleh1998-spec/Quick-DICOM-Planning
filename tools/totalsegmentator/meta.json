@@ -1,0 +1,16 @@
+{
+ "name": "TotalSegmentator teeth",
+ "version": "1.0.0",
+ "producer": "TotalSegmentator, task \"teeth\" (Wasserthal et al.; ToothFairy3) – nnU-Net v2 3d_lowres_high fold 0, exported for the web",
+ "source": {
+  "title": "TotalSegmentator, task \"teeth\" (Dataset113_ToothFairy3)",
+  "url": "https://github.com/wasserth/TotalSegmentator",
+  "release": "v2.5.0-weights",
+  "file": "Dataset113_ToothFairy3.zip",
+  "fold": 0,
+  "checkpoint": "checkpoint_final.pth",
+  "license": "Apache-2.0",
+  "trainingData": "ToothFairy3 (University of Modena and Reggio Emilia), reported as CC BY-NC-SA"
+ },
+ "changes": "Converted from PyTorch to ONNX (opset 17), weights stored as float16; the last layer (32 features to 78 classes) is kept apart in head.bin and applied after the tiles are blended; model2d.onnx runs the same network as 2D convolutions over depth slices (same weights)."
+}

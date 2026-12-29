@@ -1,13 +1,18 @@
-// Automatic jaw / teeth / canal segmentation with DentalSegmentator, run in the browser.
+// Automatic segmentation in the browser, with one of two models: jaws / teeth / canals with
+// DentalSegmentator, or each tooth on its own with its pulp with TotalSegmentator (teethPlan.ts).
 //
 // Credits: DentalSegmentator – Dot G, et al. Journal of Dentistry (2024),
 // doi:10.1016/j.jdent.2024.105130; weights doi:10.5281/zenodo.10829675 (CC BY 4.0); built on
 // nnU-Net (Isensee F, et al. Nat Methods 2021). See dsPlan.ts / README.
+// TotalSegmentator: see teethPlan.ts.
 
 import type { App } from '../app';
 import { Vec3, fromFrame } from '../math';
 import { DS_CREDIT, DS_MODEL, contextBox, modelAxes, modelGrid, occlusalSplit, patchCount } from './dsPlan';
 import { nonzeroBox } from './dsEngine';
+import { PULP_LOWER, PULP_UPPER, isTeethModelClass, isToothClass, jawOfClass } from './aiClasses';
+import { TEETH_AROUND, TEETH_CREDIT, TEETH_FIND, TEETH_NET } from './teethPlan';
+import type { AiModel } from './modelCache';
 import { dedicatedGpuHelp, findGpu, gpuBuffersTooSmall, inEdge } from './gpu';
 import { RELEASES_PAGE, latestWindowsApp } from '../ui/windowsApp';
 import { IS_DESKTOP } from '../desktop';
@@ -106,6 +111,19 @@ function tileCounts(app: App, region: 'all' | 'crop', jaw: AiJaw = 'both'): [num
   return [patchCount(modelGrid(b.lo, b.hi, vol.spacing, axes, 0.5)), patchCount(modelGrid(b.lo, b.hi, vol.spacing, axes, 1))];
 }
 
+/** Tiles of the teeth model: finding the teeth in the region, then (about) those around them. */
+function teethTiles(app: App, region: 'all' | 'crop'): { find: number; run: [number, number] } {
+  const vol = app.vol!;
+  const r = regionBox(app, region);
+  const axes = modelAxes(vol.info.patientAffine, TEETH_NET.want);
+  // a dentition with what is kept around it, not larger than the region
+  const teeth = [65, 55, 65].map((v) => v + 2 * TEETH_AROUND);
+  const hi = [0, 0, 0] as Vec3;
+  axes.ax.forEach((a, k) => (hi[a] = Math.min(teeth[k], r.hi[a] - r.lo[a])));
+  const near = (step: number) => patchCount(modelGrid([0, 0, 0], hi, vol.spacing, axes, step, TEETH_NET));
+  return { find: patchCount(modelGrid(r.lo, r.hi, vol.spacing, axes, 1, TEETH_FIND)), run: [near(0.5), near(1)] };
+}
+
 const TILE_MM = DS_MODEL.patch.map((p, k) => Math.round(p * DS_MODEL.spacing[k])).join(' × ');
 
 const fmtTime = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
@@ -113,6 +131,7 @@ const fmtTime = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : s <
 type AiEngine = 'browser' | 'desktop';
 const escapeHtml = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const ENGINE_KEY = 'qdp.aiEngine';
+const MODEL_KEY = 'qdp.aiModel';
 /**
  * The desktop AI service (the full model in nnU-Net, a separate Windows install) is not offered: the
  * web version of the model is used everywhere. Still reachable for development with ?ai=service.
@@ -143,7 +162,14 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
     if (!c) countCache.set(k, (c = tileCounts(app, region, jaw)));
     return c;
   };
-  const hasAi = app.seg.segments.some((g) => g.ai);
+  const hasJaws = app.seg.segments.some((g) => g.ai && !isTeethModelClass(g.ai.cls));
+  const hasTeeth = app.seg.segments.some((g) => g.ai && isToothClass(g.ai.cls));
+  let model: AiModel = 'dentalsegmentator';
+  try {
+    if (localStorage.getItem(MODEL_KEY) === 'totalsegmentator-teeth') model = 'totalsegmentator-teeth';
+  } catch {
+    /* default */
+  }
   let engine: AiEngine = 'browser';
   try {
     if (SERVICE_OFFERED && localStorage.getItem(ENGINE_KEY) === 'desktop') engine = 'desktop';
@@ -161,9 +187,15 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
         <button class="modal-close" title="Close (Esc)">×</button>
       </header>
       <div class="ai-setup">
-        <p class="intro">Segments the <b>maxilla &amp; upper skull</b>, the <b>mandible</b>, the <b>upper</b> and <b>lower teeth</b> and the
-          <b>mandibular canals</b> with <b>DentalSegmentator</b>, a deep-learning model for CBCT and CT. It runs on this computer – the
-          scan never leaves it.</p>
+        <div class="ai-models" role="radiogroup" aria-label="What to segment">
+          <label><input type="radio" name="ai-model" value="dentalsegmentator" ${model === 'dentalsegmentator' ? 'checked' : ''} />
+            <span><b>Jaws, teeth &amp; nerves</b><span class="muted small">Maxilla, mandible, upper and lower teeth in one piece each, mandibular canals. DentalSegmentator.</span></span></label>
+          <label><input type="radio" name="ai-model" value="totalsegmentator-teeth" ${model === 'dentalsegmentator' ? '' : 'checked'} />
+            <span><b>Each tooth &amp; pulp</b><span class="muted small">Every tooth on its own, numbered; pulp, crowns and bridges, implants. TotalSegmentator.</span></span></label>
+        </div>
+        <p class="intro small muted">Runs on this computer – the scan never leaves it. The two can be combined: run one after the other.</p>
+        <p class="small ai-teeth-only">The <b>pulp</b> is found in the lower teeth and in some upper molars only: this model has not learnt the pulp of the
+          other upper teeth. It works on a 0.5 mm grid – the chamber and wide canals, not thin root canals. Metal may split or cut a tooth.</p>
         ${
           SERVICE_OFFERED
             ? `<h4>Runs on</h4>
@@ -175,12 +207,14 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
         <h4>Region</h4>
         <label class="check"><input type="radio" name="ai-region" value="all" ${cropped ? '' : 'checked'} /> Whole scan</label>
         <label class="check ${cropped ? '' : 'disabled'}"><input type="radio" name="ai-region" value="crop" ${cropped ? 'checked' : 'disabled'} /> Inside the crop box ${cropped ? '(faster)' : '(no crop box set)'}</label>
+        <div class="ai-jaws-only">
         <h4>Jaws</h4>
         <label class="check"><input type="radio" name="ai-jaw" value="both" checked /> Both jaws</label>
         <label class="check"><input type="radio" name="ai-jaw" value="upper" /> Maxilla only – maxilla &amp; upper teeth</label>
         <label class="check"><input type="radio" name="ai-jaw" value="lower" /> Mandible only – mandible, lower teeth &amp; canals</label>
         <p class="muted small">One jaw: the scan is split at the occlusal plane (found automatically) and only that side is computed – faster.
-          ${hasAi ? 'The other jaw’s automatic segments are kept.' : 'The other jaw can be added later.'}</p>
+          ${hasJaws ? 'The other jaw’s automatic segments are kept.' : 'The other jaw can be added later.'}</p>
+        </div>
         <div class="ai-browser-only">
           <h4>Quality</h4>
           <label class="check"><input type="radio" name="ai-step" value="0.5" checked /> Standard – overlapping tiles, as the original model</label>
@@ -188,8 +222,8 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
         </div>
         <p class="muted small" id="ai-est"></p>
         <div class="ai-gpu small ai-browser-only" id="ai-gpu">Checking the graphics card…</div>
-        ${hasAi ? '<p class="muted small">The automatic segments from the previous run are replaced (for one jaw: only that jaw’s).</p>' : ''}
-        <p class="muted small ai-browser-only">The first run downloads the model (62 MB), later runs use the saved copy. A graphics card (WebGPU, Chrome / Edge) makes it many times faster than the CPU.</p>
+        <p class="muted small" id="ai-replaces"></p>
+        <p class="muted small ai-browser-only">${IS_DESKTOP ? '' : 'The first run of each model downloads it (62 MB), later runs use the saved copy. '} A graphics card (WebGPU, Chrome / Edge) makes it many times faster than the CPU.</p>
       </div>
       <div class="ai-run hidden">
         <div class="ai-phase" id="ai-phase">Starting…</div>
@@ -198,13 +232,25 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
         <ul class="ai-notes" id="ai-notes"></ul>
         <div class="ai-winapp small hidden" id="ai-winapp"></div>
       </div>
-      <div class="ai-credit small">
+      <div class="ai-credit small ai-jaws-only">
         <b>DentalSegmentator</b> by Gauthier Dot et al. – Dot G, et al. <i>DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation.</i>
         Journal of Dentistry (2024), <a href="${DS_CREDIT.paperDoi}" target="_blank" rel="noopener">doi:10.1016/j.jdent.2024.105130</a>.
         Model weights: Dot G, Zenodo (2024), <a href="${DS_CREDIT.weightsDoi}" target="_blank" rel="noopener">doi:10.5281/zenodo.10829675</a>, licensed
         <a href="${DS_CREDIT.license}" target="_blank" rel="noopener">CC BY 4.0</a> – converted here to ONNX with half-precision weights for the browser${SERVICE_OFFERED ? '; the desktop AI service runs the original weights in nnU-Net' : ''}.
         Built on <b>nnU-Net</b> (Isensee F, et al. Nat Methods 2021;18(2):203-211, <a href="${DS_CREDIT.nnunetDoi}" target="_blank" rel="noopener">doi:10.1038/s41592-020-01008-z</a>),
         runs in the browser with ONNX Runtime Web. Also available for 3D Slicer as <a href="${DS_CREDIT.slicer}" target="_blank" rel="noopener">SlicerDentalSegmentator</a>.
+        <br />For demonstration and educational purposes only – not for clinical use, diagnosis or treatment planning.
+      </div>
+      <div class="ai-credit small ai-teeth-only">
+        <b>TotalSegmentator</b>, model for teeth, by Jakob Wasserthal et al. – Wasserthal J, Breit HC, Meyer MT, et al. <i>TotalSegmentator: robust segmentation of 104 anatomic
+        structures in CT images.</i> Radiology: Artificial Intelligence (2023), <a href="${TEETH_CREDIT.paper}" target="_blank" rel="noopener">doi:10.1148/ryai.230024</a>.
+        Model weights: <a href="${TEETH_CREDIT.project}" target="_blank" rel="noopener">github.com/wasserth/TotalSegmentator</a>, licensed
+        <a href="${TEETH_CREDIT.license}" target="_blank" rel="noopener">Apache-2.0</a> – converted here to ONNX with half-precision weights for the browser.
+        Trained by its authors on the <b>ToothFairy3</b> CBCT dataset (Bolelli F, et al. <a href="${TEETH_CREDIT.datasetPaper}" target="_blank" rel="noopener"><i>Segmenting Maxillofacial Structures in CBCT Volumes</i></a>, CVPR 2025; University of Modena and Reggio Emilia),
+        a <a href="${TEETH_CREDIT.dataset}" target="_blank" rel="noopener">dataset</a> for non-commercial use
+        (<a href="${TEETH_CREDIT.datasetLicense}" target="_blank" rel="noopener">CC BY-NC-SA</a>) – used here in a free, non-commercial app.
+        Built on <b>nnU-Net</b> (Isensee F, et al. Nat Methods 2021;18(2):203-211, <a href="${DS_CREDIT.nnunetDoi}" target="_blank" rel="noopener">doi:10.1038/s41592-020-01008-z</a>),
+        runs in the browser with ONNX Runtime Web.
         <br />For demonstration and educational purposes only – not for clinical use, diagnosis or treatment planning.
       </div>
       <footer>
@@ -219,6 +265,7 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
   document.body.append(m);
   const $ = <T extends HTMLElement>(sel: string) => m.querySelector<T>(sel)!;
   const opt = () => ({
+    model: (m.querySelector<HTMLInputElement>('input[name="ai-model"]:checked')?.value ?? 'dentalsegmentator') as AiModel,
     engine: (m.querySelector<HTMLInputElement>('input[name="ai-engine"]:checked')?.value ?? 'browser') as AiEngine,
     region: (m.querySelector<HTMLInputElement>('input[name="ai-region"]:checked')?.value ?? 'all') as 'all' | 'crop',
     step: Number(m.querySelector<HTMLInputElement>('input[name="ai-step"]:checked')?.value ?? 0.5),
@@ -273,11 +320,27 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
   };
   const updateEst = () => {
     const o = opt();
-    const desktop = o.engine === 'desktop';
+    const single = o.model === 'totalsegmentator-teeth';
+    const desktop = o.engine === 'desktop' && !single;
+    m.querySelectorAll<HTMLElement>('.ai-jaws-only').forEach((el) => el.classList.toggle('hidden', single));
+    m.querySelectorAll<HTMLElement>('.ai-teeth-only').forEach((el) => el.classList.toggle('hidden', !single));
+    $('#ai-replaces').textContent = single
+      ? hasTeeth
+        ? 'The single teeth from the previous run are replaced; the jaws and nerves are kept.'
+        : hasJaws
+          ? 'The jaws and nerves already segmented are kept; the teeth become one segment each.'
+          : ''
+      : `${hasJaws ? 'The automatic jaws from the previous run are replaced (for one jaw: only that jaw’s).' : ''}${hasTeeth ? ' The single teeth are kept.' : ''}`;
     m.querySelectorAll<HTMLElement>('.ai-browser-only').forEach((el) => el.classList.toggle('hidden', desktop));
     desk.classList.toggle('hidden', !desktop);
     // (not running: Start starts it)
     $<HTMLButtonElement>('#ai-go').disabled = desktop && (probing || (!!service && !service.modelFound));
+    if (single) {
+      const t = teethTiles(app, o.region);
+      const n = t.find + t.run[o.step === 1 ? 1 : 0];
+      $('#ai-est').textContent = `About ${n} tiles to compute (${t.find} to find the teeth, then those around them) – roughly ${fmtTime(n * 0.7)}–${fmtTime(n * 3.5)} with a graphics card, ${fmtTime(n * 7)}–${fmtTime(n * 30)} on the CPU.`;
+      return;
+    }
     const n = countsFor(o.region, o.jaw)[desktop || o.step !== 1 ? 0 : 1];
     $('#ai-est').textContent = desktop
       ? `${n} tile${n === 1 ? '' : 's'} of ${TILE_MM} mm, each computed 8 times (mirrored) – with an NVIDIA card typically ${fmtTime(n * 1.5)}–${fmtTime(n * 6)}${service && service.device !== 'cuda' ? `, on the CPU ${fmtTime(n * 60)} or more` : ''}.`
@@ -285,6 +348,13 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
   };
   m.addEventListener('change', (e) => {
     const t = e.target as HTMLInputElement;
+    if (t.name === 'ai-model') {
+      try {
+        localStorage.setItem(MODEL_KEY, t.value);
+      } catch {
+        /* not remembered */
+      }
+    }
     if (t.name === 'ai-engine') {
       try {
         localStorage.setItem(ENGINE_KEY, t.value);
@@ -325,6 +395,7 @@ export function showDentalSegmentator(app: App, hooks: AiHooks) {
   $('#ai-hide').onclick = close;
   $<HTMLButtonElement>('#ai-go').onclick = () => {
     const o = opt();
+    if (o.model === 'totalsegmentator-teeth') (o.engine = 'browser'), (o.jaw = 'both');
     // not running: Windows starts it (from this click – the browser allows opening it only from one);
     // found before, it may have closed itself since (after a segmentation): checked quickly
     if (o.engine === 'desktop') {
@@ -380,7 +451,7 @@ async function showGpu(el: HTMLDivElement) {
   }
 }
 
-function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngine; region: 'all' | 'crop'; step: number; jaw: AiJaw }, onEnd: () => void) {
+function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { model: AiModel; engine: AiEngine; region: 'all' | 'crop'; step: number; jaw: AiJaw }, onEnd: () => void) {
   const vol = app.vol!;
   const seg = app.seg;
   const $ = <T extends HTMLElement>(sel: string) => m.querySelector<T>(sel)!;
@@ -471,6 +542,16 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
         return;
       }
       const secs = (performance.now() - t0) / 1000;
+      if (o.model === 'totalsegmentator-teeth') {
+        const slow = slowOn ? ` Slow on ${slowOn}: the Windows app uses the laptop's NVIDIA / AMD graphics card – many times faster.` : '';
+        const teeth = app.applyTeethSegmentation({ cls: d.cls, margin: d.margin, counts: d.counts }, 'TotalSegmentator', () => {
+          const n = (jaw: 'upper' | 'lower') => teeth.filter((g) => isToothClass(g.ai!.cls) && jawOfClass(g.ai!.cls) === jaw).length;
+          const pulp = teeth.some((g) => g.ai!.cls === PULP_UPPER || g.ai!.cls === PULP_LOWER);
+          hooks.setStatus(`TotalSegmentator: ${n('upper')} upper and ${n('lower')} lower teeth${pulp ? ' and their pulp (not of every upper tooth)' : ''} segmented in ${fmtTime(secs)} (${where}). Check their numbers and outlines.${slow}`);
+        });
+        finish(teeth.length ? 'Showing the automatic segmentation…' : 'TotalSegmentator found no teeth in this region.', !teeth.length);
+        return;
+      }
       // (the mandibular canals become nerve paths, and their segment is removed)
       const added = app.applyAiSegmentation({ cls: d.cls, margin: d.margin, counts: d.counts }, 'DentalSegmentator', o.jaw === 'both' ? null : JAW_CLASSES[o.jaw], (nerves) => {
         const segs = added.filter((g) => !(nerves.length && g.ai?.cls === 5)).map((g) => g.name.toLowerCase());
@@ -549,7 +630,8 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
   stop = () => worker.terminate();
   const msg: StartMsg = {
     type: 'start',
-    modelBase: new URL('models/dentalsegmentator/', document.baseURI).href,
+    model: o.model,
+    modelBase: new URL(`models/${o.model}/`, document.baseURI).href,
     ortBase: new URL('ort/', document.baseURI).href,
     prefer: new URLSearchParams(location.search).get('ai') === 'cpu' ? 'wasm' : 'auto',
     input: {
@@ -563,7 +645,6 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
       patientAffine: vol.info.patientAffine,
       step: o.step,
       label: { nx: seg.nx, ny: seg.ny, nz: seg.nz, gs: [...seg.gs] as Vec3 },
-      ...(new URLSearchParams(location.search).has('aidebug') ? { debug: true } : {}),
     },
   };
   worker.onmessage = (e: MessageEvent<WorkerMsg>) => {
@@ -579,6 +660,7 @@ function start(app: App, hooks: AiHooks, m: HTMLDivElement, o: { engine: AiEngin
         pill?.classList.toggle('slow', !!slowOn);
         setProgress(0.1, 'Preparing the model…', d.device === 'webgpu' ? `graphics card: ${d.gpu ?? 'WebGPU'}` : 'CPU (WebAssembly)');
       }
+      else if (d.phase === 'find') setProgress(0.1, 'Finding the teeth…', `part ${Math.min(d.done + 1, d.total)} of ${d.total} · ${d.device === 'webgpu' ? d.gpu ?? 'graphics card' : 'CPU'}`);
       else if (d.phase === 'run') {
         if (!tilesStart) tilesStart = performance.now();
         const el = (performance.now() - tilesStart) / 1000;

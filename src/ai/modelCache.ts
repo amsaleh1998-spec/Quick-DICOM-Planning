@@ -1,4 +1,4 @@
-// The AI model's own browser cache, shared by the segmentation worker (src/ai/dsWorker.ts) and the
+// The AI models' own browser caches, shared by the segmentation worker (src/ai/dsWorker.ts) and the
 // offline download in Settings (src/ui/offlineUi.ts): the manifest says which files make up the
 // model version; each file is kept, once checked, in a cache named after that version.
 
@@ -9,19 +9,26 @@ export interface ModelFile {
 }
 
 export interface ModelManifest {
+  name: string;
   version: string;
   graph: ModelFile;
   graph2d?: ModelFile;
+  /** the last layer, when it is kept out of the graph (dsEngine.ts, Head) */
+  head?: ModelFile;
   weights: { externalPath: string; fp16Bytes: number; chunks: ModelFile[] };
 }
 
 /** where the last manifest is kept (used offline) */
 export const MANIFEST_CACHE = 'qdp-ai-manifest';
+/** the models, by their folder under models/ */
+export type AiModel = 'dentalsegmentator' | 'totalsegmentator-teeth';
+export const AI_MODELS: AiModel[] = ['dentalsegmentator', 'totalsegmentator-teeth'];
+
 /** where a model version's files are kept */
-export const modelCacheName = (version: string) => `qdp-ai-dentalsegmentator-${version}`;
+export const modelCacheName = (man: ModelManifest) => `qdp-ai-${man.name === 'DentalSegmentator' ? 'dentalsegmentator' : 'totalsegmentator-teeth'}-${man.version}`;
 
 /** Every file of the model. */
-export const modelFiles = (man: ModelManifest): ModelFile[] => [man.graph, ...(man.graph2d ? [man.graph2d] : []), ...man.weights.chunks];
+export const modelFiles = (man: ModelManifest): ModelFile[] => [man.graph, ...(man.graph2d ? [man.graph2d] : []), ...(man.head ? [man.head] : []), ...man.weights.chunks];
 
 async function sha256(buf: ArrayBuffer): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
@@ -47,8 +54,8 @@ export async function modelManifest(base: string): Promise<ModelManifest> {
 
 /** Whether every file of the model is in its cache. */
 export async function modelCached(base: string, man: ModelManifest): Promise<boolean> {
-  if (typeof caches === 'undefined' || !(await caches.has(modelCacheName(man.version)))) return false; // (asking must not make it)
-  const cache = await caches.open(modelCacheName(man.version)).catch(() => null);
+  if (typeof caches === 'undefined' || !(await caches.has(modelCacheName(man)))) return false; // (asking must not make it)
+  const cache = await caches.open(modelCacheName(man)).catch(() => null);
   if (!cache) return false;
   for (const f of modelFiles(man)) if (!(await cache.match(base + f.file))) return false;
   return true;

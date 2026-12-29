@@ -1465,6 +1465,17 @@ select {
 .obj-list button.off {
   opacity: 0.45;
 }
+/* a jaw's teeth: one row that opens to the single teeth */
+.obj-list button.seg-open {
+  flex: 0 0 18px;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+.obj-list .swatch.sub {
+  margin-left: 18px;
+}
 /* where a segment shows: two small toggles, lit when on */
 .obj-list button.seg-vis {
   min-width: 0;
@@ -2027,7 +2038,7 @@ a.btn-link {
   border-color: var(--selected);
 }
 
-/* ---- automatic segmentation (DentalSegmentator) ---- */
+/* ---- automatic segmentation (DentalSegmentator, TotalSegmentator) ---- */
 .ai-box {
   margin: 4px 0 10px;
   padding: 8px 10px;
@@ -2058,6 +2069,30 @@ a.btn-link {
   align-items: center;
   gap: 8px;
   margin: 4px 0;
+}
+/* the two models: what each one gives */
+.ai-seg .ai-models {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.ai-seg .ai-models label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+.ai-seg .ai-models label:has(input:checked) {
+  border-color: var(--accent);
+  background: rgba(236, 236, 239, 0.1);
+}
+.ai-seg .ai-models b {
+  display: block;
 }
 .ai-seg label.check.disabled {
   opacity: 0.5;

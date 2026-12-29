@@ -2,6 +2,7 @@
 // and nerve canals as STL files (one per object in a ZIP, or all in one STL).
 
 import type { App } from './app';
+import { isToothClass, jawOfClass } from './ai/aiClasses';
 import { formatPatientName } from './dicomMeta';
 import { Implant, implantParts, platformOf, tubeEnds } from './implant';
 import { hollowCylinder } from './guide/tubeMesh';
@@ -9,7 +10,7 @@ import { meshInFrame, meshOf, meshWorld } from './implantLibrary';
 import { addScaled, fromFrame, Vec3 } from './math';
 import { nervePath } from './nerve';
 import type { CropSpec } from './render';
-import { cropTester } from './segment';
+import { Segment, cropTester } from './segment';
 import { scanWorld } from './scans';
 import { invert } from './affine';
 import { ScalarGrid, Tris, concatTris, coneMesh, fillCavities, isoSurface, meshToTris, smoothMesh, stlBytes, transformTris, tubeMesh } from './stl';
@@ -178,17 +179,21 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
       },
     ],
   });
-  if (segs.length)
-    groups.push({
-      title: 'Segments',
-      items: segs.map((sg) => ({
-        key: `seg${sg.id}`,
-        label: sg.name,
-        name: sg.name,
-        checked: true,
-        build: (o, pr) => surface(app.seg.segmentField(sg, o.step, MAX_SAMPLES), o, pr),
-      })),
-    });
+  const segItem = (sg: Segment, checked = true): Item => ({
+    key: `seg${sg.id}`,
+    label: sg.group ? `${sg.name} in one piece` : sg.name,
+    name: sg.name,
+    checked,
+    build: (o, pr) => surface(app.seg.segmentField(sg, o.step, MAX_SAMPLES), o, pr),
+  });
+  const single = (sg: Segment) => !!sg.ai && isToothClass(sg.ai.cls);
+  if (segs.some((s) => !single(s))) groups.push({ title: 'Segments', items: segs.filter((s) => !single(s)).map((s) => segItem(s)) });
+  // each tooth a segment of its own: per jaw, also all of them in one file
+  for (const jaw of ['upper', 'lower'] as const) {
+    const teeth = segs.filter((s) => single(s) && jawOfClass(s.ai!.cls) === jaw);
+    const all = teeth.length ? app.seg.jawTeeth(jaw) : null;
+    if (teeth.length) groups.push({ title: jaw === 'upper' ? 'Upper teeth' : 'Lower teeth', items: [...(all?.group ? [segItem(all, false)] : []), ...teeth.map((s) => segItem(s))] });
+  }
   if (app.implants.length) {
     const items: Item[] = [];
     for (const imp of app.implants) {

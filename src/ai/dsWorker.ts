@@ -1,16 +1,20 @@
 /// <reference lib="webworker" />
-// Runs DentalSegmentator (Dot et al., J Dent 2024; nnU-Net) off the main thread with
-// ONNX Runtime Web: WebGPU when the browser offers it, otherwise WebAssembly (CPU).
+// Runs DentalSegmentator (Dot et al., J Dent 2024) or TotalSegmentator's teeth model (Wasserthal
+// et al.; see teethPlan.ts) – both nnU-Net – off the main thread with ONNX Runtime Web: WebGPU when
+// the browser offers it, otherwise WebAssembly (CPU).
 import type * as OrtNs from 'onnxruntime-web';
-import { DS_MODEL } from './dsPlan';
-import { DsEngine, EngineInput, nonzeroBox } from './dsEngine';
+import type { Vec3 } from '../math';
+import { DS_NET, contextBox, modelAxes } from './dsPlan';
+import { DsEngine, EngineInput, EngineNet, EngineResult, Head, boxStats, nonzeroBox } from './dsEngine';
 import { GpuInfo, findGpu, gpuBuffersTooSmall } from './gpu';
-import { modelCacheName, modelFile, modelFiles, modelManifest } from './modelCache';
+import { TEETH_CLASSES, TEETH_FIND, TEETH_LUT, TEETH_NET, dropCrumbs, joinSplit, sortCrowns, teethBox } from './teethPlan';
+import { AiModel, modelCacheName, modelFile, modelFiles, modelManifest } from './modelCache';
 
 type Ort = typeof OrtNs;
 
 export interface StartMsg {
   type: 'start';
+  model: AiModel;
   modelBase: string;
   ortBase: string;
   input: EngineInput;
@@ -20,6 +24,8 @@ export interface StartMsg {
 export type WorkerMsg =
   | { type: 'progress'; phase: 'download'; done: number; total: number }
   | { type: 'progress'; phase: 'init'; device: string; gpu?: string }
+  /** the teeth model: looking for the teeth in the whole region first */
+  | { type: 'progress'; phase: 'find'; done: number; total: number; device: string; gpu?: string }
   | { type: 'progress'; phase: 'run'; done: number; total: number; skipped: number; device: string; gpu?: string; msPerTile: number }
   | { type: 'progress'; phase: 'finish' }
   | { type: 'note'; text: string }
@@ -48,15 +54,23 @@ function widen(parts: ArrayBuffer[]): Uint8Array {
   return new Uint8Array(out.buffer);
 }
 
+/** head.bin: weights [classes][channels], biases, the features of an empty tile */
+function readHead(buf: ArrayBuffer, channels: number): Head {
+  const f = new Float32Array(buf);
+  const n = TEETH_CLASSES * channels;
+  return { classes: TEETH_CLASSES, weights: f.slice(0, n), bias: f.slice(n, n + TEETH_CLASSES), air: f.slice(n + TEETH_CLASSES) };
+}
+
 self.onmessage = async (e: MessageEvent<StartMsg>) => {
   if (e.data.type !== 'start') return;
-  const { modelBase, ortBase, input, prefer } = e.data;
+  const { model, modelBase, ortBase, input, prefer } = e.data;
+  const plan = model === 'dentalsegmentator' ? DS_NET : TEETH_NET;
   try {
     const t0 = performance.now();
     // ---- model --------------------------------------------------------------------
     // the manifest is checked online (new model version?), the last copy is used offline
     const man = await modelManifest(modelBase);
-    const cacheName = modelCacheName(man.version);
+    const cacheName = modelCacheName(man);
     const files = modelFiles(man);
     const total = files.reduce((a, f) => a + f.bytes, 0);
     let done = 0;
@@ -66,6 +80,7 @@ self.onmessage = async (e: MessageEvent<StartMsg>) => {
     };
     const graph3d = new Uint8Array(await modelFile(modelBase, cacheName, man.graph, onBytes));
     const graph2d = man.graph2d ? new Uint8Array(await modelFile(modelBase, cacheName, man.graph2d, onBytes)) : null;
+    const head = man.head ? readHead(await modelFile(modelBase, cacheName, man.head, onBytes), plan.channels) : undefined;
     const chunks: ArrayBuffer[] = [];
     for (const c of man.weights.chunks) chunks.push(await modelFile(modelBase, cacheName, c, onBytes));
     const weights = widen(chunks);
@@ -99,7 +114,7 @@ self.onmessage = async (e: MessageEvent<StartMsg>) => {
     let session: OrtNs.InferenceSession | null = null;
     if (prefer === 'auto') {
       const found = await findGpu();
-      const why = typeof found === 'string' ? found : gpuBuffersTooSmall(found) ? `the graphics card (${found.label}) has too little memory for the model` : null;
+      const why = typeof found === 'string' ? found : gpuBuffersTooSmall(found, plan.patch) ? `the graphics card (${found.label}) has too little memory for the model` : null;
       if (why) post({ type: 'note', text: `Running on the CPU (${why}) – this takes much longer than on a graphics card.` });
       else {
         gpu = found as GpuInfo;
@@ -119,19 +134,8 @@ self.onmessage = async (e: MessageEvent<StartMsg>) => {
       post({ type: 'note', text: 'Using one CPU core only – reload the app once to let it use all cores.' });
 
     // ---- sliding window -----------------------------------------------------------
-    const box = nonzeroBox(input.data, input.dims, input.spacing, input.roiLo, input.roiHi, input.origin);
-    const eng = new DsEngine({ ...input, roiLo: box.lo, roiHi: box.hi });
-    if ((input as { debug?: boolean }).debug) {
-      let sum = 0;
-      for (let i = 0; i < input.data.length; i++) sum += input.data[i];
-      post({ type: 'note', text: `debug dims ${input.dims} origin ${input.origin} roi ${input.roiLo.map((v) => v.toFixed(1))}..${input.roiHi.map((v) => v.toFixed(1))} box ${box.lo.map((v) => v.toFixed(1))}..${box.hi.map((v) => v.toFixed(1))} data mean ${(sum / input.data.length).toFixed(1)} grid n ${eng.grid.n} c0 ${eng.grid.c0.map((v) => v.toFixed(2))} steps ${eng.grid.steps.map((s) => s.join('/'))}` });
-    }
-    const [P0, P1, P2] = DS_MODEL.patch;
+    const [P0, P1, P2] = plan.patch;
     const bufs = [new Float32Array(P0 * P1 * P2), new Float32Array(P0 * P1 * P2)];
-    const tiles = eng.tiles;
-    let skipped = 0;
-    let ran = 0;
-    let runMs = 0;
     const run = async (x: Float32Array): Promise<Float32Array> => {
       const feeds = { input: new ort.Tensor('float32', x, [1, 1, P0, P1, P2]) };
       try {
@@ -148,42 +152,70 @@ self.onmessage = async (e: MessageEvent<StartMsg>) => {
         return r.logits.data as Float32Array;
       }
     };
-    // fill the next tile while the GPU works on the current one
-    let nextUse = eng.fillTile(tiles[0], bufs[0]);
-    for (let i = 0; i < tiles.length; i++) {
-      const cur = bufs[i & 1];
-      const use = nextUse;
-      const ts = performance.now();
-      const pending = use ? run(cur) : null;
-      if (i + 1 < tiles.length) nextUse = eng.fillTile(tiles[i + 1], bufs[(i + 1) & 1]);
-      if (pending) {
-        const logits = await pending;
-        runMs += performance.now() - ts;
-        ran++;
-        if ((input as { debug?: boolean }).debug) {
-          const nv = P0 * P1 * P2;
-          const cnt = [0, 0, 0, 0, 0, 0];
-          for (let v = 0; v < nv; v++) {
-            let b = 0;
-            for (let c = 1; c < 6; c++) if (logits[c * nv + v] > logits[b * nv + v]) b = c;
-            cnt[b]++;
-          }
-          let mean = 0;
-          for (let v = 0; v < nv; v++) mean += cur[v];
-          post({ type: 'note', text: `debug tile ${tiles[i].join(',')}: input mean ${(mean / nv).toFixed(3)} argmax ${cnt.join(' ')} logits[0..3] ${Array.from(logits.slice(0, 3), (x) => x.toFixed(2)).join(' ')} len ${logits.length}` });
+    let ran = 0, runMs = 0, skipped = 0, tilesDone = 0;
+    /** Compute every tile of an engine. */
+    const all = async (eng: DsEngine, tick: (done: number, total: number) => void): Promise<EngineResult> => {
+      const tiles = eng.tiles;
+      // fill the next tile while the GPU works on the current one
+      let nextUse = eng.fillTile(tiles[0], bufs[0]);
+      for (let i = 0; i < tiles.length; i++) {
+        const use = nextUse;
+        const ts = performance.now();
+        const pending = use ? run(bufs[i & 1]) : null;
+        if (i + 1 < tiles.length) nextUse = eng.fillTile(tiles[i + 1], bufs[(i + 1) & 1]);
+        if (pending) {
+          const out = await pending;
+          runMs += performance.now() - ts;
+          ran++;
+          eng.addTile(tiles[i], out);
+        } else {
+          skipped++;
+          eng.addTile(tiles[i], null);
         }
-        eng.addTile(tiles[i], logits);
-      } else {
-        skipped++;
-        eng.addTile(tiles[i], null);
+        tilesDone++;
+        tick(i + 1, tiles.length);
       }
-      post({ type: 'progress', phase: 'run', done: i + 1, total: tiles.length, skipped, device, gpu: device === 'webgpu' ? gpu?.label : undefined, msPerTile: ran ? runMs / ran : 0 });
+      return eng.finish();
+    };
+    const on = () => ({ device, gpu: device === 'webgpu' ? gpu?.label : undefined });
+    const progress = (done: number, total: number) =>
+      post({ type: 'progress', phase: 'run', done, total, skipped, ...on(), msPerTile: ran ? runMs / ran : 0 });
+
+    const { data, dims, spacing, origin } = input;
+    let box = nonzeroBox(data, dims, spacing, input.roiLo, input.roiHi, origin);
+    let res: EngineResult;
+    if (model === 'dentalsegmentator') res = await all(new DsEngine({ ...input, roiLo: box.lo, roiHi: box.hi }), progress);
+    else {
+      const net = (p: typeof plan, b: { lo: Vec3; hi: Vec3 }): EngineNet => ({ plan: p, head, stats: boxStats(data, dims, spacing, b.lo, b.hi, origin) });
+      // where the teeth are: the whole region on a coarse grid, its classes every millimetre
+      const L = input.label;
+      const n = [L.nx * L.gs[0], L.ny * L.gs[1], L.nz * L.gs[2]].map((e) => Math.ceil(e)) as Vec3;
+      const mm: Vec3 = [1, 1, 1];
+      const coarse = await all(
+        new DsEngine({ ...input, roiLo: box.lo, roiHi: box.hi, outLo: box.lo, outHi: box.hi, step: 1, label: { nx: n[0], ny: n[1], nz: n[2], gs: mm } }, net(TEETH_FIND, box)),
+        (done, total) => post({ type: 'progress', phase: 'find', done, total, ...on() }),
+      );
+      for (let i = 0; i < coarse.cls.length; i++) coarse.cls[i] = TEETH_LUT[coarse.cls[i]];
+      const found = teethBox(coarse.cls, n, mm);
+      if (found) {
+        // at least one tile in every direction with real context, inside the region
+        const lo = found.lo.map((v, a) => Math.max(v, box.lo[a])) as Vec3, hi = found.hi.map((v, a) => Math.min(v, box.hi[a])) as Vec3;
+        box = contextBox(lo, hi, box.lo, box.hi, modelAxes(input.patientAffine, plan.want), 0, plan, -Math.max(...spacing));
+      }
+      ran = runMs = skipped = 0;
+      res = await all(new DsEngine({ ...input, roiLo: box.lo, roiHi: box.hi }, net(plan, box)), progress);
+      // the app's classes
+      const counts = new Array<number>(256).fill(0);
+      for (let i = 0; i < res.cls.length; i++) counts[(res.cls[i] = TEETH_LUT[res.cls[i]])]++;
+      joinSplit(res.cls, [L.nx, L.ny, L.nz], L.gs, counts);
+      dropCrumbs(res.cls, [L.nx, L.ny, L.nz], L.gs, counts);
+      sortCrowns(res.cls, [L.nx, L.ny, L.nz], counts);
+      res.counts.splice(0, res.counts.length, ...counts);
     }
     post({ type: 'progress', phase: 'finish' });
-    const res = eng.finish();
     await session.release().catch(() => undefined);
     post(
-      { type: 'done', cls: res.cls, margin: res.margin, counts: res.counts, device, seconds: (performance.now() - t0) / 1000, tiles: tiles.length, skipped },
+      { type: 'done', cls: res.cls, margin: res.margin, counts: res.counts, device, seconds: (performance.now() - t0) / 1000, tiles: tilesDone, skipped },
       [res.cls.buffer, res.margin.buffer],
     );
   } catch (err) {

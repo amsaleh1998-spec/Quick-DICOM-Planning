@@ -3,6 +3,7 @@
 // implant's own. Checked against the tube's outer cylinder; cached until the plan changes.
 
 import type { App } from '../app';
+import { isTeethClass } from '../ai/aiClasses';
 import { Implant, tubeEnds } from '../implant';
 import { scanWorld } from '../scans';
 import { toothOfName } from '../teeth';
@@ -115,7 +116,7 @@ function pointsInside(c: Cyl, pos: Float32Array): boolean {
 }
 
 /** Segments that are teeth: the automatic segmentation's teeth, or ones named so. */
-export const isTeethSegment = (s: { name: string; ai?: { cls: number } }) => s.ai?.cls === 3 || s.ai?.cls === 4 || /\b(teeth|tooth|zahn|zähne|dent)/i.test(s.name);
+export const isTeethSegment = (s: { name: string; ai?: { cls: number } }) => (s.ai ? isTeethClass(s.ai.cls) : false) || /\b(teeth|tooth|zahn|zähne|dent)/i.test(s.name);
 
 /** Whether a teeth segment fills part of the cylinder (sampled at the label grid's spacing). */
 function teethInside(app: App, c: Cyl): string | null {

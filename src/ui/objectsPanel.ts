@@ -2,6 +2,8 @@
 // (bone, segments, intraoral scans, waxup, implants, abutments, prosthetic axes, nerves). The list
 // can be hidden to a thin strip and made wider or narrower; both are remembered.
 
+import { isToothClass, jawOfClass } from '../ai/aiClasses';
+import type { Segment } from '../segment';
 import { $, EYE, EYE_OFF, app, escapeHtml, rgbCss } from './shell';
 import { GUIDE_COLOR, PASSIVE_COLOR, UNDERCUT_COLOR } from '../guide/guidePlan';
 
@@ -126,6 +128,7 @@ function collect(): Group[] {
   const out: Group[] = [];
   if (!app.vol) return out;
   const segs = app.seg.segments;
+  const single = (g: Segment) => !!g.ai && isToothClass(g.ai.cls);
   out.push({
     key: 'bone',
     title: 'CBCT',
@@ -166,15 +169,24 @@ function collect(): Group[] {
     out.push({
       key: 'segments',
       title: 'Segments',
-      items: segs.map((g) => ({
-        key: `seg${g.id}`,
-        name: g.name,
-        info: g.ai ? 'AI' : undefined,
-        color: g.color,
-        visible: g.visible,
-        set: (v) => (g.visible = v),
-        select: () => app.selectSegment(g.id),
-      })),
+      items: [
+        // (single teeth: one line per jaw; each tooth is in the Segments panel)
+        ...(['upper', 'lower'] as const).flatMap((j) => {
+          const teeth = segs.filter((g) => single(g) && jawOfClass(g.ai!.cls) === j);
+          return teeth.length
+            ? [{ key: `teeth-${j}`, name: j === 'upper' ? 'Upper teeth' : 'Lower teeth', info: String(teeth.length), color: teeth[0].color, visible: teeth.some((g) => g.visible), set: (v: boolean) => teeth.forEach((g) => (g.visible = v)) }]
+            : [];
+        }),
+        ...segs.filter((g) => !single(g)).map((g) => ({
+          key: `seg${g.id}`,
+          name: g.name,
+          info: g.ai ? 'AI' : undefined,
+          color: g.color,
+          visible: g.visible,
+          set: (v: boolean) => (g.visible = v),
+          select: () => app.selectSegment(g.id),
+        })),
+      ],
     });
   if (app.scans.length)
     out.push({

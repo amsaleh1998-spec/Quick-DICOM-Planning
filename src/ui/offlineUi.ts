@@ -34,19 +34,19 @@ export async function refreshOffline() {
   const b = build;
   const st = await offlineState(b);
   modelLabel.textContent = st.model
-    ? `The AI segmentation model (${mb(modelBytes(b))}) is kept offline too`
-    : `Also the AI segmentation model (${mb(modelBytes(b))}) – for Automatic segmentation without a network`;
+    ? `The two AI segmentation models (${mb(modelBytes(b))}) are kept offline too`
+    : `Also the two AI segmentation models (${mb(modelBytes(b))}) – for Automatic segmentation without a network`;
   modelBox.checked ||= st.model;
   modelBox.disabled = st.model;
   // the size of what the button fetches: the app's files, and the model when ticked
-  const size = modelBox.checked && !st.model ? `${mb(downloadBytes(b))} + ${mb(modelBytes(b))} AI model` : mb(downloadBytes(b));
+  const size = modelBox.checked && !st.model ? `${mb(downloadBytes(b))} + ${mb(modelBytes(b))} AI models` : mb(downloadBytes(b));
   const outdated = !st.complete && !!st.saved && st.saved.version !== b.version;
   settingsBtn.classList.toggle('notice', outdated);
   const noWorker = 'serviceWorker' in navigator && !navigator.serviceWorker.controller;
   if (st.complete) {
     const extra = persisted === false ? ' The browser may remove it when space runs low.' : '';
-    status.textContent = `✓ Available offline – ${versionOf(b.app, b.built)}${st.model ? ', with the AI model' : ''}.${extra}`;
-    btn.textContent = !st.model && modelBox.checked ? `Download the AI model (${mb(modelBytes(b))})` : 'Check again';
+    status.textContent = `✓ Available offline – ${versionOf(b.app, b.built)}${st.model ? ', with the AI models' : ''}.${extra}`;
+    btn.textContent = !st.model && modelBox.checked ? `Download the AI models (${mb(modelBytes(b))})` : 'Check again';
     btn.classList.toggle('hidden', !(modelBox.checked && !st.model));
   } else {
     btn.classList.remove('hidden');
@@ -83,7 +83,7 @@ btn.onclick = async () => {
       bar.setAttribute('aria-valuenow', String(pct));
       status.textContent = `Downloading… ${mb(done)} of ${mb(total)}`;
     });
-    setStatus(`Available offline – ${versionOf(build.app, build.built)}${withModel ? ', with the AI model' : ''}.`);
+    setStatus(`Available offline – ${versionOf(build.app, build.built)}${withModel ? ', with the AI models' : ''}.`);
   } catch (e) {
     setStatus(`The download for offline use stopped: ${(e as Error).message}. What was downloaded is kept – try again to finish it.`, true);
   } finally {
