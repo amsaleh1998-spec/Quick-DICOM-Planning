@@ -59,6 +59,13 @@ try {
   if (!r.isolated) fail('not cross-origin isolated');
   if (!r.bridge) fail('no bridge to the program');
   if (r.worker) fail('a service worker is running');
+  if (process.platform === 'darwin') {
+    // the first start on a Mac greets with the trackpad guide: read, OK
+    const guide = page.locator('.modal', { hasText: 'Using a Mac trackpad' });
+    await guide.locator('.modal-ok').click();
+    await guide.waitFor({ state: 'hidden' });
+    console.log('trackpad guide shown and closed');
+  }
   // the demo opens (the app's files, its workers and codecs are all inside the program)
   await page.click('[data-act="demo"]');
   await page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });

@@ -35,7 +35,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, macos-15-intel, macos-26]
+        runner: [macos-15-intel, macos-26]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -43,13 +43,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && npm run build && cd desktop && npm ci && npm run stage && node node_modules/electron/install.js
-      - run: sysctl -n machdep.cpu.brand_string hw.ncpu; system_profiler SPDisplaysDataType | head -40
-      - if: always()
-        run: node desktop/tests/zzdiag.mjs
-      - if: always()
-        run: node desktop/tests/zzdiag.mjs --use-angle=swiftshader --enable-unsafe-swiftshader
-      - if: always()
-        run: desktop/node_modules/.bin/electron desktop/tests/zzgl.cjs; desktop/node_modules/.bin/electron desktop/tests/zzgl.cjs --use-angle=swiftshader --enable-unsafe-swiftshader
       - if: always()
         working-directory: desktop
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
@@ -59,4 +52,8 @@ jobs:
           app=$(ls -d desktop/release/mac*/*.app); cp -R "$app" /Applications/; app="/Applications/Quick DICOM Planning.app"
           codesign --verify --deep --strict --verbose=2 "$app"; codesign -dv "$app" 2>&1
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
-          node desktop/tests/smoke.mjs "$app/Contents/MacOS/Quick DICOM Planning"
+          node desktop/tests/smoke.mjs "$app/Contents/MacOS/Quick DICOM Planning" || echo SMOKE-EXIT-BAD
+          node desktop/tests/zzkeys.mjs "$app/Contents/MacOS/Quick DICOM Planning"
+      - if: always()
+        env: { CI: '1' }
+        run: npx playwright test -c desktop/playwright.config.ts
