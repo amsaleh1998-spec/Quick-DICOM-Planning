@@ -135,6 +135,22 @@ try {
     /** Settings' switch for DICOM files, clicked: on or off, and macOS has it so */
     const turn = async (on) => {
       await page.click('#winapp-dicom');
+      // macOS 26 and later ask in a window of their own: said in Settings, and "Use" clicked in it
+      await page.waitForFunction(() => !document.getElementById('winapp-dicom').disabled, null, { timeout: 30_000 });
+      const text = await page.textContent('#winapp-dicom-status');
+      if (/^macOS now asks/.test(text)) {
+        console.log(`  ${text}`);
+        const use = 'tell application "System Events" to tell process "CoreServicesUIAgent" to click (first button of window 1 whose name starts with "Use")';
+        for (let i = 0; ; i++) {
+          try {
+            execFileSync('osascript', ['-e', use], { timeout: 10_000, stdio: 'pipe' });
+            break;
+          } catch (e) {
+            if (i >= 9) throw new Error(`macOS' question was not found: ${e.stderr || e.message}`);
+            await sleep(1000);
+          }
+        }
+      }
       await page.waitForFunction((t) => (document.getElementById('winapp-dicom-status')?.textContent ?? '').startsWith(t) && !document.getElementById('winapp-dicom').disabled, on ? 'On' : 'Off', { timeout: 30_000 });
       const st = await status();
       console.log(`DICOM files: ${await page.textContent('#winapp-dicom-status')}\n  ${JSON.stringify(st)}`);

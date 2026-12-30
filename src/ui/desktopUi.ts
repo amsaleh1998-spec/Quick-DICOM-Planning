@@ -140,6 +140,9 @@ export async function checkNow(asked = false): Promise<UpdateCheck | null> {
 
 let dicom: DicomStatus | null = null;
 let dicomAsked = false;
+/** macOS (26 and later) asks the user before it changes the app for DICOM files: what was chosen here */
+let macAsks: { on: boolean; until: number } | null = null;
+let macTimer = 0;
 
 function renderDicom() {
   const row = $('winapp-dicom-row');
@@ -147,11 +150,15 @@ function renderDicom() {
   if (!dicom?.supported) return;
   const box = $<HTMLInputElement>('winapp-dicom');
   const st = $('winapp-dicom-status');
-  box.checked = !!dicom.registered;
+  box.checked = macAsks ? macAsks.on : !!dicom.registered;
   const waiting = !!dicom.registered && !dicom.isDefault;
   $('btn-winapp-dicom-ask').classList.toggle('hidden', !waiting);
-  st.classList.toggle('warn', waiting && !dicomAsked);
-  if (DESKTOP_MAC) {
+  st.classList.toggle('warn', (waiting && !dicomAsked) || !!macAsks);
+  if (macAsks) {
+    st.textContent = macAsks.on
+      ? 'macOS now asks which app opens these files: click Use “Quick DICOM Planning”.'
+      : 'macOS now asks which app opens these files: click Use “…” to leave Quick DICOM Planning.';
+  } else if (DESKTOP_MAC) {
     st.textContent = dicom.registered
       ? 'On: double-click any .dcm file of a scan in Finder – the whole folder opens here. macOS may ask once to allow a folder (Documents, Desktop …): Allow.'
       : `Off${dicom.other ? ` – macOS opens .dcm files with ${dicom.other}` : ''}. Switch it on to open a CBCT by double-clicking any of its files.`;
@@ -174,15 +181,38 @@ async function refreshDicom() {
   renderDicom();
 }
 
+const macChanged = (on: boolean) => setStatus(on ? 'DICOM files now open here with a double-click (the whole scan).' : 'DICOM files no longer open here with a double-click.');
+
+/** Look again until macOS' question is answered (Use), or it was not for a while (Keep, or left open). */
+function followMacQuestion(on: boolean) {
+  clearInterval(macTimer);
+  macAsks = { on, until: Date.now() + 60_000 };
+  setStatus('Answer the question macOS shows to change how DICOM files open.');
+  macTimer = window.setInterval(async () => {
+    const st = await desktop!.dicomStatus().catch(() => null);
+    if (!macAsks || macAsks.on !== on) return;
+    const done = !!st && !!st.isDefault === on;
+    if (!done && Date.now() < macAsks.until) return;
+    clearInterval(macTimer);
+    macAsks = null;
+    if (st) dicom = st;
+    if (done) macChanged(on);
+    else setStatus('macOS did not change it. By hand: select a .dcm file in Finder → File → Get Info → Open with → choose the app → Change All…', true);
+    renderDicom();
+  }, 1000);
+}
+
 async function setDicom(on: boolean) {
   if (!desktop) return;
   const box = $<HTMLInputElement>('winapp-dicom');
   box.disabled = true;
+  clearInterval(macTimer);
+  macAsks = null;
   try {
     const r = await desktop.setDicom(on);
     dicomAsked = !!r.asked;
     dicom = r;
-    if (on && DESKTOP_MAC && !r.isDefault) return void setStatus('macOS did not change it: in Finder select a .dcm file → File → Get Info → Open with → Quick DICOM Planning → Change All…', true);
+    if (DESKTOP_MAC) return r.asking ? followMacQuestion(on) : macChanged(on);
     setStatus(on ? (r.isDefault ? 'DICOM files now open here with a double-click (the whole scan).' : 'Set up – choose Quick DICOM Planning in the window Windows shows.') : 'DICOM files no longer open here with a double-click.');
   } catch {
     setStatus('Could not change how DICOM files open.', true);

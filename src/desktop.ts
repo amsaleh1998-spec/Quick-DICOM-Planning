@@ -74,6 +74,8 @@ export interface DicomStatus {
   isDefault?: boolean;
   /** the program used for .dcm files instead */
   other?: string | null;
+  /** macOS asks the user first, in a window of its own (macOS 26 and later) */
+  asking?: boolean;
 }
 
 // (globalThis: also read in workers, which have no bridge)

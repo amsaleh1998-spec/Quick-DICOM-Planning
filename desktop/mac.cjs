@@ -143,14 +143,28 @@ async function dicomStatus(dir) {
   };
 }
 
+/**
+ * Has macOS changed it? Up to macOS 15 at once; from macOS 26 on it first asks the user in a window of
+ * its own (Use “…” / Keep “…”): told to the page (asking), which looks again until it is answered.
+ */
+async function settled(dir, on) {
+  let st = await dicomStatus(dir);
+  for (let i = 0; i < 4 && st.isDefault !== on; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    st = await dicomStatus(dir);
+  }
+  return { ...st, asking: st.isDefault !== on };
+}
+
 async function dicomOn(dir) {
-  const types = (await askTypes(examples(dir))).filter(isDicomType);
+  // (only what does not open here yet: from macOS 26 on each is a question of macOS')
+  const types = (await askTypes(examples(dir))).filter((t) => isDicomType(t) && t.id !== BUNDLE_ID);
   // (what opened them before: given back when this is switched off)
   const before = {};
-  for (const t of types) if (t.id && t.id !== BUNDLE_ID) before[t.type] = t.id;
+  for (const t of types) if (t.id) before[t.type] = t.id;
   if (Object.keys(before).length) fs.writeFileSync(previousFile(), JSON.stringify(before));
-  await setTypes([...new Set(types.map((t) => t.type))].map((t) => [t, BUNDLE_ID]));
-  return dicomStatus(dir);
+  if (types.length) await setTypes([...new Set(types.map((t) => t.type))].map((t) => [t, BUNDLE_ID]));
+  return settled(dir, true);
 }
 
 async function dicomOff(dir) {
@@ -160,10 +174,11 @@ async function dicomOff(dir) {
   } catch {
     /* nothing opened them before */
   }
-  const types = (await askTypes(examples(dir))).filter((t) => isDicomType(t) && t.id === BUNDLE_ID);
+  // (.dcm, and the others that had an app of their own before)
+  const types = (await askTypes(examples(dir))).filter((t) => t.id === BUNDLE_ID && (t.file.endsWith('.dcm') || before[t.type]));
   // macOS has no "no app": without an earlier one, the text editor – as for any unknown file
-  await setTypes([...new Set(types.map((t) => t.type))].map((t) => [t, before[t] || 'com.apple.TextEdit']));
-  return dicomStatus(dir);
+  if (types.length) await setTypes([...new Set(types.map((t) => t.type))].map((t) => [t, before[t] || 'com.apple.TextEdit']));
+  return settled(dir, false);
 }
 
 module.exports = { IS_MAC, macMenu, macFiles, offerApplications, dicomStatus, dicomOn, dicomOff };
