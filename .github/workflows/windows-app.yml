@@ -21,7 +21,6 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 concurrency:
   group: windows-app
@@ -32,18 +31,285 @@ env:
   SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
-  diag:
-    runs-on: macos-26
-    timeout-minutes: 15
+  # the web app, built once for every program, and whether there is anything new
+  app:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      key: ${{ steps.v.outputs.key }}
+      prev: ${{ steps.v.outputs.prev }}
+      new: ${{ steps.v.outputs.new }}
+      publish: ${{ steps.v.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+
+      - name: Version, and whether it is new
+        id: v
+        run: |
+          base=$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')")
+          echo "version=$base.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          # what the programs are made of: the app's build and the programs' own files
+          app=$(node -p "require('./dist/build.json').version")
+          own=$(cat desktop/main.cjs desktop/mac.cjs desktop/preload.cjs desktop/tabs-preload.cjs desktop/tabs.html desktop/package.json desktop/build/installer.nsh desktop/build/icon-mac.png | sha256sum | cut -c1-12)
+          echo "key=$app-$own" >> "$GITHUB_OUTPUT"
+          last=$(gh release view --repo "$GITHUB_REPOSITORY" --json body,tagName -q '.tagName + " " + .body' 2>/dev/null || true)
+          echo "prev=${last%% *}" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "publish=${{ inputs.publish }}" >> "$GITHUB_OUTPUT"
+          elif grep -q "qdp-build: $app-$own" <<< "$last"; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "The latest release already has this build: nothing to publish."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.v.outputs.new == 'true'
+        with:
+          name: web-app
+          path: dist
+          include-hidden-files: true
+          retention-days: 3
+
+  windows:
+    needs: app
+    if: needs.app.outputs.new == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
       - uses: actions/download-artifact@v4
         with:
-          name: installer-mac-x64
-          path: inst
-          run-id: 52830116748
-          github-token: ${{ github.token }}
-      - run: |
-          hdiutil attach inst/*.dmg -nobrowse -mountpoint /tmp/q && cp -R "/tmp/q/Quick DICOM Planning.app" /Applications/
-          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Quick DICOM Planning.app"
-          bash desktop/tests/zzls.sh
+          name: web-app
+          path: dist
+      - run: npm ci
+        working-directory: desktop
+
+      - name: Build the installer
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run stage && npx electron-builder --win nsis --x64 --publish never -c.extraMetadata.version=${{ needs.app.outputs.version }}
+
+      - name: Test the program
+        env:
+          CI: '1'
+        run: npx playwright test -c desktop/playwright.config.ts
+
+      # the installer's program as a user starts it: its window, the app inside, the graphics setting
+      - name: Smoke test of the packaged program
+        run: node desktop/tests/smoke.mjs "$GITHUB_WORKSPACE/desktop/release/win-unpacked/QuickDICOMPlanning.exe"
+
+      # the installer as a user runs it (silently here): installs for the user, the installed program
+      # starts and has its graphics setting; the uninstaller removes it again
+      - name: Install, start and uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem desktop/release/*.exe | Select-Object -First 1
+          Write-Host "installing $($setup.Name)"
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S','/currentuser' -Wait -PassThru
+          Write-Host "installer exit code: $($p.ExitCode)"
+          $roots = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+          $entry = $null
+          for ($i = 0; $i -lt 60 -and -not $entry; $i++) {
+            $entry = Get-ItemProperty $roots -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Quick DICOM Planning*' } | Select-Object -First 1
+            if (-not $entry) { Start-Sleep -Seconds 1 }
+          }
+          if (-not $entry) {
+            Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Programs') -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  in Programs: $($_.Name)" }
+            Get-ChildItem $env:ProgramFiles -ErrorAction SilentlyContinue | Where-Object Name -like 'Quick*' | ForEach-Object { Write-Host "  in Program Files: $($_.Name)" }
+            throw 'the installer did not register the program'
+          }
+          $dir = $entry.InstallLocation
+          if (-not $dir) { $dir = Split-Path ($entry.DisplayIcon -replace ',.*$','' -replace '"','') }
+          Write-Host "installed to: $dir"
+          $exe = Join-Path $dir 'QuickDICOMPlanning.exe'
+          if (-not (Test-Path $exe)) { throw "not installed: $exe" }
+          $want = Join-Path $env:LOCALAPPDATA 'Programs\QuickDICOMPlanning'
+          if ((Resolve-Path $dir).Path.TrimEnd('\') -ne $want) { throw "expected a per-user install in $want" }
+          $key = 'HKCU:\Software\Microsoft\DirectX\UserGpuPreferences'
+          $pref = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe
+          Write-Host "graphics preference set by the installer: $pref"
+          if ($pref -ne 'GpuPreference=2;') { throw 'the installer did not set High performance' }
+          $env:QDP_SMOKE_KEEP_DICOM = '1'
+          node desktop/tests/smoke.mjs $exe
+          if ($LASTEXITCODE -ne 0) { throw 'the installed program failed its smoke test' }
+          $env:QDP_SMOKE_KEEP_DICOM = ''
+          $cmd = $entry.QuietUninstallString; if (-not $cmd) { $cmd = $entry.UninstallString }
+          Write-Host "uninstall command: $cmd"
+          if ($cmd -notmatch '^"([^"]+)"') { throw "unexpected uninstall command: $cmd" }
+          $u = Start-Process -FilePath $Matches[1] -ArgumentList '/S','/currentuser' -Wait -PassThru
+          Write-Host "uninstaller exit code: $($u.ExitCode)"
+          for ($i = 0; $i -lt 90 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path $exe) { throw 'the uninstaller left the program' }
+          $left = (Get-ItemProperty -Path $key -Name $exe -ErrorAction SilentlyContinue).$exe
+          if ($left) { throw 'the uninstaller left the graphics setting' }
+          if (Test-Path 'HKCU:\Software\Classes\QuickDICOMPlanning.Dicom') { throw 'the uninstaller left the DICOM file registration' }
+          $withs = (Get-ItemProperty 'HKCU:\Software\Classes\.dcm\OpenWithProgids' -ErrorAction SilentlyContinue).'QuickDICOMPlanning.Dicom'
+          if ($null -ne $withs) { throw 'the uninstaller left the program listed for .dcm files' }
+          if ((Get-ItemProperty 'HKCU:\Software\Classes\.dcm' -ErrorAction SilentlyContinue).'(default)' -eq 'QuickDICOMPlanning.Dicom') { throw 'the uninstaller left .dcm files pointing at the program' }
+          Write-Host 'installed, started and uninstalled'
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-app-test-results
+          path: desktop/test-results
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: desktop/release/*.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  # a disk image each for Apple silicon and Intel, built and tested on a Mac with that processor
+  mac:
+    needs: app
+    if: needs.app.outputs.new == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-26 }
+          - { arch: x64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-app
+          path: dist
+      - run: npm ci
+        working-directory: desktop
+
+      # (signed "ad hoc": Apple silicon runs nothing unsigned; a certificate of Apple's is not used)
+      - name: Build the disk image
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm run stage
+          for i in 1 2 3; do
+            npx electron-builder --mac dmg --${{ matrix.arch }} --publish never -c.extraMetadata.version=${{ needs.app.outputs.version }} && break
+            [ $i = 3 ] && exit 1
+            echo "trying again (hdiutil is busy at times)"; sleep 10
+          done
+          ls -la release
+
+      - name: Test the program
+        env:
+          CI: '1'
+        run: npx playwright test -c desktop/playwright.config.ts
+
+      # the disk image as a user uses it: opened, the program copied into Applications, started from
+      # there; scans and projects opened with "open", as Finder does
+      - name: Install from the disk image and start
+        run: |
+          dmg=$(ls desktop/release/*-mac-${{ matrix.arch }}.dmg)
+          hdiutil attach "$dmg" -nobrowse -mountpoint /tmp/qdp-dmg
+          ls -la /tmp/qdp-dmg
+          test -L /tmp/qdp-dmg/Applications
+          cp -R "/tmp/qdp-dmg/Quick DICOM Planning.app" /Applications/
+          hdiutil detach /tmp/qdp-dmg
+          app="/Applications/Quick DICOM Planning.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -i 'signature\|identifier'
+          lipo -archs "$app/Contents/MacOS/Quick DICOM Planning" | grep -q "${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          node desktop/tests/smoke.mjs "$app/Contents/MacOS/Quick DICOM Planning"
+
+      # (with pictures of the running program)
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-test-results-${{ matrix.arch }}
+          path: desktop/test-results
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-mac-${{ matrix.arch }}
+          path: desktop/release/*.dmg
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  # one release with all of them, once every one has passed its tests
+  publish:
+    needs: [app, windows, mac]
+    if: needs.app.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: installers
+          merge-multiple: true
+      - name: Publish the release
+        run: |
+          v=${{ needs.app.outputs.version }}
+          prev=${{ needs.app.outputs.prev }}
+          ls -la installers
+          test "$(ls installers | wc -l)" = 3
+          {
+            echo "- **Windows** 10 or 11: \`Quick-DICOM-Planning-Setup-$v.exe\`"
+            echo "- **Mac with Apple silicon** (M1 and later), macOS 13 or later: \`Quick-DICOM-Planning-$v-mac-arm64.dmg\`"
+            echo "- **Mac with an Intel processor**, macOS 13 or later: \`Quick-DICOM-Planning-$v-mac-x64.dmg\`"
+            echo
+            echo "Install it over the version you have: your settings, implant libraries and projects are kept."
+            echo
+            if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" > /dev/null; then
+              echo "What changed since $prev:"
+              git log --no-merges --format='- %s' "$prev..$SHA" | head -40
+            else
+              echo "The first release of the desktop apps."
+            fi
+            echo
+            echo "<!-- qdp-build: ${{ needs.app.outputs.key }} -->"
+          } > notes.md
+          gh release create "v$v" installers/* --repo "$GITHUB_REPOSITORY" --target "$SHA" --title "Quick DICOM Planning $v" --notes-file notes.md --latest
