@@ -28,15 +28,19 @@ const measure = async (what) => log(what, JSON.stringify(await page.evaluate(asy
   while (performance.now() - s < 2000) { await new Promise((r) => setTimeout(r, 20)); const x = performance.now(); tw = Math.max(tw, x - tl); tl = x; ticks++; }
   on = false;
   return { frames2s: n, worstFrame: Math.round(worst), timers: ticks, worstTimer: Math.round(tw), vis: document.visibilityState, focus: document.hasFocus(), w: innerWidth, h: innerHeight, dpr: devicePixelRatio, cores: navigator.hardwareConcurrency };
-}).catch((e) => e.message))));
+}).catch((e) => e.message)));
 const act = async (what, f) => { const s = Date.now(); try { await f(); log(what, 'ok', Date.now() - s, 'ms'); } catch (e) { log(what, 'FAILED', Date.now() - s, 'ms', e.message.slice(0, 700)); } };
 await measure('start');
 log('gpu', await page.evaluate(() => { const g = document.createElement('canvas').getContext('webgl2'); const x = g?.getExtension('WEBGL_debug_renderer_info'); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : String(g); }));
+const modal = async () => log('modal:', await page.evaluate(() => [...document.querySelectorAll('.modal-backdrop, .modal')].map((m) => m.textContent.replace(/\s+/g, ' ').trim().slice(0, 500))));
+await modal();
 await act('settings', () => page.click('#btn-settings', { timeout: 15000 }));
 await act('escape', () => page.keyboard.press('Escape'));
 await act('demo', () => page.click('[data-act="demo"]', { timeout: 15000 }));
 await act('volume', () => page.waitForFunction(() => !!window.app.vol, null, { timeout: 30000 }));
 await measure('demo open');
+await sleep(2000);
+await modal();
 await page.evaluate(() => (window.showSaveFilePicker = undefined));
 await act('click save', () => page.click('#btn-save-project', { timeout: 20000 }));
 await measure('after save');
