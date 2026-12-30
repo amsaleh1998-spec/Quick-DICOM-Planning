@@ -132,15 +132,21 @@ try {
     const shots = new URL('../test-results/', import.meta.url).pathname;
     mkdirSync(shots, { recursive: true });
     const status = () => page.evaluate(() => window.qdpDesktop.dicomStatus());
-    // DICOM files: switched on in Settings
-    console.log(`before: ${JSON.stringify(await status())}`);
+    /** Settings' switch for DICOM files, clicked: on or off, and macOS has it so */
+    const turn = async (on) => {
+      await page.click('#winapp-dicom');
+      await page.waitForFunction((t) => (document.getElementById('winapp-dicom-status')?.textContent ?? '').startsWith(t) && !document.getElementById('winapp-dicom').disabled, on ? 'On' : 'Off', { timeout: 30_000 });
+      const st = await status();
+      console.log(`DICOM files: ${await page.textContent('#winapp-dicom-status')}\n  ${JSON.stringify(st)}`);
+      if (st.isDefault !== on) fail(`switched ${on ? 'on' : 'off'}, but macOS opens .dcm files with ${st.detail.app}`);
+    };
+    const first = await status();
+    console.log(`before: ${JSON.stringify(first)}`);
     await page.click('#btn-settings');
     await page.waitForSelector('#winapp-dicom-row:not(.hidden)', { timeout: 20_000 });
-    await page.click('#winapp-dicom');
-    await page.waitForFunction(() => !document.getElementById('winapp-dicom').disabled, null, { timeout: 30_000 });
-    console.log(`DICOM files: ${await page.textContent('#winapp-dicom-status')}`);
-    console.log(`  status: ${JSON.stringify(await status())}`);
-    if (!(await status()).isDefault) fail('macOS does not open .dcm files with the program');
+    // (a Mac without another DICOM app opens them here from the start: off first, then on)
+    if (first.isDefault) await turn(false);
+    await turn(true);
     await page.screenshot({ path: join(shots, 'settings.png') });
     await page.keyboard.press('Escape');
 
@@ -176,11 +182,10 @@ try {
     }
 
     // switched off: what opened them before does again
+    await page.bringToFront();
     await page.click('#btn-settings');
     await page.waitForFunction(() => document.getElementById('winapp-dicom').checked, null, { timeout: 20_000 });
-    await page.click('#winapp-dicom');
-    await page.waitForFunction(() => /^Off/.test(document.getElementById('winapp-dicom-status')?.textContent ?? ''), null, { timeout: 30_000 });
-    console.log(`DICOM files switched off again: ${JSON.stringify(await status())}`);
+    await turn(false);
   }
 } catch (e) {
   fail(e instanceof Error ? e.message : String(e));
