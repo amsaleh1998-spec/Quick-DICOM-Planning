@@ -1236,7 +1236,8 @@ Which one: Apple menu → *About This Mac* – *Chip: Apple M…* or *Processor:
   drag it onto Applications again (*Replace*).
 - **Double-click a DICOM file, the whole CBCT opens.** ⚙ Settings → *Mac app* → *Double-clicking a DICOM file opens the
   whole scan here* makes it macOS' app for `.dcm`, `.dicom` and `.dic` files (and `.ima` where macOS does not take it for
-  audio). Switched off, the app that opened them before does again. macOS may ask once per place (Documents, Desktop …) to
+  audio); on a Mac without another DICOM app it is on from the start. Switched off, the app that opened them before does
+  again (or TextEdit, when there was none). macOS may ask once per place (Documents, Desktop …) to
   allow the folder. `.qdp` projects open in it from the start.
 - **How it is made:** `desktop/mac.cjs` holds what only a Mac needs (menu bar, files from Finder, file types, the offer to
   move into Applications). The workflow builds each disk image on a Mac with that processor, runs the program's tests
