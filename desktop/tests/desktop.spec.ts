@@ -108,6 +108,12 @@ async function start(data: string, extra: string[] = []): Promise<Program> {
   }
   if (!page) throw new Error('the program opened no window');
   await page.waitForFunction(() => !!(window as unknown as { app?: unknown }).app);
+  // the first start on a Mac greets with the trackpad guide: read, OK
+  if (process.platform === 'darwin' && (await page.evaluate(() => localStorage.getItem('qdp.trackpadGuideSeen') !== '1'))) {
+    const guide = page.locator('.modal', { hasText: 'Using a Mac trackpad' });
+    await guide.locator('.modal-ok').click();
+    await expect(guide).toBeHidden();
+  }
   VERSION = await page.evaluate(async () => (await (window as unknown as { qdpDesktop: { info(): Promise<{ version: string }> } }).qdpDesktop.info()).version);
   const close = async () => {
     const gone = new Promise<void>((r) => (proc.exitCode !== null ? r() : proc.once('exit', () => r())));

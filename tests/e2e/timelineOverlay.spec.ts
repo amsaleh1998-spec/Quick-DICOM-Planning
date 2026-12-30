@@ -95,7 +95,7 @@ test('one CBCT over another, as transparent as wanted, in every view', async ({ 
   expect(Math.abs((await ring(page)) - t1)).toBeLessThan(2);
   // the views say so, and the value under the pointer is both CBCTs'
   await setSlider(page, 50);
-  expect(await page.evaluate(() => window.app.mprViews[0].shownHeader.title)).toContain('T1 over T0');
+  await expect.poll(() => page.evaluate(() => window.app.mprViews[0].shownHeader.title)).toContain('T1 over T0');
   await page.mouse.move(...(await at(page, [0, 2.7])));
   await expect(page.locator('body')).toContainText(/value T0 \d+ \/ T1 -?\d+/);
 
@@ -126,7 +126,7 @@ test('one CBCT over another, as transparent as wanted, in every view', async ({ 
   await page.keyboard.press(']');
   await expect(page.locator('.tl-mix')).toContainText('T2 transparency');
   await page.selectOption('.tl-under select', { label: 'T1' });
-  expect(await page.evaluate(() => window.app.mprViews[0].shownHeader.title)).toContain('T2 over T1');
+  await expect.poll(() => page.evaluate(() => window.app.mprViews[0].shownHeader.title)).toContain('T2 over T1');
   await page.selectOption('.tl-under select', { label: 'T2' });
   await expect(page.locator('.tl-chip.on')).toContainText('T1');
   await page.selectOption('.tl-under select', { label: 'T0' });
