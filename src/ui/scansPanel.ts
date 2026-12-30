@@ -37,7 +37,7 @@ scanInput.onchange = async () => {
 };
 
 /**
- * Set by a tool that places scans itself (Testing → Align gingiva): it takes a new scan in, and
+ * Set by a tool that places scans itself (Testing → Align without teeth): it takes a new scan in, and
  * the question how to place it is not asked. False: not open.
  */
 export const scanTaker: { take: (s: Scan) => boolean } = { take: () => false };

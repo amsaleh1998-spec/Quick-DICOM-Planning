@@ -8,6 +8,7 @@
 //      direction for the step from gum to air; points without one (lip or cheek against the gum, the
 //      scan's loose edges) take no part.
 // The denture then goes on the gums by its fitting surface: the same shape seen from the other side.
+// Without a scan of the gums, the denture's fitting surface is laid on the edge in the CBCT itself.
 // It is an estimate for planning – gums give way, the bite of a denture settles.
 
 import type { Vec3 } from './math';
@@ -153,10 +154,9 @@ export function gumEdge(vol: Volume, up: Vec3, g: Greys): Points {
 
 // ---- the scan of the gums --------------------------------------------------------------
 
-/** A scan's points at least `edge` mm inside its outer border (loose flaps, the cheek), one per `cell` mm. */
-export function innerPoints(pos: Float32Array, idx: Uint32Array, nrm: Float32Array, edge: number, cell: number): Points {
+/** Exports repeat a point for every triangle: each vertex's first one at the same place. */
+function samePlace(pos: Float32Array): Uint32Array {
   const nv = pos.length / 3;
-  // (exports repeat a point for every triangle: the same place is the same point)
   const id = new Uint32Array(nv);
   const seen = new Map<string, number>();
   for (let v = 0; v < nv; v++) {
@@ -165,6 +165,13 @@ export function innerPoints(pos: Float32Array, idx: Uint32Array, nrm: Float32Arr
     if (s === undefined) seen.set(k, v);
     id[v] = s ?? v;
   }
+  return id;
+}
+
+/** A scan's points at least `edge` mm inside its outer border (loose flaps, the cheek), one per `cell` mm. */
+export function innerPoints(pos: Float32Array, idx: Uint32Array, nrm: Float32Array, edge: number, cell: number): Points {
+  const nv = pos.length / 3;
+  const id = samePlace(pos);
   const once = new Map<number, number>();
   for (let t = 0; t < idx.length; t += 3)
     for (let k = 0; k < 3; k++) {
@@ -453,4 +460,89 @@ function onSide(p: Points, T: Affine, target: Target): { within05: number; mean:
     if (d <= 0.5) near++;
   }
   return { within05: near / Math.max(1, N), mean: n ? sum / n : Infinity };
+}
+
+// ---- the denture straight on the CBCT ----------------------------------------------------------
+
+/** A triangle belongs to the side it faces this much (cosine) … the inside of the flanges included. */
+const FACES = 0.15;
+
+/**
+ * The two sides of a denture (seen along its height), each turned inside out: the gums as its fitting
+ * surface shows them – and, on the other side, what the teeth would make of them. `axis`: the way the
+ * side faces.
+ */
+export function dentureSides(den: Surface): (Surface & { axis: Vec3 })[] {
+  const thin = thinPoints(den.pos, den.nrm, 0.8);
+  if (thin.pts.length < 900) return [];
+  const { flat } = scanOcclusalAxis(thin.pts, thin.nrm);
+  const { pos, idx, nrm } = den;
+  const id = samePlace(pos);
+  return [1, -1].map((dir) => {
+    const axis = flat.map((v) => v * dir) as Vec3;
+    const tri: number[] = [];
+    for (let t = 0; t < idx.length; t += 3) {
+      let f = 0;
+      for (let k = 0; k < 3; k++) f += nrm[idx[t + k] * 3] * axis[0] + nrm[idx[t + k] * 3 + 1] * axis[1] + nrm[idx[t + k] * 3 + 2] * axis[2];
+      if (f > 3 * FACES) tri.push(t);
+    }
+    // the largest piece in one: not the undercuts between the teeth
+    const up = new Map<number, number>();
+    const root = (v: number): number => {
+      let r = v;
+      while (up.get(r) !== undefined && up.get(r) !== r) r = up.get(r)!;
+      while (up.get(v) !== undefined && v !== r) [v] = [up.get(v)!, up.set(v, r)];
+      return r;
+    };
+    for (const t of tri) {
+      const a = root(id[idx[t]]);
+      for (const v of [idx[t + 1], idx[t + 2]]) up.set(root(id[v]), a);
+    }
+    const size = new Map<number, number>();
+    for (const t of tri) size.set(root(id[idx[t]]), (size.get(root(id[idx[t]])) ?? 0) + 1);
+    const main = [...size].reduce((a, b) => (b[1] > a[1] ? b : a), [-1, 0])[0];
+    const keep = tri.filter((t) => root(id[idx[t]]) === main);
+    // (turned inside out; only the points it uses)
+    const at = new Map<number, number>();
+    const out: number[] = [];
+    const I = new Uint32Array(keep.length * 3);
+    keep.forEach((t, n) =>
+      [0, 2, 1].forEach((k, o) => {
+        const v = id[idx[t + k]];
+        let q = at.get(v);
+        if (q === undefined) at.set(v, (q = at.size)), out.push(v);
+        I[n * 3 + o] = q;
+      }),
+    );
+    const P = new Float32Array(out.length * 3), N = new Float32Array(out.length * 3);
+    out.forEach((v, n) => {
+      for (let k = 0; k < 3; k++) (P[n * 3 + k] = pos[v * 3 + k]), (N[n * 3 + k] = -nrm[v * 3 + k]);
+    });
+    return { pos: P, idx: I, nrm: N, axis };
+  });
+}
+
+/**
+ * Finds a denture in the CBCT without a scan of the gums: its fitting surface has their shape. Which of
+ * its sides that is, the CBCT tells: only one of them lies on the edge between gum and air.
+ */
+export async function alignDentureOnCbct(vol: Volume, up: Vec3, den: Surface, onProgress: (f: number) => void = () => {}): Promise<GumResult | null> {
+  const found: GumResult[] = [];
+  for (const [i, side] of dentureSides(den).entries()) {
+    const r = await alignGum(vol, up, side, (f) => onProgress((i + f) / 2));
+    if (r) found.push(r);
+  }
+  found.sort((a, b) => b.fit.score - a.fit.score);
+  const [best, other] = found;
+  if (!best) return null;
+  return { ...best, sure: best.sure && (!other || best.fit.score > 1.3 * other.fit.score) };
+}
+
+/** Fine-tunes a denture on the CBCT from where it is, by the side that faces the head. */
+export function tuneDenture(vol: Volume, up: Vec3, den: Surface, T: Affine): (GumFit & { sure: boolean }) | null {
+  const side = dentureSides(den).find((s) => {
+    const a = rotV(T, s.axis);
+    return a[0] * up[0] + a[1] * up[1] + a[2] * up[2] > 0;
+  });
+  return side ? tuneGum(vol, side, T) : null;
 }

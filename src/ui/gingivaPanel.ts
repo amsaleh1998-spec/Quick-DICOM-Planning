@@ -1,6 +1,7 @@
-// Testing → Align gingiva: the scan of the upper gingiva on the CBCT (where gum meets air), the
+// Testing → Align without teeth: the scan of the upper gingiva on the CBCT (where gum meets air), the
 // upper denture on the gingiva by its fitting surface, and the scans of the denture's session (the lower
-// jaw, the bites) with it. The search runs in gingivaWorker.ts; one undo step.
+// jaw, the bites) with it. Without a scan of the gingiva the denture's fitting surface is laid on the
+// CBCT itself. The search runs in gingivaWorker.ts; one undo step.
 
 import { Affine, apply, axisAngle, compose, fromRot, invert } from '../affine';
 import type { Vec3 } from '../math';
@@ -19,7 +20,7 @@ const denSel = $<HTMLSelectElement>('gingiva-denture');
 const keep = $<HTMLInputElement>('gingiva-keep');
 
 /** what the user chose; undefined: guessed from the names */
-let gumPick: number | undefined;
+let gumPick: number | null | undefined;
 let denPick: number | null | undefined;
 const follow = new Map<number, boolean>();
 let running: AbortController | null = null;
@@ -41,12 +42,13 @@ const roleOf = (s: Scan): Role => (s.kind === 'denture' ? 'denture' : guessRole(
 
 function chosen() {
   const byId = (id: number | null | undefined) => app.scans.find((s) => s.id === id) ?? null;
-  const gum = byId(gumPick) ?? app.scans.find((s) => roleOf(s) === 'gingiva' && s.id !== denPick) ?? null;
+  const gum = gumPick === null ? null : (byId(gumPick) ?? app.scans.find((s) => roleOf(s) === 'gingiva' && s.id !== denPick) ?? null);
   const denture = denPick === null ? null : (byId(denPick) ?? app.scans.find((s) => s !== gum && roleOf(s) === 'denture') ?? null);
   const others = app.scans.filter((s) => s !== gum && s !== denture);
   // (a scan already aligned by itself is not moved unless asked to)
   const goes = (s: Scan) => follow.get(s.id) ?? (roleOf(s) === 'follow' && (!s.transform || s.placement?.method === 'copy'));
-  return { gum, denture, others, followers: denture ? others.filter(goes) : [] };
+  // `lead`: what is laid on the CBCT; the rest follows it
+  return { gum, denture, lead: gum ?? denture, others, followers: denture ? others.filter(goes) : [] };
 }
 
 // scans added while the tool is open go straight into it, named after what they are
@@ -68,7 +70,7 @@ scanTaker.take = (s) => {
 $('btn-gingiva-add').onclick = () => $('btn-scan-import').click();
 
 gumSel.onchange = () => {
-  gumPick = Number(gumSel.value);
+  gumPick = gumSel.value ? Number(gumSel.value) : null;
   app.changed();
 };
 denSel.onchange = () => {
@@ -118,53 +120,51 @@ const surface = (s: Scan) => ({ pos: s.mesh.pos, idx: s.mesh.idx, nrm: scanNorma
 /** `tune`: the gingiva from where it is; what lies on it goes along. */
 async function run(tune = false) {
   const vol = app.vol;
-  const { gum, denture, followers } = chosen();
-  if (!vol || !gum || running) return;
-  const stay = !tune && keep.checked && !!gum.transform;
-  const before = gum.transform;
+  const { gum, denture, lead, followers } = chosen();
+  if (!vol || !lead || running) return;
+  const stay = !tune && keep.checked && !!gum?.transform && !!denture;
+  const before = lead.transform;
   const my = (running = new AbortController());
   say('');
   busy(tune ? 'Fine-tuning…' : 'Looking for the gums in the CBCT…');
   app.changed();
   try {
-    const out = await work({ ...cbct(), up: app.frame[2], gum: surface(gum), gumAt: tune || stay ? gum.transform! : undefined, tune, denture: denture && !tune ? surface(denture) : undefined }, my.signal);
+    const out = await work({ ...cbct(), up: app.frame[2], gum: gum ? surface(gum) : undefined, gumAt: tune || stay ? lead.transform! : undefined, tune, denture: denture && !(tune && gum) ? surface(denture) : undefined }, my.signal);
     // (the CBCT or the scans may have changed meanwhile)
     if (app.vol !== vol || ![gum, denture, ...followers].every((s) => !s || app.scans.includes(s))) return;
     // a place where hardly any gum meets air is no place
-    if (out.gum === null || (out.gum && out.gum.score < 0.2))
+    if (out.gum === null || (out.gum && out.gum.score < 0.3))
       return say(
         tune
-          ? 'The gingiva does not lie near the edge of the gums here: move it closer first.'
-          : 'The gingiva was not found in this CBCT. It needs air against the palate and the ridge (mouth open or cotton rolls), and the whole palate in the scan. You can align it by points instead (Scans → Align…), then press “Fine-tune on the CBCT”.',
+          ? `${lead.name} does not lie near the edge of the gums here: move it closer first.`
+          : `${gum ? 'The gingiva was' : 'The denture’s fitting surface was'} not found in this CBCT. It needs air against the palate and the ridge (mouth open or cotton rolls), and ${gum ? 'the whole palate in the scan' : 'the inside of the denture scanned'}. You can align it by points instead (Scans → Align…), then press “Fine-tune on the CBCT”.`,
         true,
       );
     app.commitHistory();
     if (out.gum) {
-      gum.transform = out.gum.T;
-      gum.placement = { method: 'auto', within05: out.gum.within05, target: EDGE };
+      lead.transform = out.gum.T;
+      lead.placement = { method: 'auto', within05: out.gum.within05, target: EDGE };
     }
     let lost = false;
-    if (tune) carry(compose(gum.transform!, invert(before!)), [denture, ...followers]);
+    if (tune) carry(compose(lead.transform!, invert(before!)), [gum && denture, ...followers]);
+    else if (!gum) takeAlong(lead, followers);
     else if (denture) {
       const d = out.denture;
       lost = !d || d.within05 < 0.25;
       if (d && !lost) {
         denture.transform = compose(gum.transform!, d.T);
         denture.placement = { method: 'auto', within05: d.within05, target: 'the gingiva' };
-        for (const s of followers) {
-          s.transform = denture.transform.slice();
-          s.placement = { method: 'copy', from: denture.name };
-        }
+        takeAlong(denture, followers);
       }
     }
-    if (!tune) app.X = gumMiddle(gum);
+    if (!tune) app.X = gumMiddle(lead);
     app.showScanContours = true;
     app.changed();
     app.commitHistory();
     if (lost) say('The gingiva is placed, but the denture’s fitting surface was not found on it. Is it the upper denture, with its inside scanned?', true);
     else if (out.gum && !out.gum.sure) say('This place fits the CBCT only loosely: check it in the slices, and adjust it by hand if needed.', true);
-    else if (denture && out.denture && !out.denture.sure) say('The denture fits the gingiva only loosely: check it in the slices.', true);
-    setStatus(`${gum.name} aligned – check the outlines in the slices. Ctrl+Z undoes it.`);
+    else if (out.denture && !out.denture.sure) say('The denture fits the gingiva only loosely: check it in the slices.', true);
+    setStatus(`${lead.name} aligned – check the outlines in the slices. Ctrl+Z undoes it.`);
   } catch (e) {
     if ((e as Error).message !== 'cancelled') {
       console.error(e);
@@ -179,6 +179,14 @@ async function run(tune = false) {
 $('btn-gingiva-align').onclick = () => void run();
 $('btn-gingiva-tune').onclick = () => void run(true);
 $('btn-gingiva-cancel').onclick = () => running?.abort();
+
+/** Scans of the denture's session take its place. */
+function takeAlong(denture: Scan, scans: Scan[]) {
+  for (const s of scans) {
+    s.transform = denture.transform!.slice();
+    s.placement = { method: 'copy', from: denture.name };
+  }
+}
 
 /** Moves scans that lie on the gingiva by the same motion. */
 function carry(M: Affine, scans: (Scan | null)[]) {
@@ -197,19 +205,19 @@ function gumMiddle(s: Scan): Vec3 {
 
 $('gingiva-pad').onclick = (e) => {
   const b = (e.target as HTMLElement).closest('button');
-  const { gum, denture, followers } = chosen();
-  if (!b || !gum?.transform || running) return;
+  const { gum, denture, lead, followers } = chosen();
+  if (!b || !lead?.transform || running) return;
   const [k, dir] = (b.dataset.move ?? b.dataset.turn)!.split(',').map(Number);
   const ax = app.frame[k];
   let M: Affine;
   if (b.dataset.move) M = [1, 0, 0, ax[0] * dir * 0.25, 0, 1, 0, ax[1] * dir * 0.25, 0, 0, 1, ax[2] * dir * 0.25];
   else {
-    const c = gumMiddle(gum);
+    const c = gumMiddle(lead);
     const sign = -dir * SCREEN[k];
     M = compose(fromRot(axisAngle(ax, (sign * 0.5 * Math.PI) / 180), c), [1, 0, 0, -c[0], 0, 1, 0, -c[1], 0, 0, 1, -c[2]]);
   }
   carry(M, [gum, denture, ...followers]);
-  gum.placement = { ...(gum.placement ?? { method: 'auto' }), within05: undefined, target: undefined, adjusted: true };
+  lead.placement = { ...(lead.placement ?? { method: 'auto' }), within05: undefined, target: undefined, adjusted: true };
   say('');
   app.changed();
 };
@@ -217,11 +225,11 @@ $('gingiva-pad').onclick = (e) => {
 const SCREEN = [-1, 1, 1];
 
 $('btn-gingiva-check').onclick = () => {
-  const { gum } = chosen();
-  if (!gum?.transform) return;
+  const { lead } = chosen();
+  if (!lead?.transform) return;
   if (app.mode !== 'mpr') setMode('mpr');
   rail.select('testing');
-  app.X = gumMiddle(gum);
+  app.X = gumMiddle(lead);
   app.showScanContours = true;
   app.changed();
 };
@@ -236,9 +244,9 @@ function setHtml(el: HTMLElement, html: string) {
 }
 
 export function refreshGingiva() {
-  const { gum, denture, others, followers } = chosen();
+  const { gum, denture, lead, others, followers } = chosen();
   const n = app.scans.length;
-  setHtml(gumSel, options(app.scans, gum, n ? 'Choose a scan' : 'No scans yet'));
+  setHtml(gumSel, options(app.scans, gum, n ? 'Not scanned' : 'No scans yet'));
   setHtml(denSel, options(app.scans.filter((s) => s !== gum), denture, 'None'));
   gumSel.value = String(gum?.id ?? '');
   denSel.value = String(denture?.id ?? '');
@@ -247,16 +255,17 @@ export function refreshGingiva() {
   if (setHtml(box, others.map((s) => `<label class="check small"><input type="checkbox" value="${s.id}" /> ${escapeHtml(s.name)}</label>`).join('')))
     for (const c of box.querySelectorAll('input')) c.onchange = () => (follow.set(Number(c.value), c.checked), app.changed());
   for (const c of box.querySelectorAll('input')) (c.checked = followers.some((s) => s.id === Number(c.value))), (c.disabled = !!running);
+  $('gingiva-direct').classList.toggle('hidden', !!gum || !denture);
   $('gingiva-keep-row').classList.toggle('hidden', !gum?.transform || !denture);
   $('btn-gingiva-add').toggleAttribute('disabled', !app.vol || !!running);
   for (const el of [gumSel, denSel, keep]) el.disabled = !!running;
   const go = $('btn-gingiva-align');
   go.classList.toggle('hidden', !!running);
-  go.toggleAttribute('disabled', !app.vol || !gum);
-  go.title = !app.vol ? 'Open a CBCT first' : !gum ? 'Choose the scan of the gingiva first' : 'Places the gingiva on the CBCT, the denture on the gingiva and the other scans with the denture';
+  go.toggleAttribute('disabled', !app.vol || !lead);
+  go.title = !app.vol ? 'Open a CBCT first' : !lead ? 'Choose the scan of the gingiva or the denture first' : gum ? 'Places the gingiva on the CBCT, the denture on the gingiva and the other scans with the denture' : 'Places the denture on the CBCT by its fitting surface, and the other scans with it';
   for (const b of $('gingiva-hand').querySelectorAll('button')) b.disabled = !!running;
-  $('gingiva-result').classList.toggle('hidden', !gum?.transform);
-  if (!gum?.transform) return;
+  $('gingiva-result').classList.toggle('hidden', !lead?.transform);
+  if (!lead?.transform) return;
   const line = (s: Scan, good: number) => {
     const p = s.placement;
     const pct = p?.within05 != null && p.target ? Math.round(p.within05 * 100) : null;
@@ -266,6 +275,6 @@ export function refreshGingiva() {
   const with_ = followers.filter((s) => s.transform);
   setHtml(
     $('gingiva-fits'),
-    line(gum, 60) + (denture ? line(denture, 40) : '') + (with_.length ? `<li><b>${with_.map((s) => escapeHtml(s.name)).join(', ')}</b><span class="muted">placed with the denture</span></li>` : ''),
+    line(lead, 60) + (gum && denture ? line(denture, 40) : '') + (with_.length ? `<li><b>${with_.map((s) => escapeHtml(s.name)).join(', ')}</b><span class="muted">placed with the denture</span></li>` : ''),
   );
 }

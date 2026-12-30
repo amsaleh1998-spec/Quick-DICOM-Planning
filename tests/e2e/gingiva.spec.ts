@@ -1,4 +1,4 @@
-// Testing → Align gingiva, on a made-up case: the gingiva on the CBCT, the denture on the
+// Testing → Align without teeth, on a made-up case: the gingiva on the CBCT, the denture on the
 // gingiva, the lower jaw with the denture; undo, adjusting by hand, fine-tuning, saved and reopened.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -163,4 +163,48 @@ test('a jaw without teeth: one undo step; a scan that is no gingiva is not place
   await expect.poll(async () => (await transforms(page)).every(Boolean), { timeout: 120_000 }).toBe(true);
   await page.keyboard.press('Control+z');
   await expect.poll(() => transforms(page)).toEqual([null, null, null]);
+});
+
+test('a jaw without teeth and without a gingiva scan: the denture on the CBCT by its fitting surface', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page);
+  await page.setInputFiles('#scan-input', scans.slice(1));
+  await expect(page.locator('#gingiva-denture option:checked')).toHaveText('Upper denture', { timeout: 30_000 });
+  await expect(page.locator('#gingiva-gum option:checked')).toHaveText('Not scanned');
+  await expect(page.locator('#gingiva-direct')).toBeVisible();
+  await expect(page.locator('#gingiva-follow input')).toBeChecked();
+  await page.waitForTimeout(600); // (adding the last one is a step of its own)
+  await page.click('#btn-gingiva-align');
+  await expect(page.locator('#gingiva-fits')).toContainText('% within 0.5 mm of the gum–air edge', { timeout: 120_000 });
+  await expect(page.locator('#gingiva-msg')).toBeHidden();
+  const [denture, lower] = await transforms(page);
+  expect(off(denture, B)).toBeLessThan(0.7);
+  expect(lower).toEqual(denture);
+
+  // moved by hand together, and fine-tuned from there
+  await page.click('#gingiva-hand summary');
+  for (let i = 0; i < 6; i++) await page.click('#gingiva-pad [data-move="2,-1"]');
+  let now = await transforms(page);
+  expect(now[0][11] - denture[11]).toBeCloseTo(-1.5, 5);
+  expect(now[1]).toEqual(now[0]);
+  await page.click('#btn-gingiva-tune');
+  await expect(page.locator('#gingiva-fits')).toContainText('% within 0.5 mm of the gum–air edge', { timeout: 60_000 });
+  now = await transforms(page);
+  expect(off(now[0], B)).toBeLessThan(0.7);
+  now[0].forEach((v: number, i: number) => expect(now[1][i]).toBeCloseTo(v, 6));
+});
+
+test('a jaw without teeth: the gingiva left out by choice though it was scanned', async ({ page }) => {
+  test.setTimeout(240_000);
+  await open(page);
+  await page.setInputFiles('#scan-input', scans);
+  await expect(page.locator('#gingiva-gum option')).toHaveCount(4, { timeout: 30_000 });
+  await page.selectOption('#gingiva-gum', '');
+  await expect(page.locator('#gingiva-gum option:checked')).toHaveText('Not scanned');
+  await page.click('#btn-gingiva-align');
+  await expect(page.locator('#gingiva-result')).toBeVisible({ timeout: 120_000 });
+  const [gum, denture, lower] = await transforms(page);
+  expect(gum).toBeNull();
+  expect(off(denture, B)).toBeLessThan(0.7);
+  expect(lower).toEqual(denture);
 });

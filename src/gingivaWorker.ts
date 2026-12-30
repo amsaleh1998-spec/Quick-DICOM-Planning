@@ -1,5 +1,5 @@
 // Runs the alignment of a jaw without teeth (gingivaAlign.ts) off the page.
-import { GumFit, DentureFit, Surface, alignDenture, alignGum, tuneGum } from './gingivaAlign';
+import { GumFit, DentureFit, Surface, alignDenture, alignDentureOnCbct, alignGum, tuneDenture, tuneGum } from './gingivaAlign';
 import { Volume } from './volume';
 import type { Affine } from './affine';
 import type { Vec3 } from './math';
@@ -10,16 +10,18 @@ export interface GingivaInput {
   data: Int16Array;
   /** towards the head */
   up: Vec3;
-  gum: Surface;
-  /** where the gum scan is: kept, or fine-tuned from there; missing: searched in the whole CBCT */
+  /** missing: the gums were not scanned – the denture is laid on the CBCT by its fitting surface */
+  gum?: Surface;
+  /** where the gum scan (without one: the denture) is: kept, or fine-tuned from there; missing: searched in the whole CBCT */
   gumAt?: Affine;
   tune?: boolean;
   denture?: Surface;
 }
 
 export interface GingivaOutput {
-  /** null: no place found in the CBCT; missing: kept where it was */
+  /** what was laid on the CBCT (the gum scan, or without one the denture); null: no place found; missing: kept where it was */
   gum?: (GumFit & { sure: boolean }) | null;
+  /** the denture on the gum scan */
   denture?: DentureFit | null;
 }
 
@@ -32,16 +34,17 @@ self.onmessage = async (e: MessageEvent<GingivaInput>) => {
   };
   try {
     const result: GingivaOutput = {};
-    const share = denture ? (gumAt ? 0.05 : 0.4) : 1;
+    const share = gum && denture ? (gumAt ? 0.05 : 0.4) : 1;
     if (!gumAt || tune) {
       const vol = new Volume(dims, spacing, data, { source: '' });
-      if (gumAt) result.gum = tuneGum(vol, gum, gumAt);
+      if (gumAt) result.gum = gum ? tuneGum(vol, gum, gumAt) : tuneDenture(vol, up, denture!, gumAt);
       else {
-        const r = await alignGum(vol, up, gum, progress('Looking for the gums in the CBCT…', 0, share));
+        const say = progress('Looking for the gums in the CBCT…', 0, share);
+        const r = gum ? await alignGum(vol, up, gum, say) : await alignDentureOnCbct(vol, up, denture!, say);
         result.gum = r && { ...r.fit, sure: r.sure };
       }
     }
-    if (denture && result.gum !== null) result.denture = await alignDenture(gum, denture, progress('Laying the denture on the gums…', share, 1));
+    if (gum && denture && result.gum !== null) result.denture = await alignDenture(gum, denture, progress('Laying the denture on the gums…', share, 1));
     postMessage({ result });
   } catch (err) {
     postMessage({ error: (err as Error).message || String(err) });

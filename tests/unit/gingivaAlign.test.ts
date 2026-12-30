@@ -2,7 +2,7 @@
 // the denture on the gingiva by its fitting surface.
 import { describe, expect, it } from 'vitest';
 import { Affine, applyV, axisAngle, compose, fromRot, invert } from '../../src/affine';
-import { alignDenture, alignGum, greysOf, tuneGum } from '../../src/gingivaAlign';
+import { alignDenture, alignDentureOnCbct, alignGum, dentureSides, greysOf, tuneDenture, tuneGum } from '../../src/gingivaAlign';
 import type { Vec3 } from '../../src/math';
 import { vertexNormals } from '../../src/meshio';
 import { SIZE, Tri, ctAt, dentureScan, gingivaScan, gumZ, lowerScan, offRidge } from './edentulous';
@@ -73,6 +73,26 @@ describe('a jaw without teeth', () => {
     // denture file -> gingiva file -> world
     expect(off(compose(invert(A), r.T), B)).toBeLessThan(0.3);
     expect(r.sure).toBe(true);
+  }, 60_000);
+
+  it('finds the denture in the CBCT by its fitting surface alone', async () => {
+    const den = surface(dentureScan(B));
+    // the two sides, one facing up (the fitting surface), one down
+    const facing = dentureSides(den).map((s) => applyV(fromRot(invert(B).filter((_, i) => i % 4 < 3), [0, 0, 0]), s.axis)[2]);
+    expect(Math.max(...facing)).toBeGreaterThan(0.95);
+    expect(Math.min(...facing)).toBeLessThan(-0.95);
+    const r = (await alignDentureOnCbct(vol, up, den))!;
+    expect(off(r.fit.T, B)).toBeLessThan(0.7);
+    expect(r.sure).toBe(true);
+    // and from a place a little off
+    const rough = compose(fromRot(axisAngle([0, 1, 0], 0.03), [-0.4, 1, 0.3]), invert(B));
+    const t = tuneDenture(vol, up, den, rough)!;
+    expect(off(t.T, B)).toBeLessThan(0.7);
+  }, 60_000);
+
+  it('does not find a lower jaw as the denture', async () => {
+    const r = await alignDentureOnCbct(vol, up, surface(lowerScan(B)));
+    expect(r?.sure ?? false).toBe(false);
   }, 60_000);
 
   it('does not take a lower jaw for the denture', async () => {

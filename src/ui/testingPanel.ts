@@ -47,7 +47,7 @@ export function refreshTesting() {
   if (rail.current !== 'testing' || !rail.open) $('testing-lock-error').classList.add('hidden');
   $('testing-home').classList.toggle('hidden', !!tool);
   $('testing-head').classList.toggle('hidden', !tool);
-  const title = tool === 'guide' ? 'Surgical guide' : 'Align gingiva';
+  const title = tool === 'guide' ? 'Surgical guide' : 'Align without teeth';
   if ($('testing-title').textContent !== title) $('testing-title').textContent = title;
   $('guide-main').classList.toggle('hidden', tool !== 'guide');
   $('gingiva-main').classList.toggle('hidden', tool !== 'gingiva');
