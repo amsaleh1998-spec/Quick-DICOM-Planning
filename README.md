@@ -1241,9 +1241,10 @@ Which one: Apple menu → *About This Mac* – *Chip: Apple M…* or *Processor:
   *Use “Quick DICOM Planning”* – Settings says so and follows the answer. macOS may ask once per place (Documents, Desktop …) to
   allow the folder. `.qdp` projects open in it from the start.
 - **How it is made:** `desktop/mac.cjs` holds what only a Mac needs (menu bar, files from Finder, file types, the offer to
-  move into Applications). The workflow builds each disk image on a Mac with that processor, runs the program's tests
-  there, copies the program from the disk image into Applications, starts it, and opens a made-up scan and a project the
-  way Finder does. Windows and Mac are published together, once all have passed. Locally, on a Mac: `npm run dist:mac` in
+  move into Applications). The workflow builds both disk images on an Intel Mac and tests each on a Mac with its
+  processor: the program's tests, then copied from the disk image into Applications, started, and a made-up scan and a
+  project opened the way Finder does. Windows and Mac are published together, once all have passed (when GitHub has no
+  Apple silicon Mac free, that one test is left out and the workflow says so). Locally, on a Mac: `npm run dist:mac` in
   `desktop/`.
 
 ## Open DICOM files by double-clicking (Windows)
