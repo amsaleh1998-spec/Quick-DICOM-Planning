@@ -13,16 +13,17 @@ test('the panoramic from the workers is the same image; the view shows the curre
       imgW: number;
       imgH: number;
       draft: boolean;
-      computeValuesAsync(w: number, h: number): Promise<Float32Array> | null;
-      computeValues(out: Float32Array, w: number, h: number): void;
+      computeValuesAsync(w: number, h: number, im: unknown): Promise<Float32Array> | null;
+      computeValues(out: Float32Array, w: number, h: number, im: unknown): void;
     };
     const p = window.app.pano as unknown as P;
+    const im = window.app.times.images()[0]; // the CBCT shown
     const out: { worker: boolean; maxDiff: number }[] = [];
     for (const draft of [true, false]) {
       p.draft = draft;
-      const job = p.computeValuesAsync(p.imgW, p.imgH);
+      const job = p.computeValuesAsync(p.imgW, p.imgH, im);
       const here = new Float32Array(p.imgW * p.imgH);
-      p.computeValues(here, p.imgW, p.imgH);
+      p.computeValues(here, p.imgW, p.imgH, im);
       const v = job ? await job : here;
       let d = 0;
       for (let i = 0; i < v.length; i++) d = Math.max(d, Math.abs(v[i] - here[i]));
