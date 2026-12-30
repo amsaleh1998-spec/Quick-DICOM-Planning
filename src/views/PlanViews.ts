@@ -4,7 +4,7 @@ import { COLLISION_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Impla
 import { Vec2, Vec3, add, addScaled, clamp, cross, distToSegment2, dot, fromFrame, neg, normalize, scale, sub, toFrame } from '../math';
 import { CropSpec, SlabSpec, sampleLine } from '../render';
 import { rotV } from '../affine';
-import { columnsThrough, cropThrough, toBaseGrey } from '../timeline';
+import { ShownImage, columnsThrough, cropThrough, toBaseGrey } from '../timeline';
 import { PanoJob, PanoSampler } from '../panoSampler';
 import { Plane, PlaneView, Pt, ScrollInfo, View, ViewState, drawLabel, intoScreen } from './View';
 import { ImplantEditor, projectedRadialAxial } from './implantEdit';
@@ -955,7 +955,7 @@ export class PanoView extends View {
    * The image's columns: where each starts (top, at the slice position) and the curve normal across
    * the slab – a line down the developed surface each. Cheap; the sampling is the heavy part.
    */
-  private columns(w: number, h: number, draft: boolean): PanoJob {
+  private columns(w: number, h: number, draft: boolean, im: ShownImage): PanoJob {
     const app = this.app;
     const vol = app.vol!;
     const curve = app.curve!;
@@ -976,7 +976,6 @@ export class PanoView extends View {
       const nW = add(scale(F[0], cp.n[0]), scale(F[1], cp.n[1]));
       cols.set([1, p0[0], p0[1], p0[2], nW[0], nW[1], nW[2]], i * 7);
     }
-    const im = app.times.image()!;
     const M = im.inv;
     // (a follow-up: the same surface in its own world)
     if (M) return { w, h, cols: columnsThrough(M, cols), dp: rotV(M, dp), crop: cropThrough(M, app.cropSpec()), thickness: thick, samples, bg: im.vol.min };
@@ -984,8 +983,7 @@ export class PanoView extends View {
   }
 
   /** Sample the columns here, on the main thread. */
-  private sampleHere(out: Float32Array, job: PanoJob) {
-    const im = this.app.times.image()!;
+  private sampleHere(out: Float32Array, job: PanoJob, im: ShownImage) {
     const vol = im.vol;
     const { w, h, cols: c } = job;
     for (let i = 0; i < w; i++) {
@@ -1000,20 +998,19 @@ export class PanoView extends View {
     toBaseGrey(im, out);
   }
 
-  protected computeValues(out: Float32Array, w: number, h: number) {
-    this.sampleHere(out, this.columns(w, h, this.draft));
+  protected computeValues(out: Float32Array, w: number, h: number, im: ShownImage) {
+    this.sampleHere(out, this.columns(w, h, this.draft, im), im);
   }
 
   /** In workers, so dragging a curve point or the slab slider does not hold up the page. */
-  protected computeValuesAsync(w: number, h: number): Promise<Float32Array> | null {
-    const im = this.app.times.image()!;
+  protected computeValuesAsync(w: number, h: number, im: ShownImage): Promise<Float32Array> | null {
     if (!panoSampler.usable(im.vol)) return null;
-    return panoSampler.sample(im.vol, this.columns(w, h, this.draft)).then((v) => (toBaseGrey(im, v), v));
+    return panoSampler.sample(im.vol, this.columns(w, h, this.draft, im)).then((v) => (toBaseGrey(im, v), v));
   }
 
   /** A first image of a new size (draft quality, here) until the workers have the full one. */
-  protected computeValuesQuick(out: Float32Array, w: number, h: number) {
-    this.sampleHere(out, this.columns(w, h, true));
+  protected computeValuesQuick(out: Float32Array, w: number, h: number, im: ShownImage) {
+    this.sampleHere(out, this.columns(w, h, true, im), im);
   }
 
   protected composeExtraKey() {

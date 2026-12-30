@@ -282,7 +282,9 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     focusC: app.focusC,
     tang: app.tangAngle,
     time: app.times.shownId,
+    overlay: app.times.overlay,
   };
+  app.times.overlay = false;
   app.times.shownId = 0; // (the report shows the CBCT the plan is made on)
   const shots: ImplantShots[] = [];
   let overview: HTMLCanvasElement | null = null;
@@ -317,6 +319,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     app.focusC = saved.focusC;
     app.tangAngle = saved.tang;
     app.times.shownId = saved.time;
+    app.times.overlay = saved.overlay;
     if (saved.maxed) app.toggleMaximize(saved.maxed, false);
     if (saved.mode !== 'plan') setMode(saved.mode);
     app.changed();

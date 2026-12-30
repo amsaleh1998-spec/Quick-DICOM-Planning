@@ -1072,10 +1072,19 @@ CBCT opened first stays the one the plan is made on.
 - **[ and ]** switch to the CBCT before / after at exactly the same place, in every view (slices, panoramic,
   cross-sections, 3D) and while you scroll; the bar above the views does the same with a click. The grey values are
   brought to the open CBCT's scale, so the same window shows the same tissue alike.
+- **Transparency: two CBCTs at once.** *Transparency* in the bar above the views (or in the panel) lays the shown CBCT
+  over another one, in every view – slices, panoramic, cross-sections, 3D. The slider sets how transparent it is: 0 % =
+  only T1, 100 % = only T0, in between both (double-click it for half and half). *Over* chooses the CBCT underneath
+  (the first one, unless you pick another), `[` and `]` the one on top. The view's name says which (*T1 over T0*), and
+  the grey value under the pointer is given for both.
 - The time points are sorted by study date and called T0, T1, T2 … with the time since the first; they can be renamed,
   moved, aligned again and removed (undo brings them back).
 - **Rulers** belong to the CBCT they were made on and are listed per time point in the panel, to compare e.g. a
-  cyst's diameter. Implants, nerves and scans are shown on every CBCT. Segments belong to the open one – the
+  cyst's diameter.
+- **A ruler from one CBCT to another** – e.g. from the edge of a cyst at T0 to its edge at T1: click the first point on
+  T0, switch to T1 (`]`, or a click on it in the bar; the ruler waits), click the second point. It is named *T0 – T1*
+  and shows on both. With *Transparency* on, both CBCTs are there already: a ruler drawn then is *T0 – T1* too.
+- Implants, nerves and scans are shown on every CBCT. Segments belong to the open one – the
   segmentation and nerve tools switch back to it, and the report shows it.
 - Nothing is resampled: each CBCT keeps its own voxels. They are saved in the project (which grows accordingly), and
   *Apply rotate + crop* takes them along.

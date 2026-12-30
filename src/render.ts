@@ -162,6 +162,21 @@ export function samplePlane(
   }
 }
 
+/** Two images through the same window, the upper one (first half of `values`) over the lower: `opacity` of it. */
+export function blendToBytes(values: Float32Array, rgba: Uint8ClampedArray, center: number, width: number, opacity: number) {
+  const n = values.length / 2;
+  const lo = center - width / 2;
+  const k = 255 / Math.max(1e-6, width);
+  const rest = 1 - opacity;
+  for (let i = 0, o = 0; i < n; i++, o += 4) {
+    let a = (values[i] - lo) * k, b = (values[n + i] - lo) * k;
+    a = a < 0 ? 0 : a > 255 ? 255 : a;
+    b = b < 0 ? 0 : b > 255 ? 255 : b;
+    rgba[o] = rgba[o + 1] = rgba[o + 2] = a * opacity + b * rest;
+    rgba[o + 3] = 255;
+  }
+}
+
 export function windowToBytes(
   values: Float32Array,
   rgba: Uint8ClampedArray,

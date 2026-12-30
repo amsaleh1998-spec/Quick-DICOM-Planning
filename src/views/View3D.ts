@@ -803,6 +803,10 @@ export class View3D extends View {
       this.gl!.deleteTexture(x.brick);
       return false;
     });
+  }
+
+  /** Draw from this texture. */
+  private useTexture(t: VolTex) {
     this.tex = t.tex;
     this.brickTex = t.brick;
     this.brickDims = t.bdims;
@@ -816,6 +820,7 @@ export class View3D extends View {
     if (have) {
       this.texPending = -1;
       this.keepTexture(have);
+      this.useTexture(have);
       return;
     }
     const gl = this.gl!;
@@ -830,7 +835,7 @@ export class View3D extends View {
     }
     const [tx, ty, tz] = dimsFor(f);
     const done = (t: VolumeTexture) => {
-      if (this.texPending !== vol.id || this.app.times.image()?.vol !== vol) return; // another scan meanwhile
+      if (this.texPending !== vol.id || !this.app.times.images().some((im) => im.vol === vol)) return; // another scan meanwhile
       this.texPending = -1;
       try {
         this.uploadVolume(vol, t, f, [tx, ty, tz]);
@@ -878,12 +883,14 @@ export class View3D extends View {
     // brick maxima, read with texelFetch (no filtering)
     const brick = this.makeTex(gl.TEXTURE_3D);
     gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, t.bdims[0], t.bdims[1], t.bdims[2], 0, gl.RED, gl.FLOAT, t.bricks);
-    this.keepTexture({ volId: vol.id, tex, brick, bdims: t.bdims, dims: [tx, ty, tz], factor: f });
+    const made = { volId: vol.id, tex, brick, bdims: t.bdims, dims: [tx, ty, tz] as [number, number, number], factor: f };
+    this.keepTexture(made);
+    if (this.app.times.image()?.vol === vol) this.useTexture(made);
   }
 
   /** The 3D image shows the current scan (its texture is not still being made). */
   override get ready(): boolean {
-    return super.ready && (!this.gl || !this.prog || !!this.error || this.texVolId === this.app.times.image()?.vol.id);
+    return super.ready && (!this.gl || !this.prog || !!this.error || this.app.times.images().every((im, i) => (i ? this.textures.some((t) => t.volId === im.vol.id) : this.texVolId === im.vol.id)));
   }
 
   // ---- camera ---------------------------------------------------------------
@@ -1527,8 +1534,12 @@ export class View3D extends View {
     }
     if (vol && gl && this.prog && !this.error && this.texVolId === vol.id) {
       const cam = this.camera();
+      // transparency mode: the other CBCT is drawn first, once its texture is there
+      const below = app.times.images()[1];
+      const belowTex = below && this.textures.find((t) => t.volId === below.vol.id);
+      if (below && !belowTex && this.texPending !== below.vol.id) this.prepareVolume(below.vol);
       const base = JSON.stringify([
-        vol.id, app.times.key(), this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
+        vol.id, app.times.key(), below ? app.times.opacity : 1, !!belowTex, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
         app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.waxKey(),
         app.guideView.version, app.guideView.showPassive, app.guideView.showUndercuts, app.guideView.showGuide,
         app.guideWorkspace, app.cbct3dShown(), app.guideView.showOthers, app.guideView.showBase,
@@ -1546,7 +1557,13 @@ export class View3D extends View {
         }
         this.lastChange = now;
         this.lastKey = base;
-        this.draw(im!, cam);
+        if (belowTex) {
+          const top = this.textures.find((t) => t.volId === vol.id)!;
+          this.useTexture(belowTex);
+          this.draw(below, cam);
+          this.useTexture(top);
+        }
+        this.draw(im!, cam, belowTex ? app.times.opacity : 1);
         this.measureFrame();
       }
     } else if (gl && !vol) {
@@ -1580,7 +1597,8 @@ export class View3D extends View {
     });
   }
 
-  private draw(im: ShownImage, cam: { pos: Vec3 }) {
+  /** `opacity` < 1: over what is drawn already. */
+  private draw(im: ShownImage, cam: { pos: Vec3 }, opacity = 1) {
     const { vol, inv: M } = im;
     // a follow-up is drawn in its own world: the camera and what the shader draws with it move there
     // (distances along the rays stay the same, so meshes drawn apart still meet it correctly)
@@ -1691,7 +1709,13 @@ export class View3D extends View {
     gl.uniform1i(u.uSkip, skip ? 1 : 0);
     gl.uniform1f(u.uSkipThr, thr);
     gl.activeTexture(gl.TEXTURE0);
+    if (opacity < 1) {
+      gl.enable(gl.BLEND);
+      gl.blendColor(0, 0, 0, opacity);
+      gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
   }
 
   /** Rasterise the safety margins' zones (their nearest surface, translucent) into their own target. */

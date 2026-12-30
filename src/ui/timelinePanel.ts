@@ -4,6 +4,7 @@
 import { formatDicomDate } from '../dicomMeta';
 import { filesFromDataTransfer } from '../dicom';
 import { length, sub } from '../math';
+import { type Measurement, measurementTimes } from '../app';
 import type { TimePoint } from '../timeline';
 import { mountTimelineBar, whenText } from '../timelineBar';
 import { closePopovers } from './popover';
@@ -39,6 +40,7 @@ const nameInput = $<HTMLInputElement>('tl-name');
 const refreshBar = mountTimelineBar(app, $('viewport'), addFollowUp);
 
 $('btn-tl-add').onclick = addFollowUp;
+$('btn-tl-overlay').onclick = () => app.setOverlay(!app.times.overlay);
 $('btn-tl-export').onclick = exportTimeline;
 $('btn-open-followup').onclick = addFollowUp;
 $('btn-tl-demo').onclick = () => withFeature(NAME, followUps, (m) => m.addDemoFollowUps());
@@ -57,7 +59,8 @@ $('btn-tl-align').onclick = () => {
 $('btn-tl-remove').onclick = () => {
   const p = app.times.shownPoint();
   if (!p?.followUp) return;
-  app.measurements = app.measurements.filter((m) => m.time !== p.id);
+  app.cancelPendingMeasurement();
+  app.measurements = app.measurements.filter((m) => !measurementTimes(m).includes(p.id));
   app.times.remove(p.id);
   setStatus(`${p.label} removed from the timeline (Ctrl+Z brings it back).`);
 };
@@ -67,6 +70,9 @@ app.onTimeShown = () => {
   const p = app.times.shownPoint();
   if (!p) return;
   const w = whenText(pts, p);
+  if (app.pendingMeasurement) return setStatus(`${p.label} – click the ruler's second point here (Esc cancels it).`);
+  const u = app.times.under();
+  if (u) return setStatus(`${p.label} over ${u.label}: the slider above the views sets how transparent ${p.label} is.`);
   setStatus(`${[p.label, w.date, w.since].filter(Boolean).join(' · ')}${p.followUp ? '' : ' – the CBCT the plan is made on'}`);
 };
 
@@ -97,10 +103,17 @@ const ALIGNED = { upper: 'aligned on the maxilla', lower: 'aligned on the mandib
 
 /** Lengths of the rulers measured on a CBCT, to compare over time. */
 function rulers(p: TimePoint): string {
-  const d = app.measurements.filter((m) => m.kind === 'plane' && (m.time ?? 0) === p.id && m !== app.pendingMeasurement?.m).map((m) => length(sub(m.a, m.b)));
-  if (!d.length) return '';
-  const more = d.length > 6 ? ` … (${d.length})` : '';
-  return `<span class="tl-rulers">${d.length === 1 ? 'Ruler' : 'Rulers'}: ${d.slice(0, 6).map((x) => x.toFixed(1)).join(' · ')} mm${more}</span>`;
+  const all = app.measurements.filter((m) => m.kind === 'plane' && m !== app.pendingMeasurement?.m);
+  const line = (name: string, ms: Measurement[]) => {
+    if (!ms.length) return '';
+    const more = ms.length > 6 ? ` … (${ms.length})` : '';
+    return `<span class="tl-rulers">${name || (ms.length === 1 ? 'Ruler' : 'Rulers')}: ${ms.slice(0, 6).map((m) => length(sub(m.a, m.b)).toFixed(1)).join(' · ')} mm${more}</span>`;
+  };
+  // its own, then those from here to another CBCT (listed once, with the earlier of the two)
+  const pts = app.times.points();
+  const own = all.filter((m) => measurementTimes(m).length === 1 && measurementTimes(m)[0] === p.id);
+  const to = pts.slice(pts.findIndex((q) => q.id === p.id) + 1).map((q) => line(escapeHtml(`${p.label} – ${q.label}`), all.filter((m) => measurementTimes(m).includes(p.id) && measurementTimes(m).includes(q.id))));
+  return line('', own) + to.join('');
 }
 
 export function refreshTimeline() {
@@ -109,6 +122,10 @@ export function refreshTimeline() {
   const id = shownId();
   $('tl-empty').classList.toggle('hidden', app.times.active);
   $('tl-keys').classList.toggle('hidden', !app.times.active);
+  const ov = $('btn-tl-overlay');
+  ov.classList.toggle('hidden', !app.times.active);
+  ov.setAttribute('aria-pressed', String(app.times.overlay));
+  ov.textContent = app.times.overlay ? 'Transparency off' : 'Transparency: two CBCTs at once';
   $('btn-tl-export').classList.toggle('hidden', !app.times.active);
   $('tl-demo').classList.toggle('hidden', app.vol?.info.source !== 'Demo phantom' || app.times.active);
   setList(

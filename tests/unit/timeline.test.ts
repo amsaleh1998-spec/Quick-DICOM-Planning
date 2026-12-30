@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { axisAngle, compose, fromRot, applyV } from '../../src/affine';
 import type { Vec3 } from '../../src/math';
 import { FollowUp, Timeline, columnsThrough, dicomDay, sinceText, toBaseGrey } from '../../src/timeline';
+import { blendToBytes } from '../../src/render';
 import type { Volume } from '../../src/volume';
 import { makeVolume } from './helpers';
 
@@ -91,5 +92,58 @@ describe('timeline', () => {
     const T = fromRot([0, -1, 0, 1, 0, 0, 0, 0, 1], [1, 2, 3]);
     const out = columnsThrough(T, new Float32Array([1, 10, 20, 30, 1, 0, 0, 0, 5, 5, 5, 0, 0, 0]));
     expect([...out]).toEqual([1, -19, 12, 33, 0, 1, 0, 0, 5, 5, 5, 0, 0, 0]);
+  });
+});
+
+describe('one CBCT over another', () => {
+  it('the shown one lies over the first, or over the one picked; there are always two', () => {
+    const { t } = make(vol('20240310'));
+    const a = t.add(follow(vol('20240915'))), b = t.add(follow(vol('20250312')));
+    expect(t.images()).toHaveLength(1);
+    // on while the first is shown: the next comes over it
+    t.setOverlay(true);
+    expect([t.shownId, t.under()?.id]).toEqual([a.id, 0]);
+    expect(t.images().map((im) => im.vol)).toEqual([a.vol, t.points()[0].vol]);
+    expect(t.visibleIds()).toEqual([0, a.id]);
+    // back to the first: that one alone, until another is shown
+    t.show(0);
+    expect(t.under()).toBeNull();
+    expect(t.images()).toHaveLength(1);
+    t.show(b.id);
+    t.setUnder(a.id);
+    expect([t.shownId, t.under()?.id]).toEqual([b.id, a.id]);
+    // the shown one picked to lie under: they change places
+    t.setUnder(b.id);
+    expect([t.shownId, t.under()?.id]).toEqual([a.id, b.id]);
+    // fully solid: the other one is not sampled, and the key says so
+    const key = t.key();
+    t.setOpacity(1.4);
+    expect(t.opacity).toBe(1);
+    expect(t.images()).toHaveLength(1);
+    expect(t.key()).not.toBe(key);
+    // the one underneath removed: over the first again; the last follow-up gone: off
+    t.setOpacity(0.5);
+    t.remove(b.id);
+    expect(t.under()?.id).toBe(0);
+    t.remove(a.id);
+    expect(t.overlay).toBe(false);
+    t.setOverlay(true);
+    expect(t.overlay).toBe(false);
+  });
+
+  it('with the open CBCT as the last of the timeline, it lies over the one before', () => {
+    const { t } = make(vol('20240310'));
+    const before = t.add(follow(vol('20230101')));
+    t.setOverlay(true);
+    expect([t.shownId, t.under()?.id]).toEqual([0, before.id]);
+    expect(t.key()).toContain('|over|');
+  });
+
+  it('mixes the two through the same window', () => {
+    const out = new Uint8ClampedArray(12);
+    // (black below the window, white above it – before they are mixed)
+    blendToBytes(new Float32Array([1000, -5000, 500, 0, 9000, 500]), out, 500, 1000, 0.25);
+    expect([out[0], out[4], out[8]]).toEqual([64, 191, 128]);
+    expect([out[3], out[7], out[11]]).toEqual([255, 255, 255]);
   });
 });

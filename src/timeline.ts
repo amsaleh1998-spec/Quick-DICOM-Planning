@@ -75,7 +75,13 @@ export class Timeline {
   order: number[] = [BASE];
   baseName: string | null = null;
   shownId = BASE;
-  private memo: { key: string; image: ShownImage } | null = null;
+  /** the transparency mode: the shown CBCT is drawn over another one */
+  overlay = false;
+  /** the CBCT under it (null: the first of the timeline) */
+  underId: number | null = null;
+  /** how solid the shown one is over the other: 1 = only it, 0 = only the other */
+  opacity = 0.5;
+  private memo = new Map<number, { key: string; image: ShownImage }>();
 
   constructor(
     private base: () => Volume | null,
@@ -87,7 +93,10 @@ export class Timeline {
     this.order = [BASE];
     this.baseName = null;
     this.shownId = BASE;
-    this.memo = null;
+    this.overlay = false;
+    this.underId = null;
+    this.opacity = 0.5;
+    this.memo.clear();
   }
 
   /** There is more than the open CBCT. */
@@ -130,6 +139,56 @@ export class Timeline {
     return i >= 0 && i < this.order.length && this.show(this.order[i]);
   }
 
+  // ---- transparency: one CBCT over another ------------------------------------------------------
+
+  /** The CBCT chosen to lie under the shown one (the first, unless another was picked). */
+  underPoint(): TimePoint | null {
+    const pts = this.points();
+    return pts.find((p) => p.id === this.underId) ?? pts[0] ?? null;
+  }
+
+  /** The CBCT seen through the shown one; null without the mode, or while that very one is shown. */
+  under(): TimePoint | null {
+    if (!this.overlay || !this.active) return null;
+    const u = this.underPoint();
+    return u && u.id !== (this.shown()?.id ?? BASE) ? u : null;
+  }
+
+  /** The CBCTs that can be seen: the shown one, and the one under it. */
+  visibleIds(): number[] {
+    const u = this.under();
+    const id = this.shown()?.id ?? BASE;
+    return u ? [u.id, id] : [id];
+  }
+
+  /**
+   * Turn the transparency mode on or off. On: over the first CBCT; while that one is shown, the next
+   * one comes over it – there are always two to compare.
+   */
+  setOverlay(on: boolean) {
+    this.overlay = on && this.active;
+    if (this.overlay && !this.under()) {
+      const i = this.order.indexOf(this.shown() ? this.shownId : BASE);
+      if (i + 1 < this.order.length) this.shownId = this.order[i + 1];
+      else this.underId = this.order[i - 1];
+    }
+    this.changed();
+  }
+
+  /** Put this one under. The shown one picked: the two change places. */
+  setUnder(id: number) {
+    const was = this.underPoint()?.id ?? BASE;
+    if (id !== BASE && !this.byId(id)) return;
+    if (id === (this.shown()?.id ?? BASE)) this.shownId = was;
+    this.underId = id;
+    this.changed();
+  }
+
+  setOpacity(v: number) {
+    this.opacity = Math.max(0, Math.min(1, v));
+    this.changed();
+  }
+
   /** Add a follow-up at its place by date (without a date: at the end). */
   add(f: Omit<FollowUp, 'id'>): FollowUp {
     const n: FollowUp = { ...f, id: nextId++ };
@@ -161,6 +220,8 @@ export class Timeline {
     this.followUps = this.followUps.filter((f) => f.id !== id);
     this.order = this.order.filter((o) => o !== id);
     if (this.shownId === id) this.shownId = BASE;
+    if (this.underId === id) this.underId = null;
+    if (!this.active) this.overlay = false;
     this.changed();
   }
 
@@ -182,6 +243,8 @@ export class Timeline {
     for (const id of ids) if (!this.order.includes(id)) this.order.push(id);
     this.baseName = baseName;
     if (!ids.has(this.shownId)) this.shownId = BASE;
+    if (this.underId !== null && !ids.has(this.underId)) this.underId = null;
+    if (!list.length) this.overlay = false;
     nextId = Math.max(nextId, ...list.map((f) => f.id + 1));
   }
 
@@ -192,28 +255,54 @@ export class Timeline {
 
   // ---- drawing ----------------------------------------------------------------------------------
 
-  /** Changes whenever another image has to be sampled ('' = the open CBCT). */
-  key(): string {
-    const f = this.shown();
+  private keyOf(f: FollowUp | null): string {
     return f ? `${f.id}:${f.vol.id}:${f.T.join(',')}:${f.gain}:${f.offset}` : '';
+  }
+  private imageOf(f: FollowUp | null): ShownImage | null {
+    const base = this.base();
+    if (!f) return base && { vol: base, inv: null, gain: 1, offset: 0 };
+    const key = this.keyOf(f);
+    let m = this.memo.get(f.id);
+    if (m?.key !== key) this.memo.set(f.id, (m = { key, image: { vol: f.vol, inv: invert(f.T), gain: f.gain, offset: f.offset } }));
+    return m.image;
+  }
+
+  /** The CBCT seen through the shown one – null also while the shown one is fully solid. */
+  private seenUnder(): TimePoint | null {
+    return this.opacity < 1 ? this.under() : null;
+  }
+
+  /** Changes whenever another image has to be sampled ('' = the open CBCT alone). */
+  key(): string {
+    const u = this.seenUnder();
+    return this.keyOf(this.shown()) + (u ? `|over|${this.keyOf(u.followUp)}` : '');
   }
 
   /** The CBCT to draw. */
   image(): ShownImage | null {
-    const f = this.shown();
-    const base = this.base();
-    if (!f) return base && { vol: base, inv: null, gain: 1, offset: 0 };
-    const key = this.key();
-    if (this.memo?.key !== key) this.memo = { key, image: { vol: f.vol, inv: invert(f.T), gain: f.gain, offset: f.offset } };
-    return this.memo.image;
+    return this.imageOf(this.shown());
+  }
+
+  /** The CBCTs to draw: the shown one, then the one seen through it. */
+  images(): ShownImage[] {
+    const top = this.image();
+    if (!top) return [];
+    const u = this.seenUnder();
+    const below = u && this.imageOf(u.followUp);
+    return below ? [top, below] : [top];
   }
 
   /** The shown CBCT's own grey value at a point of the open CBCT's world. */
   valueAt(w: Vec3, bg = NaN): number {
-    const im = this.image();
-    return im ? im.vol.sample(im.inv ? applyV(im.inv, w) : w, bg) : bg;
+    return sampleAt(this.image(), w, bg);
+  }
+  /** The same of any CBCT of the timeline. */
+  pointValue(p: TimePoint, w: Vec3): number {
+    return sampleAt(this.imageOf(p.followUp), w, NaN);
   }
 }
+
+const sampleAt = (im: ShownImage | null, w: Vec3, bg: number) => (im ? im.vol.sample(im.inv ? applyV(im.inv, w) : w, bg) : bg);
 
 // ---- the open CBCT's world seen from a follow-up's --------------------------------------------------
 

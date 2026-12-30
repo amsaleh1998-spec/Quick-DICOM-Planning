@@ -70,8 +70,15 @@ export interface Measurement {
   kind: 'plane' | 'pano';
   a: Vec3;
   b: Vec3;
-  /** the follow-up CBCT it was measured on (none: the open one) – shown on that one only */
+  /** the follow-up CBCT it was measured on (none: the open one) */
   time?: number;
+  /** measured from one CBCT to another: the one its other end is on (0: the open one) – shown on both */
+  timeB?: number;
+}
+/** The CBCTs a ruler belongs to (0: the open one). */
+export function measurementTimes(m: Measurement): number[] {
+  const a = m.time ?? 0;
+  return m.timeB === undefined || m.timeB === a ? [a] : [a, m.timeB];
 }
 let nextMeasurementId = 1;
 
@@ -577,11 +584,12 @@ export class App {
     const ai: AiLayer | null = oldAi && { ...oldAi, toWorld: composeAffine(oldToNew, oldAi.toWorld ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]) };
     const { activeSegId, activeNerveId, showUnsegmented, show3dSegments, showSegOverlay, cutDepth } = this;
 
-    const times = { list: Timeline.moved(this.times.followUps, oldToNew, composeAffine), order: this.times.order, name: this.times.baseName, shown: this.times.shownId };
+    const times = { list: Timeline.moved(this.times.followUps, oldToNew, composeAffine), order: this.times.order, name: this.times.baseName, shown: this.times.shownId, overlay: this.times.overlay, underId: this.times.underId, opacity: this.times.opacity };
     const { projectFile, projectPath } = this; // the same plan: still saved to its file
     this.setVolume(nv);
     this.times.restore(times.list, times.order, times.name);
     this.times.shownId = times.shown;
+    Object.assign(this.times, { overlay: times.overlay, underId: times.underId, opacity: times.opacity });
     this.projectFile = projectFile;
     this.projectPath = projectPath;
     this.X = X2;
@@ -1221,13 +1229,11 @@ export class App {
   /** Show the CBCT before (-1) / after (+1) the one shown. */
   stepTime(d: -1 | 1) {
     if (!this.times.active) return;
-    this.cancelPendingMeasurement();
     if (this.times.step(d)) this.afterTimeShown();
     else this.onStatus(`${this.times.shownPoint()?.label ?? ''} is the ${d < 0 ? 'first' : 'last'} CBCT of the timeline.`);
   }
 
   showTime(id: number) {
-    this.cancelPendingMeasurement();
     if (this.times.show(id)) this.afterTimeShown();
   }
 
@@ -1242,16 +1248,47 @@ export class App {
     this.segTool = null;
     this.cutDraft = null;
   }
+  /** The transparency mode: the shown CBCT over another one. */
+  setOverlay(on: boolean) {
+    this.times.setOverlay(on);
+    this.afterTimeShown();
+  }
+  /** Which CBCT lies under the shown one. */
+  setUnder(id: number) {
+    this.times.setUnder(id);
+    this.afterTimeShown();
+  }
   /** Back to the open CBCT, for what works on its own grey values. */
   toPlanned(why: string) {
-    if (!this.times.shown()) return;
+    if (!this.times.shown() && !this.times.under()) return;
     this.times.shownId = 0;
+    this.times.overlay = false;
     this.onStatus(`Back to ${this.times.shownPoint()?.label ?? 'the open CBCT'}, the CBCT the plan is made on. ${why}`);
     this.changed();
   }
-  /** Rulers belong to the CBCT they were measured on. */
+  /**
+   * Rulers belong to the CBCT they were measured on – from one CBCT to another, to both. One that
+   * waits for its second point is always there: the other CBCT may be where it ends.
+   */
   measurementShown(m: Measurement | undefined): boolean {
-    return !!m && (m.time ?? 0) === (this.times.shown()?.id ?? 0);
+    if (!m) return false;
+    if (m === this.pendingMeasurement?.m) return true;
+    const ids = this.times.visibleIds();
+    return measurementTimes(m).some((t) => ids.includes(t));
+  }
+  /** "T0 – T1" for a ruler from one CBCT to another, in the timeline's order; '' for the others. */
+  measurementSpan(m: Measurement): string {
+    const on = measurementTimes(m);
+    if (on.length < 2) return '';
+    return this.times.points().filter((p) => on.includes(p.id)).map((p) => (p.label.length > 14 ? `${p.label.slice(0, 13)}…` : p.label)).join(' – ');
+  }
+  /** The CBCT a ruler's second point is put on now. */
+  endMeasurement(m: Measurement) {
+    const ids = this.times.visibleIds(); // (the one under first)
+    const from = m.time ?? 0;
+    const to = [...ids].reverse().find((id) => id !== from) ?? from;
+    if (to === from) delete m.timeB;
+    else m.timeB = to;
   }
   onTimeShown: () => void = () => {};
 
@@ -2047,8 +2084,9 @@ export class App {
 
   addMeasurement(kind: 'plane' | 'pano', w: Vec3): Measurement {
     const m: Measurement = { id: nextMeasurementId++, kind, a: w, b: w };
-    const f = this.times.shown();
-    if (f) m.time = f.id;
+    // (with two CBCTs over each other: from the one under to the one over it)
+    const [from] = this.times.visibleIds();
+    if (from) m.time = from;
     this.measurements.push(m);
     return m;
   }
@@ -2147,11 +2185,15 @@ export class App {
       this.onCursor('');
       return;
     }
-    const v = this.times.valueAt(w);
+    const num = (v: number) => (Number.isNaN(v) ? '—' : String(Math.round(v)));
+    const u = this.times.under();
+    const v = u
+      ? this.times.points().filter((q) => this.times.visibleIds().includes(q.id)).map((q) => `${q.label} ${num(this.times.pointValue(q, w))}`).join(' / ')
+      : num(this.times.valueAt(w));
     const f = toFrame(w, this.O, this.frame);
     const segName = this.seg.segmentById(this.seg.labelAt(w[0], w[1], w[2]))?.name;
     this.onCursor(
-      `${view.title}  ·  x ${f[0].toFixed(1)}  y ${f[1].toFixed(1)}  z ${f[2].toFixed(1)} mm  ·  value ${Number.isNaN(v) ? '—' : Math.round(v)}` +
+      `${view.title}  ·  x ${f[0].toFixed(1)}  y ${f[1].toFixed(1)}  z ${f[2].toFixed(1)} mm  ·  value ${v}` +
         (segName ? `  ·  ${segName}` : ''),
     );
   }

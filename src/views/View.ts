@@ -13,9 +13,9 @@ import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR
 import { profileAt } from '../safety';
 import { ImplantEditor } from './implantEdit';
 import { Vec3, add, cross, distToSegment2, dot, length, normalize, scale, sub } from '../math';
-import { CropSpec, SlabSpec, samplePlane, windowToBytes } from '../render';
+import { CropSpec, SlabSpec, blendToBytes, samplePlane, windowToBytes } from '../render';
 import { applyV, rotV } from '../affine';
-import { cropThrough, slabThrough, toBaseGrey } from '../timeline';
+import { ShownImage, cropThrough, slabThrough, toBaseGrey } from '../timeline';
 
 export type Pt = [number, number];
 
@@ -315,17 +315,17 @@ export abstract class View {
 
   /** Key describing the sampled geometry; null when there is nothing to show. */
   protected abstract geometryKey(): string | null;
-  protected abstract computeValues(out: Float32Array, w: number, h: number): void;
+  protected abstract computeValues(out: Float32Array, w: number, h: number, im: ShownImage): void;
   /**
    * The values computed elsewhere (a worker) for the current geometry – or null: computed here, in
    * computeValues. Meanwhile the view keeps showing its last image.
    */
-  protected computeValuesAsync(_w: number, _h: number): Promise<Float32Array> | null {
+  protected computeValuesAsync(_w: number, _h: number, _im: ShownImage): Promise<Float32Array> | null {
     return null;
   }
   /** A first image while the worker is busy and there is none of this size yet: quick, on the spot. */
-  protected computeValuesQuick(out: Float32Array, w: number, h: number): void {
-    this.computeValues(out, w, h);
+  protected computeValuesQuick(out: Float32Array, w: number, h: number, im: ShownImage): void {
+    this.computeValues(out, w, h, im);
   }
   protected abstract drawOverlay(ctx: CanvasRenderingContext2D): void;
   /** Outlines of intraoral scans (planar / panoramic views). */
@@ -582,7 +582,8 @@ export abstract class View {
         o.fill();
       }
       o.restore();
-      drawLabel(o, `${d.toFixed(1)} mm`, (a[0] + b[0]) / 2 + nx * 1.6, (a[1] + b[1]) / 2 + ny * 1.6 + 4, '#ffe14d', 'center');
+      const span = this.app.measurementSpan(m);
+      drawLabel(o, `${span && `${span}  `}${d.toFixed(1)} mm`, (a[0] + b[0]) / 2 + nx * 1.6, (a[1] + b[1]) / 2 + ny * 1.6 + 4, '#ffe14d', 'center');
     }
   }
 
@@ -617,6 +618,7 @@ export abstract class View {
     const pend = app.pendingMeasurement;
     if (pend && pend.view === this) {
       pend.m.b = w;
+      app.endMeasurement(pend.m);
       this.finishMeasurement();
       return false;
     }
@@ -631,6 +633,13 @@ export abstract class View {
     this.rulerDrag = { m, end: 'b', created: true };
     app.changed();
     return true;
+  }
+
+  /** Measured by dragging: it ends on the CBCT shown when the button is released. */
+  private finishDrag() {
+    const pend = this.app.pendingMeasurement;
+    if (pend) this.app.endMeasurement(pend.m);
+    this.finishMeasurement();
   }
 
   private finishMeasurement() {
@@ -726,11 +735,13 @@ export abstract class View {
       this.wantKey = fullKey;
       if (fullKey !== this.valuesKey || !this.values) this.updateValues(fullKey);
       // (the values shown: for an earlier geometry while a worker computes the current one)
-      const ck = `${this.valuesKey}|${this.app.wl.center}|${this.app.wl.width}|${this.composeExtraKey()}`;
+      const ck = `${this.valuesKey}|${this.app.wl.center}|${this.app.wl.width}|${this.app.times.key() ? this.app.times.opacity : ''}|${this.composeExtraKey()}`;
       if (ck !== this.composeKey) {
         if (!this.imageData || this.imageData.width !== this.imgW || this.imageData.height !== this.imgH)
           this.imageData = ctx.createImageData(this.imgW, this.imgH);
-        windowToBytes(this.values!, this.imageData.data, this.app.wl.center, this.app.wl.width);
+        // (two CBCTs: one over the other)
+        if (this.values!.length > this.imgW * this.imgH) blendToBytes(this.values!, this.imageData.data, this.app.wl.center, this.app.wl.width, this.app.times.opacity);
+        else windowToBytes(this.values!, this.imageData.data, this.app.wl.center, this.app.wl.width);
         this.composePixels(this.imageData.data, this.imgW, this.imgH);
         ctx.putImageData(this.imageData, 0, 0);
         this.composeKey = ck;
@@ -762,23 +773,27 @@ export abstract class View {
 
   /** New values for the geometry: here, or in a worker (the newest geometry next, once it is free). */
   private updateValues(fullKey: string) {
+    // (one CBCT, or the shown one followed by the one seen through it)
+    const images = this.app.times.images();
     const n = this.imgW * this.imgH;
-    const fits = this.values?.length === n;
+    // (another number of CBCTs: still a picture of this size to show meanwhile)
+    const fits = this.values?.length === n || this.values?.length === 2 * n;
     if (this.jobKey === null) {
       const w = this.imgW, h = this.imgH;
-      const job = this.computeValuesAsync(w, h);
-      if (!job) {
-        if (!fits) this.values = new Float32Array(n);
-        this.computeValues(this.values!, w, h);
+      const jobs = images.map((im) => this.computeValuesAsync(w, h, im));
+      if (jobs.some((j) => !j)) {
+        for (const j of jobs) j?.catch(() => {}); // (all of it here, then)
+        this.sampleImages(images, (out, im) => this.computeValues(out, w, h, im));
         this.valuesKey = fullKey;
         this.composeKey = '';
         return;
       }
       this.jobKey = fullKey;
-      job.then(
+      Promise.all(jobs as Promise<Float32Array>[]).then(
         (v) => {
-          if (v.length === this.imgW * this.imgH) {
-            this.values = v;
+          if (v[0].length === this.imgW * this.imgH) {
+            if (v.length === 1) this.values = v[0];
+            else this.sampleImages(images, (out, _im, i) => out.set(v[i]));
             this.valuesKey = fullKey;
             this.composeKey = '';
           }
@@ -792,11 +807,17 @@ export abstract class View {
     }
     if (!fits) {
       // nothing of this size to show meanwhile (first image, new view size): a quick one here
-      this.values = new Float32Array(n);
-      this.computeValuesQuick(this.values, this.imgW, this.imgH);
+      this.sampleImages(images, (out, im) => this.computeValuesQuick(out, this.imgW, this.imgH, im));
       this.valuesKey = `${fullKey}|quick`;
       this.composeKey = '';
     }
+  }
+
+  /** Fill `values`, a CBCT after the other. */
+  private sampleImages(images: ShownImage[], fill: (out: Float32Array, im: ShownImage, i: number) => void) {
+    const n = this.imgW * this.imgH;
+    if (this.values?.length !== n * images.length) this.values = new Float32Array(n * images.length);
+    images.forEach((im, i) => fill(this.values!.subarray(i * n, (i + 1) * n), im, i));
   }
 
   /** Its image is the one for the current geometry (not still being computed in a worker). */
@@ -820,7 +841,10 @@ export abstract class View {
     for (const c of Array.from(this.el.children) as HTMLElement[]) {
       if (c instanceof HTMLCanvasElement || c === this.sbar || c.offsetParent === null) continue;
       // layout positions inside the view (unaffected by animations)
-      const top = c.offsetTop, bottom = top + c.offsetHeight, left = c.offsetLeft, right = c.offsetLeft + c.offsetWidth;
+      const top = c.offsetTop, bottom = top + c.offsetHeight, right = c.offsetLeft + c.offsetWidth;
+      // (a row of buttons pushed to the right: from its first button)
+      const first = c.classList.contains('view-tools') ? (Array.from(c.children) as HTMLElement[]).find((x) => x.offsetWidth) : null;
+      const left = c.offsetLeft + (first?.offsetParent === c ? first.offsetLeft : 0);
       if (c.offsetWidth === 0) continue;
       // a control counts on every line it reaches into (the phone's buttons are tall enough for both)
       if (top < 18 && left > 40) end1 = Math.min(end1, left);
@@ -839,10 +863,13 @@ export abstract class View {
     return this.title;
   }
 
-  /** "T1 · " when there are several CBCTs of the patient. */
-  protected timeTag(): string {
+  /** "T1 · " when there are several CBCTs of the patient; "T1 over T0 · " (narrow: "T1/T0 · ") with two at once. */
+  protected timeTag(narrow = false): string {
     const p = this.app.times.active ? this.app.times.shownPoint() : null;
-    return p ? `${p.label.length > 14 ? `${p.label.slice(0, 13)}…` : p.label} · ` : '';
+    if (!p) return '';
+    const short = (t: string) => (t.length > 14 ? `${t.slice(0, 13)}…` : t);
+    const u = this.app.times.under();
+    return u ? `${short(p.label)}${narrow ? '/' : ' over '}${short(u.label)} · ` : `${short(p.label)} · `;
   }
 
   /**
@@ -857,9 +884,11 @@ export abstract class View {
     const sp = this.headerSpace();
     const room = sp.end1 - 8 - 6;
     // (with follow-ups: which CBCT this is comes first)
-    const time = this.timeTag();
-    let title = time + this.title;
-    if (o.measureText(title).width > room) title = time + this.shortTitle();
+    let title = this.timeTag() + this.title;
+    if (o.measureText(title).width > room) title = this.timeTag() + this.shortTitle();
+    if (o.measureText(title).width > room) title = this.timeTag(true) + this.shortTitle();
+    const tag = this.timeTag(true).replace(/ · $/, '');
+    if (tag.includes('/') && o.measureText(title).width > room && o.measureText(tag).width <= room) title = tag;
     title = ellipsize(o, title, room);
     const tw = o.measureText(title).width;
     if (title) {
@@ -1052,7 +1081,7 @@ export abstract class View {
         const p = this.pos(e);
         const moved = Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 4;
         // click-drag-release measures in one gesture; a plain click waits for the second click
-        if (created && moved) this.finishMeasurement();
+        if (created && moved) this.finishDrag();
         this.app.changed();
       }
       if (this.drag === 'nerve') {
@@ -1274,7 +1303,7 @@ export abstract class View {
         this.rulerDrag = null;
         const p = this.pos(e);
         // drag-release measures in one go; a plain tap waits for the second tap
-        if (r?.created && Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 6) this.finishMeasurement();
+        if (r?.created && Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 6) this.finishDrag();
         this.app.changed();
       } else if (st?.drag) this.onLeftUp(this.pos(e), e, st.moved);
       else if (e.type === 'pointerup' && st && !st.moved && performance.now() - st.t < 450) {
@@ -1513,12 +1542,11 @@ export abstract class PlaneView extends View {
     return JSON.stringify([pl, this.vs.scale, this.w, this.h, c && [c.min, c.max, c.frame, c.origin], sl]);
   }
 
-  protected computeValues(out: Float32Array, w: number, h: number) {
+  protected computeValues(out: Float32Array, w: number, h: number, im: ShownImage) {
     const pl = this.currentPlane()!;
     const k = 1 / this.imgScale;
     const p0 = this.screenToWorld([0.5 * k, 0.5 * k], pl)!;
     const s = this.vs.scale * k;
-    const im = this.app.times.image()!;
     if (!im.inv) return samplePlane(im.vol, out, w, h, p0, scale(pl.u, s), scale(pl.v, s), this.crop(), this.slab(), im.vol.min);
     // a follow-up: the same plane in its own world, its values on the open CBCT's scale
     const M = im.inv;
