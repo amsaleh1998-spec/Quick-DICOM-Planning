@@ -37,7 +37,7 @@
   <body>
     <div id="app">
       <header id="toolbar">
-        <div class="brand" title="Quick DICOM Planning" aria-label="Quick DICOM Planning"><img class="brand-mark" src="./icons/mark-256.png" alt="" draggable="false" /></div>
+        <div class="brand" title="Quick DICOM Planning" aria-label="Quick DICOM Planning"><img class="brand-mark" src="./icons/mark-56.png" srcset="./icons/mark-56.png 2x, ./icons/mark-84.png 3x" width="28" height="28" alt="" draggable="false" /></div>
         <button id="patient-chip" class="patient-chip" title="Patient and scan details, DICOM tags">
           <span id="patient-badge" class="pc-name">No scan open</span><span id="patient-date" class="pc-date"></span>
           <svg viewBox="0 0 10 10" width="9" height="9" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
@@ -58,18 +58,20 @@
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M5 4L2 7l3 3M2.5 7H10a4 4 0 010 8H7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <button id="btn-redo" class="icon-btn" title="Redo (Ctrl+Shift+Z or Ctrl+Y / ⇧⌘Z)" disabled>
           <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M11 4l3 3-3 3M13.5 7H6a4 4 0 000 8h3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <button id="btn-ruler" title="Measure on any slice (R): click the first point, then the second. Drag a ruler end to adjust it; hover a ruler and press Delete (or double-click it) to remove it.">
+        <button id="btn-ruler" title="Measure on any slice (R): click the first point, then the second. Drag a ruler end to adjust it, or its line to move the whole ruler; hover a ruler and press Delete (or double-click it) to remove it." data-howto="Ruler: click the first point, then the second · drag an end to adjust it, its line to move it · Delete or double-click removes it">
           <svg viewBox="0 0 16 16" width="13" height="13" style="vertical-align:-2px" aria-hidden="true"><path d="M1.5 11.5l10-10 3 3-10 10z M4 9l1.5 1.5 M6 7l1 1 M8 5l1.5 1.5 M10 3l1 1" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
           Ruler</button>
         <button id="btn-clear-measure" title="Delete all measurements">Clear</button>
-        <div class="group wl">
+        <div id="wl-group" class="group wl">
           <label>W <input id="ww" type="number" step="10" /></label>
           <label>L <input id="wc" type="number" step="10" /></label>
           <button id="btn-auto-wl" title="Automatic window from histogram">Auto</button>
         </div>
+        <button id="btn-more" class="icon-btn hidden" title="More: what does not fit in this window's top bar" aria-label="More">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="12.5" cy="8" r="1.4" fill="currentColor"/></svg></button>
         <span class="tb-sep"></span>
         <button id="btn-settings" class="icon-btn" title="Settings: input device, right-drag, SpaceMouse, install, double-click helper">
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="2.3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M13.12 6.64 L14.90 6.82 L14.90 9.18 L13.12 9.36 L12.59 10.66 L13.72 12.04 L12.04 13.72 L10.66 12.59 L9.36 13.12 L9.18 14.90 L6.82 14.90 L6.64 13.12 L5.34 12.59 L3.96 13.72 L2.28 12.04 L3.41 10.66 L2.88 9.36 L1.10 9.18 L1.10 6.82 L2.88 6.64 L3.41 5.34 L2.28 3.96 L3.96 2.28 L5.34 3.41 L6.64 2.88 L6.82 1.10 L9.18 1.10 L9.36 2.88 L10.66 3.41 L12.04 2.28 L13.72 3.96 L12.59 5.34 Z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg></button>
         <button id="btn-help" class="icon-btn" title="Shortcuts and help (?)">
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.2 6.2a1.9 1.9 0 113 1.6c-.7.4-1.2.8-1.2 1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.5" r=".9" fill="currentColor"/></svg></button>
         <input id="file-input" type="file" multiple hidden />
@@ -93,6 +95,10 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.30" y="10.04" width="1.10" height="2.7" rx=".6" fill="#f4f7fc" stroke="#0b1220" stroke-width=".35"/><rect x="3.55" y="9.91" width="1.15" height="2.7" rx=".6" fill="#f4f7fc" stroke="#0b1220" stroke-width=".35"/><rect x="4.85" y="9.76" width="1.25" height="2.7" rx=".6" fill="#f4f7fc" stroke="#0b1220" stroke-width=".35"/><rect x="6.25" y="9.61" width="1.35" height="2.7" rx=".6" fill="#f4f7fc" stroke="#0b1220" stroke-width=".35"/><rect x="7.75" y="9.45" width="1.70" height="2.7" rx=".6" fill="#f4f7fc" stroke="#0b1220" stroke-width=".35"/><rect x="9.60" y="9.24" width="1.80" height="2.7" rx=".6" fill="#f4f7fc" stroke="#0b1220" stroke-width=".35"/><path d="M2.3 12.4 11.6 11.4c.7-.3.7-1.1.7-1.9l.1-6.1c0-.8.9-1 1.2-.4l.8 2.2c.3.8.9.8 1.2 0l.7-2c.3-.8 1.7-.8 1.7.2 0 2.6-.4 7.1-.8 9.2-.3 1.6-1.3 2.3-2.8 2.7L4.4 17.6c-1.4.3-2.3-.4-2.3-1.6z" fill="#8fb0dc" fill-opacity=".38" stroke="#d6e6fa" stroke-width=".75" stroke-linejoin="round"/><path d="M4.8 14.7c3.8-.4 7.4-1.3 9-3.1 1.2-1.4 1.5-3.2 1.7-5M15.4 7.7c-.4-.6-.9-1.1-1.4-1.5" fill="none" stroke="#ffd21f" stroke-width="1.05" stroke-linecap="round"/><circle cx="4.6" cy="14.75" r=".6" fill="#0b1220" stroke="#d6e6fa" stroke-width=".35"/></svg><span class="rail-label">Nerves</span><span class="rail-badge"></span></button>
           <button data-panel="scans" title="Intraoral scans">
             <svg viewBox="0 0 20 20" aria-hidden="true"><g transform="translate(1.4 0.6) scale(0.86)"><path d="M4.6 18.6V10.4a5.4 5.4 0 0 1 10.8 0V18.6" fill="none" stroke="#0b1220" stroke-width="3.9" stroke-linecap="round"/><path d="M4.6 18.6V10.4a5.4 5.4 0 0 1 10.8 0V18.6" fill="none" stroke="#f08aa0" stroke-width="2.7" stroke-linecap="round"/><circle cx="2.85" cy="13.30" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="2.85" cy="16.20" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="2.85" cy="10.40" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="3.81" cy="6.82" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="6.43" cy="4.21" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="10.00" cy="3.25" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="13.57" cy="4.21" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="16.19" cy="6.82" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="17.15" cy="10.40" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="17.15" cy="13.30" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="17.15" cy="16.20" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><path d="M11.6 12.6 5.9 9.2 6.1 15.4z" fill="#5fd0ff" fill-opacity=".75"/><circle cx="3.81" cy="6.82" r=".85" fill="#1f8fff" stroke="#e8f6ff" stroke-width=".35"/><circle cx="2.85" cy="13.30" r=".85" fill="#1f8fff" stroke="#e8f6ff" stroke-width=".35"/><path d="M11.6 12.4 17.6 18.2" stroke="#0b1220" stroke-width="4" stroke-linecap="round"/><path d="M11.6 12.4 17.6 18.2" stroke="#eef1f8" stroke-width="2.9" stroke-linecap="round"/><path d="M14.1 16.6 15.8 14.9" stroke="#1f8fff" stroke-width=".8"/></g></svg><span class="rail-label">Scans</span><span class="rail-badge"></span></button>
+          <button data-panel="timeline" title="Timeline: further CBCTs of the same patient, aligned">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6.6" y="2.4" width="10.6" height="10.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity=".45"/><rect x="4.4" y="4.6" width="10.6" height="10.6" rx="2" fill="#19191b" stroke="currentColor" stroke-width="1.2" stroke-opacity=".7"/><rect x="2.2" y="6.8" width="10.6" height="10.6" rx="2" fill="#19191b" stroke="currentColor" stroke-width="1.3"/><path d="M7.5 9.4v3l2 1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rail-label">Timeline</span><span class="rail-badge"></span></button>
+          <button data-panel="testing" title="Testing: tools still under development (surgical guide, aligning a jaw without teeth)">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 2.8v5L3.5 14.9a1.6 1.6 0 0 0 1.4 2.4h10.2a1.6 1.6 0 0 0 1.4-2.4L12.4 7.8v-5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.2 2.8h7.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M6.1 12.6h7.8l1.5 2.6a.5.5 0 0 1-.4.8H5a.5.5 0 0 1-.4-.8z" fill="currentColor" fill-opacity=".45"/></svg><span class="rail-label">Testing</span><span class="rail-badge"></span></button>
           <button id="rail-collapse" class="rail-bottom" title="Hide the panel (more room for the views)">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         </nav>
@@ -145,6 +151,41 @@
               <button id="wax-all-lower" title="Add every lower tooth (47–37)">Lower arch</button>
               <button id="wax-clear" title="Remove all teeth">Clear</button>
             </div>
+            <fieldset class="wax-box wax-auto">
+              <legend>Ideal position</legend>
+              <button id="wax-auto" class="primary" title="Finds the ideal position of the tooth from the jaw scan and the antagonist scan: in contact with its neighbours, on the line of the arch, level with it and touching the antagonist">Auto position</button>
+              <div class="row">
+                <button id="wax-auto-all" title="Every tooth of the waxup into its ideal position (pinned teeth stay)">All teeth</button>
+                <button id="wax-missing" title="Adds the teeth that are missing in the jaw scans, each in its ideal position">Add missing teeth</button>
+              </div>
+              <label class="check" title="Teeth added in the chart go straight to their ideal position in the jaw scans; off: along the panoramic curve"><input type="checkbox" id="wax-by-scans" checked /> New teeth go to their ideal position</label>
+              <div id="wax-auto-src" class="muted small"></div>
+            </fieldset>
+            <div id="wax-sel" class="edit-box hidden">
+              <div class="row"><b id="wax-sel-name"></b><span id="wax-sel-info" class="dim"></span></div>
+              <div id="wax-pad" class="wax-pad" role="group" aria-label="Small steps">
+                <button data-step="md" data-v="1" title="Move mesially (towards the midline)">Mesial</button>
+                <button data-step="bl" data-v="1" title="Move buccally (outwards)">Buccal</button>
+                <button data-step="oc" data-v="1" title="Move occlusally (towards the opposing teeth)">Occlusal</button>
+                <button data-step="turn" data-v="1" title="Turn about its long axis">⟲</button>
+                <button data-step="size" data-v="1" title="Make it larger">+</button>
+                <button data-step="md" data-v="-1" title="Move distally (away from the midline)">Distal</button>
+                <button data-step="bl" data-v="-1" title="Move lingually (inwards)">Lingual</button>
+                <button data-step="oc" data-v="-1" title="Move gingivally (towards the gum)">Gingival</button>
+                <button data-step="turn" data-v="-1" title="Turn about its long axis, the other way">⟳</button>
+                <button data-step="size" data-v="-1" title="Make it smaller">−</button>
+              </div>
+              <div class="wax-step small"><span class="muted">Step</span>
+                <div class="seg small" id="wax-step">
+                  <button data-stepmm="0.1" title="0.1 mm · 1° · 1 %">0.1 mm</button>
+                  <button data-stepmm="0.25" title="0.25 mm · 2.5° · 2.5 %">0.25</button>
+                  <button data-stepmm="0.5" title="0.5 mm · 5° · 5 %">0.5</button>
+                </div></div>
+              <div class="row">
+                <button id="wax-reset" title="Back to the library shape and its place on the arch (its ideal position when there are jaw scans)">Reset tooth</button>
+                <button id="wax-remove" class="danger" title="Remove this tooth (Del)">Remove</button>
+              </div>
+            </div>
             <div class="wax-window">
               <div class="wax-tabs" role="tablist">
                 <button data-wtab="simple" role="tab" title="Move, rotate and scale single teeth">Simple</button>
@@ -153,9 +194,9 @@
               </div>
               <div class="wax-page" data-page="simple">
                 <div class="wax-big" id="wax-action">
-                  <button data-wa="move" title="A drag moves the tooth"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg><span>Move</span></button>
-                  <button data-wa="rotate" title="A drag rotates the tooth around its centre (or hold Ctrl)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 0 1-12 4.9M5 12a7 7 0 0 1 12-4.9"/><path d="M17 3.5v3.6h-3.6M7 20.5v-3.6h3.6"/></svg><span>Rotate</span></button>
-                  <button data-wa="scale" title="A drag scales the tooth (or hold Shift; Ctrl+Shift scales in one direction)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M12 4l-3 3M12 4l3 3M12 20l-3-3M12 20l3-3M7 4h10M7 20h10"/></svg><span>Scale</span></button>
+                  <button data-wa="move" title="A drag moves the tooth" data-howto><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-2.5 2.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/></svg><span>Move</span></button>
+                  <button data-wa="rotate" title="A drag rotates the tooth around its centre (or hold Ctrl)" data-howto><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12a7 7 0 0 1-12 4.9M5 12a7 7 0 0 1 12-4.9"/><path d="M17 3.5v3.6h-3.6M7 20.5v-3.6h3.6"/></svg><span>Rotate</span></button>
+                  <button data-wa="scale" title="A drag scales the tooth (or hold Shift; Ctrl+Shift scales in one direction)" data-howto><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v16M12 4l-3 3M12 4l3 3M12 20l-3-3M12 20l3-3M7 4h10M7 20h10"/></svg><span>Scale</span></button>
                 </div>
                 <fieldset class="wax-box" id="wax-limit">
                   <legend>Options</legend>
@@ -169,9 +210,9 @@
               </div>
               <div class="wax-page" data-page="advanced">
                 <div class="wax-big" id="wax-adv">
-                  <button data-wv="axis" title="Drag a coloured handle of the tooth to scale it along that axis"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8.5c0-2.6 1.6-3.8 3.4-3.8.9 0 1.4.6 2.1.6s1.2-.6 2.1-.6c1.8 0 3.4 1.2 3.4 3.8 0 3.3-.9 5.4-1.8 8-.5 1.4-1.4 1.6-1.8.1l-.9-3.4h-2l-.9 3.4c-.4 1.5-1.3 1.3-1.8-.1-.9-2.6-1.8-4.7-1.8-8z"/><path d="M2 12h3M19 12h3M2 12l1.5-1.5M2 12l1.5 1.5M22 12l-1.5-1.5M22 12l-1.5 1.5"/></svg><span>Axis scaling</span></button>
-                  <button data-wv="cusps" title="Move, scale (Shift) or rotate (Ctrl) single cusps and incisal edges"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8.5c0-2.6 1.6-3.8 3.4-3.8.9 0 1.4.6 2.1.6s1.2-.6 2.1-.6c1.8 0 3.4 1.2 3.4 3.8 0 3.3-.9 5.4-1.8 8-.5 1.4-1.4 1.6-1.8.1l-.9-3.4h-2l-.9 3.4c-.4 1.5-1.3 1.3-1.8-.1-.9-2.6-1.8-4.7-1.8-8z"/><circle cx="9.6" cy="5.4" r="1.6" fill="currentColor"/><path d="M9.6 2.6V.9"/></svg><span>Cusps</span></button>
-                  <button data-wv="freeform" title="Add material (drag), remove (Ctrl) or smooth (Shift) – in the 3D view"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20c2.5 0 4-1.2 4-3.2a2.3 2.3 0 0 0-4.6 0"/><path d="M8.6 15.4 19.5 4.5a1.6 1.6 0 0 1 2.3 2.3L10.9 17.7"/></svg><span>Freeform</span></button>
+                  <button data-wv="axis" title="Drag a coloured handle of the tooth to scale it along that axis" data-howto><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8.5c0-2.6 1.6-3.8 3.4-3.8.9 0 1.4.6 2.1.6s1.2-.6 2.1-.6c1.8 0 3.4 1.2 3.4 3.8 0 3.3-.9 5.4-1.8 8-.5 1.4-1.4 1.6-1.8.1l-.9-3.4h-2l-.9 3.4c-.4 1.5-1.3 1.3-1.8-.1-.9-2.6-1.8-4.7-1.8-8z"/><path d="M2 12h3M19 12h3M2 12l1.5-1.5M2 12l1.5 1.5M22 12l-1.5-1.5M22 12l-1.5 1.5"/></svg><span>Axis scaling</span></button>
+                  <button data-wv="cusps" title="Move, scale (Shift) or rotate (Ctrl) single cusps and incisal edges" data-howto><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8.5c0-2.6 1.6-3.8 3.4-3.8.9 0 1.4.6 2.1.6s1.2-.6 2.1-.6c1.8 0 3.4 1.2 3.4 3.8 0 3.3-.9 5.4-1.8 8-.5 1.4-1.4 1.6-1.8.1l-.9-3.4h-2l-.9 3.4c-.4 1.5-1.3 1.3-1.8-.1-.9-2.6-1.8-4.7-1.8-8z"/><circle cx="9.6" cy="5.4" r="1.6" fill="currentColor"/><path d="M9.6 2.6V.9"/></svg><span>Cusps</span></button>
+                  <button data-wv="freeform" title="Add material (drag), remove (Ctrl) or smooth (Shift) – in the 3D view" data-howto><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20c2.5 0 4-1.2 4-3.2a2.3 2.3 0 0 0-4.6 0"/><path d="M8.6 15.4 19.5 4.5a1.6 1.6 0 0 1 2.3 2.3L10.9 17.7"/></svg><span>Freeform</span></button>
                 </div>
                 <div id="wax-free-opts" class="wax-box hidden">
                   <label class="small">Brush radius <span id="wax-radius-val" class="dim"></span>
@@ -217,7 +258,7 @@
               </div>
               <div class="wax-page" data-page="chain">
                 <div class="wax-big" id="wax-cmode">
-                  <button data-cm="chain" title="Drag a tooth to move, rotate or scale the chain; the influence fades towards pinned teeth and ends"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="9" r="2"/><circle cx="6.5" cy="14.5" r="2"/><circle cx="10" cy="18.3" r="2"/><circle cx="14" cy="18.3" r="2"/><circle cx="17.5" cy="14.5" r="2"/><circle cx="19.5" cy="9" r="2"/></svg><span>Chain</span></button>
+                  <button data-cm="chain" title="Drag a tooth to move, rotate or scale the chain; the influence fades towards pinned teeth and ends" data-howto><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="9" r="2"/><circle cx="6.5" cy="14.5" r="2"/><circle cx="10" cy="18.3" r="2"/><circle cx="14" cy="18.3" r="2"/><circle cx="17.5" cy="14.5" r="2"/><circle cx="19.5" cy="9" r="2"/></svg><span>Chain</span></button>
                   <button data-cm="single" title="Change one tooth; its neighbours slide along the chain to stay in contact"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 8.5c0-2.6 1.6-3.8 3.4-3.8.9 0 1.4.6 2.1.6s1.2-.6 2.1-.6c1.8 0 3.4 1.2 3.4 3.8 0 3.3-.9 5.4-1.8 8-.5 1.4-1.4 1.6-1.8.1l-.9-3.4h-2l-.9 3.4c-.4 1.5-1.3 1.3-1.8-.1-.9-2.6-1.8-4.7-1.8-8z"/><path d="M2.5 11h2M19.5 11h2M12 1.5v1.6"/></svg><span>Single</span></button>
                   <button data-cm="tube" title="Slide the teeth along a fixed arch (the tube)"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17.5 21 6.5" stroke-width="4" stroke-opacity=".35"/><path d="M3 17.5 21 6.5"/><path transform="translate(1.5 1) scale(.8)" d="M6.5 8.5c0-2.6 1.6-3.8 3.4-3.8.9 0 1.4.6 2.1.6s1.2-.6 2.1-.6c1.8 0 3.4 1.2 3.4 3.8 0 3.3-.9 5.4-1.8 8-.5 1.4-1.4 1.6-1.8.1l-.9-3.4h-2l-.9 3.4c-.4 1.5-1.3 1.3-1.8-.1-.9-2.6-1.8-4.7-1.8-8z"/></svg><span>Tube</span></button>
                 </div>
@@ -236,20 +277,14 @@
                   <label class="check" title="When the chain is stretched or squeezed the teeth are scaled to fill it"><input type="checkbox" id="wax-scalable" checked /> Teeth scalable</label>
                   <label class="check" title="Neighbouring teeth stay in contact (switching it on again closes the contacts)"><input type="checkbox" id="wax-contact" checked /> Keep in contact</label>
                   <label class="check" title="Tube, end discs and control points in the 3D view"><input type="checkbox" id="wax-show-chain" checked /> Show chain controls</label>
-                  <label class="check" title="Ctrl+drag only tilts the teeth buccally / lingually"><input type="checkbox" id="wax-limit-tilt" /> Limit rotation to buccal / lingual tilt</label>
+                  <label class="check" title="Ctrl+drag only tilts the teeth buccally / lingually" data-howto><input type="checkbox" id="wax-limit-tilt" /> Limit rotation to buccal / lingual tilt</label>
                 </fieldset>
               </div>
+              <label class="check" title="While you drag it, a tooth is drawn to its ideal position in the jaw scans and to the contact with the teeth beside it. Hold Alt to move it freely."><input type="checkbox" id="wax-snap" checked /> Snap to the ideal position and contacts</label>
               <dl id="wax-help" class="wax-help small"></dl>
               <div class="row wax-undo">
                 <button id="wax-undo" title="Undo (Ctrl+Z)">↶ Undo</button>
                 <button id="wax-redo" title="Redo (Ctrl+Y)">Redo ↷</button>
-              </div>
-            </div>
-            <div id="wax-sel" class="edit-box hidden">
-              <div class="row"><b id="wax-sel-name"></b><span id="wax-sel-info" class="dim"></span></div>
-              <div class="row">
-                <button id="wax-reset" title="Back to the library shape and its place on the arch">Reset tooth</button>
-                <button id="wax-remove" class="danger" title="Remove this tooth (Del)">Remove</button>
               </div>
             </div>
             <details class="sub">
@@ -263,8 +298,8 @@
               <label class="check"><input type="checkbox" id="wax-show-upper" checked /> Show upper teeth</label>
               <label class="check"><input type="checkbox" id="wax-show-lower" checked /> Show lower teeth</label>
               <div class="row">
-                <button id="wax-refit-upper" title="Set the upper teeth up again on the current curve (their changes are lost)">Re-fit upper</button>
-                <button id="wax-refit-lower" title="Set the lower teeth up again on the current curve (their changes are lost)">Re-fit lower</button>
+                <button id="wax-refit-upper" title="Set the upper teeth up again by the jaw scans or on the current curve (their changes are lost)">Re-fit upper</button>
+                <button id="wax-refit-lower" title="Set the lower teeth up again by the jaw scans or on the current curve (their changes are lost)">Re-fit lower</button>
               </div>
             </details>
             <p class="muted small wax-credit" id="wax-credit">Teeth: <a href="https://dbarchive.biosciencedbc.jp/en/bodyparts3d/" target="_blank" rel="noopener">BodyParts3D</a>, © The Database Center for Life Science,
@@ -278,24 +313,41 @@
               <button id="btn-add-upper" class="primary grow-btn" title="Maxillary implant: apex points up, platform down">+ Upper implant</button>
               <button id="btn-add-lower" class="primary grow-btn" title="Mandibular implant: apex points down, platform up">+ Lower implant</button>
             </div>
+            <div class="row">
+              <button id="btn-add-pin" class="grow-btn" title="An anchor (fixation) pin for the surgical guide: click where it enters the bone – in the jaw of the selected implant (or the lower jaw)">+ Anchor pin</button>
+            </div>
             <ul id="implant-list"></ul>
             <div class="row"><button id="btn-show-all-implants" class="hidden" title="Show every hidden implant and abutment">Show all</button></div>
+            <div class="row safety-row" id="safety-row">
+              <label class="check small grow" title="A zone round every implant, its body widened by the margin, in every view – red when another implant's zone, a tooth root or a nerve comes into it"><input id="safety-on" type="checkbox" checked /> Safety margin</label>
+              <span class="num-unit small"><input id="safety-mm" type="number" min="0.1" max="10" step="0.1" value="1.5" aria-label="Safety margin (mm)" title="The margin round each implant, mm (two implants' margins overlap when they stand closer than twice it)" /> mm</span>
+            </div>
             <div id="implant-edit" class="hidden edit-box">
-              <div class="tooth-pick">
+              <div class="tooth-pick imp-only">
                 <div class="tooth-head small"><span>Tooth</span><span id="imp-jaw" class="muted"></span></div>
                 <div id="imp-teeth" class="tooth-chart" role="group" aria-label="Tooth this implant replaces"></div>
               </div>
               <div class="row">
                 <label class="grow">Name <input id="imp-name" type="text" maxlength="40" placeholder="the tooth number, or e.g. Zygoma left" title="Set by choosing the tooth above; type another name when needed" /></label>
               </div>
-              <div class="imp-model">
+              <div id="pin-box" class="pin-box hidden">
+                <div class="tube-grid">
+                  <label for="pin-kind">Pin</label><select id="pin-kind" title="A custom pin, or an anchor pin of the implant library (with its sleeve)"></select>
+                  <label for="pin-d">Diameter</label><span class="num-unit"><input id="pin-d" type="number" min="0.5" max="5" step="0.1" /> mm</span>
+                  <label for="pin-l">Length</label><span class="num-unit"><input id="pin-l" type="number" min="3" max="40" step="0.5" /> mm</span>
+                  <label for="pin-depth" title="From where the pin enters the bone to its tip">Depth in bone</label><span class="num-unit"><input id="pin-depth" type="number" min="0.5" max="40" step="0.5" /> mm</span>
+                </div>
+                <p class="muted small pin-note">Depth: from where the pin enters the bone to its tip. Its guide tube's distance is measured from that entry point.</p>
+                <div id="pin-warn" class="warn small hidden" role="status"></div>
+              </div>
+              <div class="imp-model imp-only">
                 <label class="small">Implant <select id="imp-brand" title="Generic (any size), or an implant model from an imported library (open-source or generic models)"></select></label>
                 <div class="row imp-lib-row" id="imp-lib-row">
                   <select id="imp-system" title="System"></select>
                   <select id="imp-size" title="Size (diameter × length)"></select>
                 </div>
               </div>
-              <div id="imp-generic">
+              <div id="imp-generic" class="imp-only-generic">
                 <div class="row">
                   <label>Diameter <input id="imp-d" type="number" step="0.1" min="2" max="8" /> mm</label>
                   <label>Length <input id="imp-l" type="number" step="0.5" min="4" max="60" /> mm</label>
@@ -310,21 +362,24 @@
                 <button id="btn-upright">Make vertical</button>
                 <button id="btn-flip" title="Swap platform and apex">Flip</button>
               </div>
-              <div class="row" id="parallel-row">
+              <div class="row imp-only" id="parallel-row">
                 <label class="small">Parallel to <select id="parallel-to"></select></label>
                 <button id="btn-parallel">Apply</button>
               </div>
-              <details class="sub">
-                <summary>Abutment (MUA Ø4.8) and prosthetic axis</summary>
+              <details class="sub imp-only">
+                <summary>Abutment and prosthetic axis</summary>
                 <div class="row">
-                  <select id="ab-type">
+                  <select id="ab-type" title="None, a generic multi-unit abutment (MUA Ø4.8), or an abutment of the implant library that fits this implant's model">
                     <option value="none">None</option>
-                    <option value="0">Straight MUA 0°</option>
-                    <option value="17">Angled MUA 17°</option>
-                    <option value="30">Angled MUA 30°</option>
+                    <optgroup label="Generic MUA (Ø4.8)">
+                      <option value="0">Straight MUA 0°</option>
+                      <option value="17">Angled MUA 17°</option>
+                      <option value="30">Angled MUA 30°</option>
+                    </optgroup>
                   </select>
-                  <label class="small">GH <select id="ab-height"></select> mm</label>
+                  <label id="ab-height-row" class="small">GH <select id="ab-height"></select> mm</label>
                 </div>
+                <div id="ab-lib-info" class="muted small hidden"></div>
                 <div id="ab-rot-row">
                   <label class="slider">Rotation (0° = buccal) <span id="ab-rot-val"></span>
                     <input id="ab-rot" type="range" min="0" max="355" step="5" />
@@ -334,6 +389,38 @@
                 <label class="check small" title="Ø3 × 15 mm guide for the screw channel / path of insertion – from the MUA top, or from the implant platform without an MUA">
                   <input id="imp-axis" type="checkbox" /> Show prosthetic axis
                 </label>
+              </details>
+              <details class="sub" id="tube-box">
+                <summary>Guide tube <span id="tube-badge" class="lib-badge hidden">!</span></summary>
+                <label class="check small" title="The cylinder in the surgical guide that leads the drill, on this implant's axis">
+                  <input id="tube-on" type="checkbox" /> <span id="tube-on-label">Guide tube on this implant</span>
+                </label>
+                <div id="tube-fields" class="tube-fields hidden">
+                  <div class="tube-grid">
+                    <label for="tube-kind">Type</label><select id="tube-kind" title="A custom tube (its bore leads the drill), or a tube built around a sleeve of the implant library that fits this implant"></select>
+                    <label for="tube-inner" id="tube-inner-label">Bore Ø</label><span class="num-unit"><input id="tube-inner" type="number" min="0.5" max="20" step="0.05" /> mm</span>
+                    <label for="tube-outer">Outer Ø</label><span class="num-unit"><input id="tube-outer" type="number" min="1" max="25" step="0.1" /> mm</span>
+                    <label for="tube-height">Height</label><span class="num-unit"><input id="tube-height" type="number" min="0.5" max="30" step="0.5" /> mm</span>
+                    <label for="tube-offset" id="tube-offset-label" title="Along the axis, from the implant platform (a pin: where it enters the bone) to the BOTTOM of the tube (the end facing the gum)">Platform → bottom</label><span class="num-unit"><input id="tube-offset" type="number" min="-10" max="40" step="0.5" /><select id="tube-offset-sel" class="hidden" title="The platform distances this sleeve allows"></select> mm</span>
+                  </div>
+                  <div class="tube-explain">
+                    <svg class="tube-diagram" viewBox="0 0 74 104" aria-label="The distance is measured from the implant platform to the bottom of the tube" role="img">
+                    <rect class="td-tube" x="22" y="6" width="30" height="26" rx="1.5" />
+                    <rect class="td-bore" x="31" y="6" width="12" height="26" />
+                    <line class="td-axis" x1="37" y1="2" x2="37" y2="100" />
+                    <path class="td-imp" d="M27 66 h20 l-2 30 q-8 6 -16 0 z" />
+                    <line class="td-plat" x1="16" y1="66" x2="58" y2="66" />
+                    <line class="td-dim" x1="62" y1="33" x2="62" y2="65" />
+                    <path class="td-arrow" d="M59 37 l3 -4 l3 4 M59 61 l3 4 l3 -4" />
+                    <line class="td-ext" x1="52" y1="32" x2="66" y2="32" />
+                    <text class="td-txt" x="1" y="62">platform</text>
+                  </svg>
+                    <p class="muted small">The distance is measured from the <b id="tube-ref-word">implant platform</b> to the <b>bottom</b> of the tube – the end facing the gum.</p>
+                  </div>
+                  <div id="tube-sleeve-info" class="muted small hidden"></div>
+                  <button id="btn-tube-calibration" class="link-btn small" title="A test print of this tube's seat at several offsets on its diameter, to find how tightly it fits on your printer">Calibration piece for this seat…</button>
+                  <div id="tube-warn" class="warn small hidden" role="status"></div>
+                </div>
               </details>
               <div class="row">
                 <button id="btn-deselect">Deselect</button>
@@ -370,15 +457,220 @@
                 <button id="btn-lib-import" title="Import an implant library file (.qdplib) from this computer: its implants are kept in this browser and load instantly, also offline">Import library file…</button>
                 <button id="btn-lib-remove" class="hidden" title="Remove the implant library from this browser (plans keep their implants' models)">Remove</button>
               </div>
+              <div class="row">
+                <button id="btn-lib-calibration" title="A test print of a library sleeve's seat at several offsets (on the diameter), to find how tightly it fits on your printer">Calibration piece…</button>
+                <button id="btn-lib-create" title="Build a library file from your own STL files, or edit one: implants, abutments, merging">Library creator…</button>
+              </div>
               <input id="lib-input" type="file" accept=".qdplib,.zip" class="hidden" />
             </details>
+          </section>
+
+          <section id="panel-timeline" class="panel" data-panel="timeline">
+            <div class="ph"><h2>Timeline</h2><button id="btn-tl-add" class="primary" title="Add another CBCT of this patient: a folder, DICOM files, a ZIP or a saved project – or drop it on this panel">Add a CBCT…</button></div>
+            <input id="tl-files" type="file" multiple hidden />
+            <input id="tl-folder" type="file" webkitdirectory multiple hidden />
+            <p id="tl-empty" class="muted small">Add further CBCTs of the same patient – after 6 months, a year, two years … as many as you like. Each is aligned on this one, on the maxilla or on the mandible, and you switch between them at the same place, e.g. to follow a cyst.</p>
+            <div id="tl-demo" class="dual-box hidden">
+              <div class="dual-head"><b>Demo follow-ups</b><button id="btn-tl-demo" title="Add two made-up later scans of the demo, with a cyst that grows">Add two</button></div>
+              <div class="muted small">Two made-up later scans of the demo (6 months, 1 year): the head and the mouth in another position, and a cyst in the lower jaw that grows.</div>
+            </div>
+            <ul id="tl-list" class="obj-list"></ul>
+            <div id="tl-edit" class="hidden edit-box">
+              <div class="row"><label class="grow">Name <input id="tl-name" type="text" maxlength="40" /></label></div>
+              <div id="tl-info" class="muted small"></div>
+              <div class="row">
+                <button id="btn-tl-align" title="Align it again: automatically on the maxilla or the mandible, or by hand">Align again…</button>
+                <button id="btn-tl-earlier" title="Earlier in the timeline">↑ Earlier</button>
+                <button id="btn-tl-later" title="Later in the timeline">↓ Later</button>
+                <button id="btn-tl-remove" class="danger" title="Take this CBCT out of the timeline">Remove</button>
+              </div>
+            </div>
+            <button id="btn-tl-overlay" class="hidden" title="See two CBCTs at once: the shown one over another, as transparent as you like">Transparency: two CBCTs at once</button>
+            <button id="btn-tl-export" class="hidden" title="Write the CBCTs as DICOM files in the open CBCT's coordinates, as aligned – to compare them in other software">Export aligned DICOM…</button>
+            <div id="tl-keys" class="muted small hidden"><kbd>[</kbd> and <kbd>]</kbd> show the CBCT before and after, at the same place. Implants, nerves and scans stay where they are. Rulers and segments belong to the CBCT they were made on. To measure from one CBCT to another: click the ruler’s first point, switch with <kbd>]</kbd>, click the second.</div>
+          </section>
+
+          <section id="panel-testing" class="panel" data-panel="testing">
+            <div class="ph"><h2>Testing</h2></div>
+            <div id="testing-lock" class="testing-lock">
+              <p class="testing-lock-title">This module is under development</p>
+              <form id="testing-lock-form" class="row" autocomplete="off">
+                <input id="testing-lock-pw" type="password" inputmode="numeric" placeholder="Password" aria-label="Password" />
+                <button type="submit" id="btn-testing-unlock" class="primary">Unlock</button>
+              </form>
+              <p id="testing-lock-error" class="error-text small hidden" role="alert">Wrong password – the module stays locked.</p>
+            </div>
+            <div id="testing-main" class="hidden">
+            <div id="testing-home">
+              <p class="muted small">Tools still under development. Check every result yourself.</p>
+              <div class="guide-types">
+                <button id="btn-testing-guide" class="guide-type-btn"><b>Surgical guide</b><span>A frame or shell guide round the implants' guide tubes</span></button>
+                <button id="btn-testing-gingiva" class="guide-type-btn"><b>Align without teeth</b><span>Upper jaw: the gingiva or the denture's inside on the CBCT, the lower jaw with the denture</span></button>
+              </div>
+            </div>
+            <div id="testing-head" class="testing-head hidden"><button id="btn-testing-back" title="Back to the list of tools">‹ Tools</button><b id="testing-title"></b></div>
+            <div id="gingiva-main" class="hidden">
+              <p class="muted small">For an upper jaw without teeth, in a CBCT taken with air against the palate (mouth open, cotton rolls).</p>
+              <button id="btn-gingiva-add" class="wide" title="Gingiva, denture, lower jaw and bite scans (STL, PLY, OBJ) – several at once, or drop them on the viewer">Add scan files…</button>
+              <label class="gingiva-row"><span>Gingiva</span><select id="gingiva-gum"></select></label>
+              <label class="gingiva-row"><span>Denture</span><select id="gingiva-denture"></select></label>
+              <div id="gingiva-follow-box" class="gingiva-row"><span title="Scans of the same session as the denture: they keep their place to it">Follow it</span><div id="gingiva-follow"></div></div>
+              <p id="gingiva-direct" class="muted small hidden">Without a gingiva scan, the inside of the denture is laid straight on the gums in the CBCT. It is as exact as the denture fits today.</p>
+              <label id="gingiva-keep-row" class="check small hidden" title="Only the denture and the scans that follow it are placed"><input id="gingiva-keep" type="checkbox" /> Keep the gingiva where it is</label>
+              <button id="btn-gingiva-align" class="primary wide">Align</button>
+              <div id="gingiva-busy" class="hidden"><div id="gingiva-busy-text" class="small muted"></div><div class="lib-progress" id="gingiva-progress"><div></div></div><button id="btn-gingiva-cancel">Cancel</button></div>
+              <p id="gingiva-msg" class="small hidden" role="status"></p>
+              <div id="gingiva-result" class="hidden">
+                <ul id="gingiva-fits" class="gingiva-fits small"></ul>
+                <button id="btn-gingiva-check" class="wide" title="The axial, coronal and sagittal slices through the palate, with the outlines of the scans">Check in the slices</button>
+                <details id="gingiva-hand">
+                  <summary>Adjust by hand</summary>
+                  <p class="muted small">Moves all of these scans together.</p>
+                  <div id="gingiva-pad" class="gingiva-pad" role="group" aria-label="Move the scans">
+                    <button data-move="0,1" title="0.25 mm towards the patient's left">Left</button>
+                    <button data-move="1,-1" title="0.25 mm towards the front">Front</button>
+                    <button data-move="2,1" title="0.25 mm upwards">Up</button>
+                    <button data-move="0,-1" title="0.25 mm towards the patient's right">Right</button>
+                    <button data-move="1,1" title="0.25 mm towards the back">Back</button>
+                    <button data-move="2,-1" title="0.25 mm downwards">Down</button>
+                    <button data-turn="0,1" title="0.5° seen in the sagittal slice">Sagittal ⟲</button>
+                    <button data-turn="1,1" title="0.5° seen in the coronal slice">Coronal ⟲</button>
+                    <button data-turn="2,1" title="0.5° seen in the axial slice">Axial ⟲</button>
+                    <button data-turn="0,-1" title="0.5° seen in the sagittal slice">Sagittal ⟳</button>
+                    <button data-turn="1,-1" title="0.5° seen in the coronal slice">Coronal ⟳</button>
+                    <button data-turn="2,-1" title="0.5° seen in the axial slice">Axial ⟳</button>
+                  </div>
+                  <button id="btn-gingiva-tune" class="wide" title="Fits it to the gum–air edge from where it is now (a few mm off at most)">Fine-tune on the CBCT</button>
+                </details>
+              </div>
+              <p class="gingiva-note small">An estimate for planning – not for a surgical guide. Gums give way, and a denture settles in the bite.</p>
+            </div>
+            <div id="guide-main" class="hidden">
+            <div id="guide-start">
+              <p class="muted small">Design a surgical guide round the implants' guide tubes and the anchor pins, step by step: the model and its path of insertion, the tubes, what holds the guide on the teeth, building it, finishing, export.</p>
+              <div class="guide-types">
+                <button id="btn-guide-start-frame" class="guide-type-btn" title="Contact surfaces on the teeth, joined to the tubes' housings by flat bars along the arch"><b>Frame guide</b><span>Contact surfaces on the teeth, bars along the arch</span></button>
+                <button id="btn-guide-start-shell" class="guide-type-btn" title="A shell of even thickness over the teeth inside a margin, the housings merged in"><b>Shell guide</b><span>A shell inside a margin on the teeth</span></button>
+              </div>
+              <p id="guide-start-note" class="muted small"></p>
+            </div>
+            <div id="guide-body" class="hidden">
+              <ol id="guide-steps" class="guide-steps" aria-label="Steps">
+                <li><button data-step="0" title="What the guide sits on, the offset and the path of insertion">Model</button></li>
+                <li><button data-step="1" title="The tubes and pins in the guide, their housings">Tubes</button></li>
+                <li><button data-step="2" title="What holds the guide: contact surfaces or the margin">Supports</button></li>
+                <li><button data-step="3" title="Bars, thickness, building">Build</button></li>
+                <li><button data-step="4" title="Inspection windows and freeform edits">Finish</button></li>
+                <li><button data-step="5" title="The print-ready file">Export</button></li>
+              </ol>
+              <h3 id="guide-step-title" class="guide-step-title"></h3>
+              <div class="guide-step" data-step="0">
+                <div class="tube-grid guide-grid">
+                  <label for="guide-base">Sits on</label><select id="guide-base" title="An aligned intraoral scan (usually), or a segment of the CBCT"></select>
+                  <label for="guide-offset" title="Clearance between the guide and the model it sits on">Offset</label><span class="num-unit"><input id="guide-offset" type="number" min="0" max="1" step="0.05" /> mm</span>
+                  <label for="guide-h" title="Grid of the passive model and the guide: finer is more detailed, slower">Detail</label><select id="guide-h"><option value="0.15">Fine – 0.15 mm</option><option value="0.2">Standard – 0.2 mm</option><option value="0.3">Coarse – 0.3 mm</option></select>
+                </div>
+                <div class="guide-path">
+                  <div class="small"><b>Path of insertion</b> <span id="guide-path-info" class="muted"></span></div>
+                  <div class="row"><button id="btn-guide-view" title="Turn the 3D view to look the way the guide goes on, then take that direction">From the view</button><button id="btn-guide-suggest" title="The direction near the occlusal one that leaves the least undercut">Suggest</button><button id="btn-guide-occlusal" title="Straight along the occlusal direction">Occlusal</button></div>
+                  <p class="muted small">Or drag the arrow's round handle in the 3D view: the undercuts (red) follow it as it moves.</p>
+                </div>
+                <label class="check small"><input id="guide-show-passive" type="checkbox" checked /> Passive model (blocked out, offset)</label>
+                <label class="check small"><input id="guide-show-undercuts" type="checkbox" checked /> Undercuts</label>
+                <div id="guide-undercut-area" class="muted small"></div>
+              </div>
+              <div class="guide-step" data-step="1">
+                <div id="guide-members" class="guide-members"></div>
+                <div class="tube-grid guide-grid">
+                  <label for="guide-wall" title="Wall of the housing round each tube">Housing wall</label><span class="num-unit"><input id="guide-wall" type="number" min="0.6" max="3" step="0.1" /> mm</span>
+                </div>
+                <p class="muted small">Every tube sits in a housing: a collar of this wall round it with a flat top, standing on the model and blended into the guide. Move or resize tubes and pins in the Implants panel.</p>
+                <div id="guide-tube-notes" class="small"></div>
+              </div>
+              <div class="guide-step" data-step="2">
+                <div id="guide-frame-supports">
+                  <div class="row guide-tools">
+                    <button id="btn-guide-teeth" class="grow-btn" title="Click a tooth in the 3D view: a contact surface over it (click it again to take it off)">Click teeth</button>
+                    <button id="btn-guide-paint" class="grow-btn" title="Paint a contact surface by dragging over the model (teeth or soft tissue)">Paint</button>
+                    <button id="btn-guide-erase" class="grow-btn" title="Rub out painted contact surface by dragging over it">Rub out</button>
+                  </div>
+                  <div class="tube-grid guide-grid">
+                    <label for="guide-depth" title="How far below the cusps a tooth's contact surface reaches (never below its widest part along the path)">Depth</label><span class="num-unit"><input id="guide-depth" type="number" min="0.5" max="6" step="0.5" /> mm</span>
+                    <label for="guide-contact-t" title="Thickness of the contact surfaces">Thickness</label><span class="num-unit"><input id="guide-contact-t" type="number" min="1" max="4" step="0.1" /> mm</span>
+                    <label for="guide-brush-paint" title="Radius of the paint brush">Brush</label><span class="num-unit"><input id="guide-brush-paint" type="number" min="0.5" max="4" step="0.25" value="1.5" /> mm</span>
+                  </div>
+                  <div class="row"><button id="btn-guide-suggest-contacts" title="A contact surface on the tooth next to each tube on both sides along the arch">Suggest contact surfaces</button></div>
+                  <div id="guide-contact-info" class="small muted"></div>
+                </div>
+                <div id="guide-shell-supports">
+                  <div class="tube-grid guide-grid">
+                    <label for="guide-below" title="How far below the cusps the suggested margin runs">Below the cusps</label><span class="num-unit"><input id="guide-below" type="number" min="1" max="8" step="0.5" /> mm</span>
+                    <label for="guide-cover" title="Teeth covered on each side beyond the outermost tubes">Teeth each side</label><select id="guide-cover"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="all">Whole arch</option></select>
+                  </div>
+                  <div class="row guide-tools">
+                    <button id="btn-guide-margin-suggest" class="grow-btn" title="A margin along the arch at that height below the cusps, buccal and lingual">Suggest margin</button>
+                    <button id="btn-guide-margin" class="grow-btn" title="Edit the margin on the model: drag a point, click the line to add one, right-click a point to remove it">Edit margin</button>
+                  </div>
+                  <div id="guide-margin-info" class="small muted"></div>
+                </div>
+                <p id="guide-tool-hint" class="muted small hidden"></p>
+              </div>
+              <div class="guide-step" data-step="3">
+                <div class="tube-grid guide-grid">
+                  <label for="guide-thickness" class="shell-only" title="Thickness of the shell over the passive model">Shell thickness</label><span class="num-unit shell-only"><input id="guide-thickness" type="number" min="1" max="5" step="0.1" /> mm</span>
+                  <label for="guide-bar-w" title="Width of the bars">Bar width</label><span class="num-unit"><input id="guide-bar-w" type="number" min="2" max="8" step="0.5" /> mm</span>
+                  <label for="guide-bar-h" title="Height of the bars">Bar height</label><span class="num-unit"><input id="guide-bar-h" type="number" min="1.5" max="5" step="0.1" /> mm</span>
+                </div>
+                <div class="row guide-tools"><button id="btn-guide-crossbar" class="grow-btn" title="Route a bar by hand (a cross-arch bar): click points on the model, double-click or Enter to finish">Add a bar</button></div>
+                <ul id="guide-crossbars" class="guide-list"></ul>
+                <p id="guide-build-hint" class="muted small hidden"></p>
+                <div id="guide-design-notes" class="small"></div>
+              </div>
+              <div class="guide-step" data-step="4">
+                <div class="row guide-tools"><button id="btn-guide-windows" class="grow-btn" title="Click a tooth in the 3D view: an opening over it to check the seating (click it again to close it)">Inspection windows</button></div>
+                <div id="guide-window-info" class="small muted"></div>
+                <div class="guide-finish-tools" role="group" aria-label="Freeform tools">
+                  <button id="btn-guide-add" data-ftool="add" title="Drag over the guide in 3D to add material">Add</button>
+                  <button id="btn-guide-remove" data-ftool="remove" title="Drag over the guide in 3D to take material away (tubes, bores and the drill's way in are kept)">Remove</button>
+                  <button id="btn-guide-smooth" data-ftool="smooth" title="Drag over the guide in 3D to smooth it">Smooth</button>
+                </div>
+                <div class="tube-grid guide-grid">
+                  <label for="guide-brush" title="Radius of the freeform tool">Brush radius</label><span class="num-unit"><input id="guide-brush" type="number" min="0.5" max="4" step="0.25" value="1.5" /> mm</span>
+                </div>
+                <p id="guide-finish-hint" class="muted small hidden"></p>
+                <div id="guide-finish-info" class="small muted"></div>
+              </div>
+              <div class="guide-step" data-step="5">
+                <div id="guide-summary" class="small"></div>
+                <div class="row guide-export-row">
+                  <button id="btn-guide-export" class="primary grow-btn" title="The guide as a watertight STL for printing, with an offset for each sleeve's seat">Export guide…</button>
+                  <button id="btn-guide-calibration" class="grow-btn" title="A test print of seats at several offsets, to find how tightly a sleeve fits on your printer">Calibration piece…</button>
+                </div>
+                <div class="row"><button id="btn-guide-delete" class="danger" title="Remove the guide from the plan (Ctrl+Z brings it back)">Delete guide</button></div>
+              </div>
+              <div id="guide-progress-row" class="hidden"><div class="small muted" id="guide-progress-text"></div><div class="lib-progress" id="guide-progress"><div></div></div></div>
+              <div id="guide-status" class="small"></div>
+              <div id="guide-build-status" class="small"></div>
+              <div class="guide-nav row">
+                <button id="btn-guide-back">‹ Back</button>
+                <span id="guide-step-count" class="muted small"></span>
+                <button id="btn-guide-next" class="primary">Next ›</button>
+              </div>
+              <div class="guide-shows small" role="group" aria-label="Show in 3D">
+                <label class="check"><input id="guide-show-guide" type="checkbox" checked /> Guide</label>
+                <label class="check"><input id="guide-show-model" type="checkbox" checked /> Model</label>
+                <label class="check"><input id="guide-show-cbct" type="checkbox" /> CBCT surface</label>
+                <label class="check"><input id="guide-show-others" type="checkbox" /> Other scans</label>
+              </div>
+            </div>
+            </div>
           </section>
 
           <section id="panel-seg" class="panel" data-panel="segments">
             <div class="ph"><h2>Segments</h2></div>
             <div class="ai-box">
-              <div class="ai-head"><b>Automatic (AI)</b><button id="btn-ai-seg" class="primary" title="Segment the maxilla, mandible, upper and lower teeth and the mandibular canals automatically (DentalSegmentator deep-learning model, runs in this browser)">Run…</button></div>
-              <div class="muted small">Jaws, teeth and mandibular canals with <a href="https://doi.org/10.1016/j.jdent.2024.105130" target="_blank" rel="noopener" title="Dot G, et al. DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation. Journal of Dentistry (2024)">DentalSegmentator</a> (Dot et al. 2024, CC BY 4.0) · nnU-Net</div>
+              <div class="ai-head"><b>Automatic (AI)</b><button id="btn-ai-seg" class="primary" title="Segment the jaws, teeth and mandibular canals, or each tooth on its own with its pulp, automatically (deep-learning models, run in this browser)">Run…</button></div>
+              <div class="muted small">Jaws, teeth and mandibular canals with <a href="https://doi.org/10.1016/j.jdent.2024.105130" target="_blank" rel="noopener" title="Dot G, et al. DentalSegmentator: robust open source deep learning-based CT and CBCT image segmentation. Journal of Dentistry (2024)">DentalSegmentator</a> (Dot et al. 2024, CC BY 4.0) · each tooth and pulp with <a href="https://doi.org/10.1148/ryai.230024" target="_blank" rel="noopener" title="Wasserthal J, et al. TotalSegmentator: robust segmentation of 104 anatomic structures in CT images. Radiology: Artificial Intelligence (2023)">TotalSegmentator</a> (Wasserthal et al. 2023, Apache-2.0; trained on <a href="https://toothfairy3.grand-challenge.org/dataset/" target="_blank" rel="noopener">ToothFairy3</a>, non-commercial) · nnU-Net</div>
             </div>
             <ul id="seg-list" class="obj-list"></ul>
             <div id="seg-edit" class="hidden edit-box">
@@ -393,7 +685,7 @@
               <div id="seg-info" class="muted small"></div>
               <button id="btn-seg-nerves" class="hidden" title="Create the right and left nerve paths along this canal, so implants too close to the nerve are flagged">Make nerve paths from this canal</button>
               <div class="row">
-                <button id="btn-seg-grow" title="Click the structure in the 3D view or in any slice to add it to this segment">Click to add</button>
+                <button id="btn-seg-grow" title="Click the structure in the 3D view or in any slice to add it to this segment" data-howto>Click to add</button>
                 <button id="btn-seg-regrow" title="Grow this segment again with the current 3D thresholds">Use current threshold</button>
               </div>
               <div class="row">
@@ -412,7 +704,7 @@
             <label class="check small" title="Switch for all segments; which ones are shown is set per segment with “Slices” in the list (by default only the nerve canals)"><input id="seg-show-2d" type="checkbox" checked /> Show segments in the slices</label>
             <div id="seg-manual" class="seg-manual">
               <h3 class="sub-h">Manual – by threshold</h3>
-              <div class="thr-row" title="Lowest value that counts as bone: for new clicks and the 3D surface (the same as the bar in the 3D view)">
+              <div class="thr-row" title="Lowest value that counts as bone: for new clicks and the 3D surface (the same as the bar in the 3D view)" data-howto>
                 <label for="seg-thr" class="small">Lower threshold</label>
                 <input id="seg-thr" type="range" />
                 <input id="seg-thr-num" type="number" />
@@ -423,8 +715,8 @@
                 <li>Still touching? Draw a <b>cut</b> through the contact.</li>
               </ol>
               <div class="row seg-presets">
-                <button data-seg-preset="0" title="New segment: click the maxilla in the 3D view or a slice">+ Maxilla</button>
-                <button data-seg-preset="1" title="New segment: click the mandible in the 3D view or a slice">+ Mandible</button>
+                <button data-seg-preset="0" title="New segment: click the maxilla in the 3D view or a slice" data-howto>+ Maxilla</button>
+                <button data-seg-preset="1" title="New segment: click the mandible in the 3D view or a slice" data-howto>+ Mandible</button>
                 <button data-seg-preset="2" title="New segment for a tooth (usually with a higher threshold)">+ Tooth</button>
                 <button data-seg-preset="3" title="New segment for an existing implant (very high threshold)">+ Implant</button>
                 <button data-seg-preset="4" title="New segment with any name">+ Other</button>
@@ -458,7 +750,7 @@
               </div>
               <div id="nerve-info" class="muted small"></div>
               <div class="row">
-                <button id="btn-nerve-trace" title="Click along the canal to add points">Add points</button>
+                <button id="btn-nerve-trace" title="Click along the canal to add points" data-howto>Add points</button>
                 <button id="btn-nerve-delete" class="danger">Delete</button>
               </div>
             </div>
@@ -473,6 +765,10 @@
             <div class="dual-box">
               <div class="dual-head"><b>Dual scan</b><button id="btn-dual-scan" title="Dual scan protocol: open the CBCT of the denture alone (with its radiopaque markers) – the denture is segmented from it and placed in this CBCT by its markers">Denture CBCT…</button></div>
               <div class="muted small">The denture scanned alone, with radiopaque markers: matched on its markers and placed in this patient's CBCT.</div>
+            </div>
+            <div id="demo-scan-box" class="dual-box hidden">
+              <div class="dual-head"><b>Demo scan</b><button id="btn-demo-scan" title="Add a made-up intraoral scan of the demo's lower jaw, already aligned">Lower jaw</button></div>
+              <div class="muted small">A made-up intraoral scan of the demo's lower jaw, aligned: crowns, gum and the gap of the missing lower left first molar.</div>
             </div>
             <ul id="scan-list" class="obj-list"></ul>
             <div id="scan-edit" class="hidden edit-box">
@@ -489,7 +785,7 @@
               <label class="check small hidden" id="scan-vcol-row"><input id="scan-vcol" type="checkbox" /> Scan colours (from the file)</label>
               <div id="scan-info" class="muted small"></div>
               <div class="row">
-                <button id="btn-scan-align" title="Align to the CBCT by matching points or surfaces">Align…</button>
+                <button id="btn-scan-align" title="Align to the CBCT: automatically, or by matching points or surfaces">Align…</button>
                 <button id="btn-scan-place" title="Original position, or copy the alignment of another scan">Place…</button>
                 <button id="btn-scan-mesh" title="Edit the mesh in 3D: remove islands, trim, close holes, smooth">Edit mesh…</button>
                 <button id="btn-scan-delete" class="danger">Delete</button>
@@ -499,7 +795,7 @@
               </div>
             </div>
             <label class="check small"><input id="scan-show-2d" type="checkbox" checked /> Show scan outlines in the slices</label>
-            <div class="muted small">Upper / lower jaw scans, antagonists and wax-ups (STL, PLY with colours, OBJ): original position, copy another scan’s alignment, or align by points or surfaces.</div>
+            <div class="muted small">Upper / lower jaw scans, antagonists and wax-ups (STL, PLY with colours, OBJ): aligned to the CBCT automatically or by hand, with another scan’s alignment, or in their original position.</div>
           </section>
         </aside>
 
@@ -508,7 +804,7 @@
           <div id="layout-plan" class="layout hidden"></div>
           <div id="start-screen" class="start-screen hidden">
             <div class="start-hero">
-              <img class="brand-mark" src="./icons/mark-256.png" alt="" draggable="false" />
+              <img class="brand-mark" src="./icons/mark-84.png" srcset="./icons/mark-84.png 1x, ./icons/mark-168.png 2x, ./icons/mark-256.png 3x" width="84" height="84" alt="" draggable="false" />
               <h1>Quick DICOM Planning</h1>
               <p class="start-tag">Implant planning on CBCT scans, right in your browser.</p>
             </div>
@@ -517,8 +813,8 @@
               <h2>Drop a CBCT here</h2>
               <div class="muted">DICOM files, a folder, a ZIP or a saved project – or double-click a .dcm or .qdp file once the app is installed.</div>
               <div class="row start-actions">
-                <button class="primary" data-act="open-files">Open files…</button>
-                <button data-act="open-folder">Open folder…</button>
+                <button class="primary" data-act="open-folder">Open folder…</button>
+                <button data-act="open-files">Open files…</button>
                 <button data-act="open-project">Open project…</button>
                 <button data-act="demo">Demo</button>
               </div>
@@ -528,6 +824,7 @@
               </div>
             </div>
             <p class="start-note"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>Scans are opened from your computer and stay there – nothing is uploaded.</p>
+            <p id="start-winapp" class="start-winapp hidden"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3.2l5-.7v5H2zM8 2.4l6-.9v6H8zM2 8.5h5v5l-5-.7zM8 8.5h6v6l-6-.9z" fill="currentColor"/></svg><span id="start-winapp-text">On Windows? The Windows app works offline and uses your graphics card. </span><button id="btn-start-winapp">Get the Windows app</button></p>
             <p class="start-disclaimer" role="note"><b>For demonstration and educational purposes only.</b> Not a medical device – not for diagnosis,
               treatment planning or any clinical use. It works with open-source or generic libraries only (implants, teeth, AI model).</p>
           </div>
@@ -558,12 +855,15 @@
       <button id="btn-open" role="menuitem">CBCT files… <span class="kbd">Ctrl+O</span></button>
       <button id="btn-open-folder" role="menuitem">Folder…</button>
       <button id="btn-open-project" role="menuitem">Project (.qdp)…</button>
+      <button id="btn-open-followup" role="menuitem" title="Another CBCT of the patient that is open, aligned on it">Add a CBCT of this patient…</button>
       <button id="btn-demo" role="menuitem">Demo volume</button>
+      <button id="btn-new-tab" role="menuitem" class="hidden">New tab <span class="kbd">Ctrl+T</span></button>
       <div id="open-recent" class="hidden"><hr /><div class="menu-hd recent-hd"><span>Recent</span><button class="recent-clear link-btn" title="Empty the Recent list (the files themselves stay where they are)">Clear</button></div><div class="recent-items"></div></div>
     </div>
     <div id="pop-export" class="popover menu hidden" role="menu">
       <button id="btn-export-stl" role="menuitem"><span class="mi">STL files…<span class="mi-sub">Bone, segments, implants, nerves, scans, waxup</span></span></button>
-      <button id="btn-export-dicom" role="menuitem"><span class="mi">DICOM series (ZIP)…<span class="mi-sub">The CBCT volume as it is now (also after Rotate + crop), in its patient coordinates</span></span></button>
+      <button id="btn-export-guide" role="menuitem"><span class="mi">Surgical guide (STL)…<span class="mi-sub">Watertight, with a fit offset per sleeve; calibration pieces</span></span></button>
+      <button id="btn-export-dicom" role="menuitem"><span class="mi">DICOM series (ZIP)…<span class="mi-sub">The CBCT as it is now (also after Rotate + crop) – or every CBCT of the timeline, as aligned</span></span></button>
       <button id="btn-export-report" role="menuitem"><span class="mi">Planning report (PDF)…<span class="mi-sub">Overview, implant list, one page per implant</span></span></button>
       <button id="btn-export-save" role="menuitem">Project (.qdp) <span class="kbd">Ctrl+S</span></button>
       <button id="btn-export-save-as" role="menuitem">Project as… <span class="kbd">Ctrl+Shift+S</span></button>
@@ -577,19 +877,23 @@
       <div id="vol-info" class="muted small">No scan open.</div>
       <div class="row"><button id="btn-tags" class="hidden" title="Show every DICOM attribute of the series">DICOM tags</button></div>
     </div>
+    <div id="pop-more" class="popover hidden" role="dialog" aria-label="More">
+      <div class="pop-hd">More</div>
+      <div id="more-items" class="more-items"></div>
+    </div>
     <div id="pop-settings" class="popover hidden" role="dialog" aria-label="Settings">
       <div class="pop-hd">Input</div>
       <div class="row">
         <div class="seg small" id="input-seg">
-          <button data-input="mouse" title="Mouse: wheel scrolls slices, Ctrl/⌘+wheel zooms">Mouse</button>
-          <button data-input="trackpad" title="Trackpad: two-finger swipe scrolls, pinch zooms, ⌘+swipe pans, ⇧+swipe brightness/contrast">Trackpad</button>
+          <button data-input="mouse" title="Mouse: wheel scrolls slices, Ctrl/⌘+wheel zooms" data-howto>Mouse</button>
+          <button data-input="trackpad" title="Trackpad: two-finger swipe scrolls, pinch zooms, ⌘+swipe pans, ⇧+swipe brightness/contrast" data-howto>Trackpad</button>
         </div>
         <button id="btn-trackpad-guide" title="How to use the app with a Mac trackpad">Trackpad guide</button>
       </div>
       <div class="pop-hd">Right-drag</div>
       <div class="seg small" id="rd-seg">
-        <button data-rd="zoom" title="Right-drag down/up zooms in/out">Zoom</button>
-        <button data-rd="wl" title="Right-drag adjusts brightness / contrast">Brightness / contrast</button>
+        <button data-rd="zoom" title="Right-drag down/up zooms in/out" data-howto>Zoom</button>
+        <button data-rd="wl" title="Right-drag adjusts brightness / contrast" data-howto>Brightness / contrast</button>
       </div>
       <div class="pop-hd">Opening a scan</div>
       <label class="check small"><input id="set-open-plan" type="checkbox" /> Open scans directly in ② Plan (skip Reorient)</label>
@@ -607,9 +911,30 @@
         <label class="check small"><input id="sm-inv-tr" type="checkbox" /> Invert pan / zoom</label>
         <div class="muted small">Tilt/twist = rotate, push sideways = pan, pull up / push down = zoom. Left button = fit, right button = next view.</div>
       </div>
+      <div id="settings-winapp" class="hidden">
+        <div id="winapp-title" class="pop-hd">Windows app</div>
+        <div id="winapp-status" class="small offline-status" role="status"></div>
+        <div id="winapp-gpu" class="small offline-status"></div>
+        <div id="winapp-dicom-row" class="hidden">
+          <label class="check small" title="For this Windows user: .dcm, .dicom, .dic and .ima files"><input id="winapp-dicom" type="checkbox" /> Double-clicking a DICOM file opens the whole scan here</label>
+          <div id="winapp-dicom-status" class="small offline-status" role="status"></div>
+          <div class="row"><button id="btn-winapp-dicom-ask" class="hidden" title="Windows' own window: choose Quick DICOM Planning and Always">Choose in Windows…</button></div>
+        </div>
+        <div id="winapp-update" class="small offline-status"></div>
+        <label class="check small" title="Only to tell you: nothing is downloaded or installed until you choose to"><input id="winapp-auto" type="checkbox" checked /> Look for new versions when the app starts</label>
+        <div class="row"><button id="btn-winapp-check">Check now</button><button id="btn-winapp-download" class="primary hidden">Download the new version</button></div>
+      </div>
+      <div id="settings-offline" class="hidden">
+        <div class="pop-hd">Offline use</div>
+        <div id="offline-status" class="small offline-status" role="status"></div>
+        <label class="check small"><input id="offline-model" type="checkbox" /> <span id="offline-model-label">Also the two AI segmentation models</span></label>
+        <div id="offline-progress" class="lib-progress hidden" role="progressbar" aria-label="Download for offline use" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+        <div class="row"><button id="btn-offline">Download everything for offline use</button></div>
+      </div>
       <div id="settings-desktop">
       <div class="pop-hd">Desktop</div>
       <div class="row">
+        <button id="btn-winapp-get" class="hidden" title="Quick DICOM Planning as a Windows program: offline, on the fast graphics card">Windows app</button>
         <button id="btn-install" class="hidden" title="Install as a desktop app – then double-clicking a .dcm scan or a .qdp project opens it here">Install app</button>
         <button id="btn-helper" class="hidden" title="Helper: double-click a DICOM file to open the whole series with no questions">Windows helper</button>
         <a id="btn-mobile" class="btn-link hidden" href="mobile.html?ui=mobile" title="Simplified version for phones">Mobile version</a>
@@ -622,7 +947,7 @@
       <button id="btn-vr-menu" title="Rendering mode and thresholds" aria-label="Rendering mode and thresholds"><svg class="tb-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l6 3-6 3-6-3 6-3zM2 8l6 3 6-3M2 11l6 3 6-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="lbl">Surface ▾</span></button>
       <button id="btn-3dview-menu" title="View direction" aria-label="View direction"><svg class="tb-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8l5.5 3.1v6.2L8 14.2l-5.5-3.1V4.9L8 1.8zM8 8l5.5-3.1M8 8v6.2M8 8L2.5 4.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span class="lbl">View ▾</span></button>
     </div>
-    <div id="v3d-thr" class="view-thr" title="Lower threshold of the 3D surface – also used when clicking new segments">
+    <div id="v3d-thr" class="view-thr" title="Lower threshold of the 3D surface – also used when clicking new segments" data-howto>
       <label for="v3d-thr-range">Threshold</label>
       <input id="v3d-thr-range" type="range" />
       <input id="v3d-thr-num" type="number" />
@@ -630,7 +955,7 @@
     <div id="pano-tools" class="view-tools">
       <div class="seg small" id="pano-mode">
         <button data-pm="slab" title="Thick averaged panoramic">Slab</button>
-        <button data-pm="slice" title="Thin panoramic slice (mouse wheel in the panoramic moves it buccal/lingual)">Slice</button>
+        <button data-pm="slice" title="Thin panoramic slice (mouse wheel in the panoramic moves it buccal/lingual)" data-howto>Slice</button>
       </div>
       <button id="btn-pano-menu" title="Slab / slice thickness, slice position and cross-section spacing">12 mm · 2 mm ▾</button>
     </div>
@@ -666,7 +991,7 @@
         <button data-preset="top">Top</button>
         <button data-preset="bottom">Bottom</button>
       </div>
-      <button id="btn-3d-reset" title="Initial position and rotation centre (also: ⟲ in the 3D view, or double-click it)">Reset view</button>
+      <button id="btn-3d-reset" title="Initial position and rotation centre (also: ⟲ in the 3D view, or double-click it)" data-howto>Reset view</button>
     </div>
     <div id="pop-pano" class="popover hidden" role="dialog" aria-label="Panoramic settings">
       <label class="slider"><span class="lbl" id="slab-label">Slab thickness</span> <span id="slab-val"></span>

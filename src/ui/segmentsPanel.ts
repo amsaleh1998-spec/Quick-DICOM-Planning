@@ -2,7 +2,8 @@
 // and cuts.
 
 import { showDentalSegmentator } from '../ai/dentalSegmentator';
-import { segmentInSlices } from '../segment';
+import { isTeethModelClass, isToothClass, jawOfClass } from '../ai/aiClasses';
+import { Segment, segmentInSlices } from '../segment';
 import { bindLowerThreshold } from './viewSettings';
 import { $, app, escapeHtml, fromHex, rgbCss, setList, setStatus, toHex } from './shell';
 
@@ -83,26 +84,75 @@ cutDepth.onchange = () => {
 const segList = $('seg-list');
 const cutList = $('cut-list');
 
+/** the jaws whose teeth are listed one by one (each tooth a segment of its own) */
+const openTeeth = new Set<'upper' | 'lower'>();
+let lastActive: number | null = null;
+
+/** The two switches of a row: shown in 3D, shown in the slices. */
+const visButtons = (in3d: boolean, inSlices: boolean) =>
+  `<button data-act="3d" class="seg-vis${in3d ? ' on' : ''}" aria-pressed="${in3d}" title="${in3d ? 'Shown' : 'Hidden'} in the 3D view – click to ${in3d ? 'hide' : 'show'}">3D</button>` +
+  `<button data-act="slices" class="seg-vis${inSlices ? ' on' : ''}" aria-pressed="${inSlices}" title="${inSlices ? 'Shown' : 'Hidden'} in the slices – click to ${inSlices ? 'hide' : 'show'}">Slices</button>`;
+
 export function refreshSegmentsPanel() {
   const seg = app.seg;
   const tool = app.segTool;
-  setList(
-    segList,
-    seg.segments.map((g) => {
-      const cm3 = (g.voxels * seg.voxelVolume) / 1000;
-      const info = g.ai ? `AI · ${cm3.toFixed(2)} cm³` : g.seeds.length ? `${cm3.toFixed(2)} cm³` : 'empty – click it';
-      return {
-        key: String(g.id),
-        sel: g.id === app.activeSegId,
-        html:
-          `<span class="swatch" style="background:${rgbCss(g.color)}"></span><span class="name">${escapeHtml(g.name)}</span><span class="dim">${info}</span>` +
-          `<button data-act="3d" class="seg-vis${g.visible ? ' on' : ''}" aria-pressed="${g.visible}" title="${g.visible ? 'Shown' : 'Hidden'} in the 3D view – click to ${g.visible ? 'hide' : 'show'}">3D</button>` +
-          `<button data-act="slices" class="seg-vis${segmentInSlices(g) ? ' on' : ''}" aria-pressed="${segmentInSlices(g)}" title="${segmentInSlices(g) ? 'Shown' : 'Hidden'} in the slices – click to ${segmentInSlices(g) ? 'hide' : 'show'}">Slices</button>`,
-        onClick: () => app.selectSegment(g.id),
-        onButton: (act) => (act === 'slices' ? app.setSegmentInSlices(g.id, !segmentInSlices(g)) : app.setSegmentVisible(g.id, !g.visible)),
-      };
-    }),
-  );
+  const cm3 = (v: number) => (v * seg.voxelVolume) / 1000;
+  const row = (g: Segment, sub = false) => ({
+    key: String(g.id),
+    sel: g.id === app.activeSegId,
+    html:
+      `<span class="swatch${sub ? ' sub' : ''}" style="background:${rgbCss(g.color)}"></span><span class="name">${escapeHtml(g.name)}</span>` +
+      // (the teeth's names need the room: their volume is in the selected segment's box)
+      `<span class="dim">${g.ai ? (isTeethModelClass(g.ai.cls) ? (sub ? '' : 'AI') : `AI · ${cm3(g.voxels).toFixed(2)} cm³`) : g.seeds.length ? `${cm3(g.voxels).toFixed(2)} cm³` : 'empty – click it'}</span>` +
+      visButtons(g.visible, segmentInSlices(g)),
+    onClick: () => app.selectSegment(g.id),
+    onButton: (act: string) => (act === 'slices' ? app.setSegmentInSlices(g.id, !segmentInSlices(g)) : app.setSegmentVisible(g.id, !g.visible)),
+  });
+  // teeth that are segments of their own: one row per jaw, which opens to the single teeth
+  const jaw = (g: Segment) => (g.ai && isToothClass(g.ai.cls) ? jawOfClass(g.ai.cls) : null);
+  const active = app.activeSegment();
+  if (app.activeSegId !== lastActive) {
+    lastActive = app.activeSegId;
+    const j = active && jaw(active);
+    if (j) openTeeth.add(j);
+  }
+  const rows: ReturnType<typeof row>[] = [];
+  const done = new Set<string>();
+  for (const g of seg.segments) {
+    const j = jaw(g);
+    if (!j) {
+      rows.push(row(g));
+      continue;
+    }
+    if (done.has(j)) continue;
+    done.add(j);
+    const teeth = seg.segments.filter((t) => jaw(t) === j);
+    const open = openTeeth.has(j);
+    const in3d = teeth.some((t) => t.visible), inSlices = teeth.some(segmentInSlices);
+    rows.push({
+      key: `teeth-${j}`,
+      sel: false,
+      html:
+        `<button data-act="open" class="seg-open" aria-expanded="${open}" title="${open ? 'Close' : 'Show each tooth'}">${open ? '▾' : '▸'}</button>` +
+        `<span class="name">${j === 'upper' ? 'Upper' : 'Lower'} teeth</span><span class="dim">${teeth.length} · AI</span>` +
+        visButtons(in3d, inSlices),
+      onClick: () => toggle(),
+      onButton: (act) => {
+        if (act === 'open') return toggle();
+        for (const t of teeth) {
+          if (act === 'slices') app.setSegmentInSlices(t.id, !inSlices);
+          else app.setSegmentVisible(t.id, !in3d);
+        }
+      },
+    });
+    const toggle = () => {
+      if (open) openTeeth.delete(j);
+      else openTeeth.add(j);
+      refreshSegmentsPanel();
+    };
+    if (open) rows.push(...teeth.map((t) => row(t, true)));
+  }
+  setList(segList, rows);
   const s = app.activeSegment();
   $('seg-edit').classList.toggle('hidden', !s);
   if (s) {

@@ -4,79 +4,17 @@
 
 import type { Vec3 } from './math';
 
-export type Affine = number[];
+import { Affine, IDENTITY, apply, applyV, axisAngle, compose, fromRot, invert, rotV, rotateOnto } from './affine';
 
-export const IDENTITY: Affine = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+// (the transform helpers, for the modules that import them from here)
+export { IDENTITY, apply, applyV, axisAngle, compose, fromRot, invert, rotV, rotateOnto };
+export type { Affine };
 
-export function apply(m: Affine, x: number, y: number, z: number, out: Float64Array | number[], o = 0) {
-  out[o] = m[0] * x + m[1] * y + m[2] * z + m[3];
-  out[o + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
-  out[o + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
-}
-export function applyV(m: Affine, p: Vec3): Vec3 {
-  return [m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3], m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7], m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]];
-}
-export function rotV(m: Affine, d: Vec3): Vec3 {
-  return [m[0] * d[0] + m[1] * d[1] + m[2] * d[2], m[4] * d[0] + m[5] * d[1] + m[6] * d[2], m[8] * d[0] + m[9] * d[1] + m[10] * d[2]];
-}
-/** a ∘ b (b first). */
-export function compose(a: Affine, b: Affine): Affine {
-  const o = new Array<number>(12);
-  for (let r = 0; r < 3; r++)
-    for (let c = 0; c < 4; c++) {
-      let v = c === 3 ? a[r * 4 + 3] : 0;
-      for (let k = 0; k < 3; k++) v += a[r * 4 + k] * b[k * 4 + c];
-      o[r * 4 + c] = v;
-    }
-  return o;
-}
-/** Inverse of a general (invertible) affine. */
-export function invert(m: Affine): Affine {
-  const [a, b, c, , d, e, f, , g, h, i] = m;
-  const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
-  const det = a * A + b * B + c * C;
-  if (Math.abs(det) < 1e-12) throw new Error('Transform is not invertible');
-  const inv = [
-    A / det, -(b * i - c * h) / det, (b * f - c * e) / det,
-    B / det, (a * i - c * g) / det, -(a * f - c * d) / det,
-    C / det, -(a * h - b * g) / det, (a * e - b * d) / det,
-  ];
-  const t = [m[3], m[7], m[11]];
-  return [
-    inv[0], inv[1], inv[2], -(inv[0] * t[0] + inv[1] * t[1] + inv[2] * t[2]),
-    inv[3], inv[4], inv[5], -(inv[3] * t[0] + inv[4] * t[1] + inv[5] * t[2]),
-    inv[6], inv[7], inv[8], -(inv[6] * t[0] + inv[7] * t[1] + inv[8] * t[2]),
-  ];
-}
-/** Rotation (3×3 row-major) as an affine about the origin. */
-export function fromRot(R: number[], t: Vec3 = [0, 0, 0]): Affine {
-  return [R[0], R[1], R[2], t[0], R[3], R[4], R[5], t[1], R[6], R[7], R[8], t[2]];
-}
-/** Rotation of `angle` radians about unit axis (Rodrigues). */
-export function axisAngle(ax: Vec3, angle: number): number[] {
-  const [x, y, z] = ax;
-  const c = Math.cos(angle), s = Math.sin(angle), C = 1 - c;
-  return [c + x * x * C, x * y * C - z * s, x * z * C + y * s, y * x * C + z * s, c + y * y * C, y * z * C - x * s, z * x * C - y * s, z * y * C + x * s, c + z * z * C];
-}
 const mul3 = (A: number[], B: number[]) => {
   const o = new Array<number>(9);
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o[r * 3 + c] = A[r * 3] * B[c] + A[r * 3 + 1] * B[3 + c] + A[r * 3 + 2] * B[6 + c];
   return o;
 };
-/** Smallest rotation taking unit vector a onto unit vector b. */
-export function rotateOnto(a: Vec3, b: Vec3): number[] {
-  const c = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-  let ax: Vec3 = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-  const s = Math.hypot(...ax);
-  if (s < 1e-9) {
-    if (c > 0) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
-    // opposite: any perpendicular axis
-    ax = Math.abs(a[0]) < 0.9 ? [0, -a[2], a[1]] : [-a[2], 0, a[0]];
-    const l = Math.hypot(...ax);
-    return axisAngle([ax[0] / l, ax[1] / l, ax[2] / l], Math.PI);
-  }
-  return axisAngle([ax[0] / s, ax[1] / s, ax[2] / s], Math.atan2(s, c));
-}
 
 // ---- point pairs (Horn's quaternion method) ------------------------------------
 
@@ -435,7 +373,7 @@ export function icp(
   srcN: Float32Array | null,
   T0: Affine,
   target: Target,
-  opts: { iterations?: number; gate0?: number; gate1?: number; coarseIterations?: number } = {},
+  opts: { iterations?: number; gate0?: number; gate1?: number; coarseIterations?: number; signed?: boolean } = {},
 ): Affine {
   /** point-to-plane iterations */
   const iterations = opts.iterations ?? 20;
@@ -449,7 +387,9 @@ export function icp(
   const normalOk = (i: number, q: number) => {
     if (!srcN) return true;
     const sn = rotV(T, [srcN[i], srcN[i + 1], srcN[i + 2]]);
-    return Math.abs(sn[0] * N[q] + sn[1] * N[q + 1] + sn[2] * N[q + 2]) >= 0.5;
+    const d = sn[0] * N[q] + sn[1] * N[q + 1] + sn[2] * N[q + 2];
+    // (signed: both surfaces are known to face outwards – the two sides of a thin incisor are not mixed up)
+    return (opts.signed ? d : Math.abs(d)) >= 0.5;
   };
   // ---- phase 1: point-to-point
   for (let it = 0; it < coarseIts; it++) {
@@ -507,7 +447,7 @@ export function icp(
   return T;
 }
 
-function solve6(A: Float64Array, b: Float64Array): number[] | null {
+export function solve6(A: Float64Array, b: Float64Array): number[] | null {
   const M = Array.from({ length: 6 }, (_, r) => [...A.subarray(r * 6, r * 6 + 6), b[r]]);
   for (let c = 0; c < 6; c++) {
     let piv = c;
@@ -599,6 +539,8 @@ export interface GlobalOpts {
   /** try the opposite scan orientation too */
   allowFlip: boolean;
   onProgress?: (f: number) => void;
+  /** every distinct place that was refined, best start first (to rank them by something better than the distance) */
+  onCandidate?: (T: Affine) => void;
   /** testing: inspect the coarse candidates */
   debug?: (cands: { T: Affine; score: number }[]) => void;
   /** testing: inspect each refined candidate (start, result, fit) */
@@ -777,6 +719,7 @@ export async function globalMatch(sel: Float32Array, selN: Float32Array, target:
     const T = icp(medium, null, top[i].T, target, { gate0: 4, gate1: 1, iterations: 10 });
     const st = fitStats(medium, T, target, 2);
     o.debugRefine?.(top[i].T, T, st);
+    o.onCandidate?.(T);
     if (!bestStats || better(st, bestStats)) {
       bestStats = st;
       bestT = T;
@@ -826,8 +769,10 @@ export function subsampleSame(pts: Float32Array, other: Float32Array, k: number,
  * A full arch is a flat U, so the axis of least vertex spread is the occlusal axis; it is used when
  * the arch is clearly flat and agrees with the mean surface normal (scans show the occlusal side).
  * Otherwise (partial arches, quadrants) the mean normal itself is used, with less confidence.
+ * `flat`: the axis of least spread; `oneSided`: how much the surface faces one way (0 = closed all round,
+ * e.g. a solid model with a base – its normals do not tell which side the teeth are on).
  */
-export function scanOcclusalAxis(pos: Float32Array, nrm: Float32Array): { axis: Vec3; confident: boolean } {
+export function scanOcclusalAxis(pos: Float32Array, nrm: Float32Array): { axis: Vec3; confident: boolean; flat: Vec3; oneSided: number } {
   const n = pos.length / 3;
   const stride = Math.max(1, Math.floor(n / 50000));
   const c = [0, 0, 0];
@@ -844,14 +789,15 @@ export function scanOcclusalAxis(pos: Float32Array, nrm: Float32Array): { axis: 
   const mn = [0, 0, 0];
   for (let v = 0; v < n; v += stride) for (let k = 0; k < 3; k++) mn[k] += nrm[v * 3 + k];
   const ml = Math.hypot(mn[0], mn[1], mn[2]) || 1;
+  const more = { flat: e, oneSided: ml / m };
   const meanN: Vec3 = [mn[0] / ml, mn[1] / ml, mn[2] / ml];
   const d = e[0] * meanN[0] + e[1] * meanN[1] + e[2] * meanN[2];
   const flat = vals[0] < 0.35 * vals[1];
   if (flat && Math.abs(d) > Math.cos((25 * Math.PI) / 180)) {
     const sg = d >= 0 ? 1 : -1;
-    return { axis: [e[0] * sg, e[1] * sg, e[2] * sg], confident: true };
+    return { axis: [e[0] * sg, e[1] * sg, e[2] * sg], confident: true, ...more };
   }
-  return { axis: meanN, confident: false };
+  return { axis: meanN, confident: false, ...more };
 }
 
 /** Eigen-decomposition of a symmetric 3×3 matrix (Jacobi); eigenvalues ascending. */

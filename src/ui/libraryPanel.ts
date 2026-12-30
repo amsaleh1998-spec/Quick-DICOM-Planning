@@ -3,8 +3,19 @@
 // version imported later replaces it.
 
 import { $, app } from './shell';
-import { implantIndex, installLibrary, installedLibrary, loadImplantIndex, readLibraryFile, removeInstalledLibrary } from '../implantLibrary';
+import { LibraryFile, allLibrarySleeves, implantIndex, installLibrary, installedLibrary, loadImplantIndex, readLibraryFile, removeInstalledLibrary } from '../implantLibrary';
 import { refreshImplantsPanel } from './implantsPanel';
+import { ask } from './dialog';
+import { retryable, withFeature } from './lazy';
+import { loadGuideDesigner } from './guideLoad';
+import { testingUnlocked } from './testingLock';
+
+const creator = retryable(() => import('../creator/creator'));
+
+$('btn-lib-calibration').onclick = () =>
+  loadGuideDesigner()
+    .then((m) => m.calibration())
+    .catch(() => {});
 
 const box = $<HTMLDetailsElement>('lib-box');
 const status = $('lib-status');
@@ -28,6 +39,8 @@ function render() {
   btnImport.classList.toggle('primary', !lib);
   btnImport.disabled = busy !== null;
   btnRemove.classList.toggle('hidden', !lib || busy !== null);
+  // calibration pieces for the library's sleeves (implant and pin sleeves) – part of the guide module
+  $('btn-lib-calibration').classList.toggle('hidden', !allLibrarySleeves().length || !testingUnlocked());
   let text: string;
   if (busy !== null) {
     const pct = Math.round(busy * 100);
@@ -47,11 +60,40 @@ function render() {
 /** Import a library file (also from a drop or the Implant selector). */
 export async function importLibraryFile(file: File): Promise<boolean> {
   error = '';
+  let lib: LibraryFile;
   try {
-    const lib = await readLibraryFile(file);
+    lib = await readLibraryFile(file);
+  } catch (e) {
+    error = (e as Error).message;
+    box.open = true;
+    render();
+    return false;
+  }
+  return useLibrary(lib);
+}
+
+/** Use a library (read from a file, or made in the library creator) in this browser. */
+export async function useLibrary(lib: LibraryFile): Promise<boolean> {
+  error = '';
+  try {
     const cur = installedLibrary();
-    if (cur && lib.summary.library < cur.library && !confirm(`This file holds version ${lib.summary.library} of the implant library – older than version ${cur.library}, which is in use. Replace it with the older version?`)) return false;
-    if (cur && lib.summary.library === cur.library && !confirm(`Version ${cur.library} of the implant library is already in use. Import it again?`)) return false;
+    if (
+      cur &&
+      lib.summary.library < cur.library &&
+      !(await ask({
+        title: 'Use an older implant library?',
+        text: `This file holds version ${lib.summary.library} of the implant library – older than version ${cur.library}, which is in use. Replace it with the older version?`,
+        ok: `Use version ${lib.summary.library}`,
+        danger: true,
+      }))
+    )
+      return false;
+    if (
+      cur &&
+      lib.summary.library === cur.library &&
+      !(await ask({ title: 'Import the implant library again?', text: `Version ${cur.library} of the implant library is already in use. Import it again?`, ok: 'Import again' }))
+    )
+      return false;
     box.open = true;
     busy = 0;
     render();
@@ -83,12 +125,22 @@ export function chooseLibraryFile() {
 }
 
 btnImport.onclick = chooseLibraryFile;
+// the library creator: loaded when first opened
+$('btn-lib-create').onclick = () => withFeature('the library creator', creator, (m) => void m.openCreator({ useLibrary }));
 input.onchange = () => {
   const f = input.files?.[0];
   if (f) void importLibraryFile(f);
 };
 btnRemove.onclick = async () => {
-  if (!confirm('Remove the implant library from this browser? Plans keep their implants’ models; they are drawn as generic implants until a library is imported again.')) return;
+  if (
+    !(await ask({
+      title: 'Remove the implant library?',
+      text: 'It is taken out of this browser. Plans keep their implants’ models; they are drawn as generic implants until a library is imported again.',
+      ok: 'Remove',
+      danger: true,
+    }))
+  )
+    return;
   await removeInstalledLibrary();
   error = '';
   app.onStatus('Implant library removed from this browser.');
@@ -98,10 +150,8 @@ btnRemove.onclick = async () => {
 };
 
 box.addEventListener('toggle', () => box.open && render());
+// The section starts collapsed: with no library imported its summary says so (None), and the
+// Implant selector offers "Import a library…" – the controls above stay in view.
 void loadImplantIndex()
   .catch(() => null)
-  .then(() => {
-    // nothing imported yet: show where to do it
-    if (!installedLibrary()) box.open = true;
-    render();
-  });
+  .then(() => render());

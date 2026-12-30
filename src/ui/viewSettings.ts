@@ -79,14 +79,32 @@ document.querySelectorAll<HTMLButtonElement>('.presets button').forEach(
 );
 $('btn-3d-reset').onclick = () => app.view3d.fit();
 
+/**
+ * The panoramic's menu in its short form where the long one does not fit its button – measured, so
+ * it also holds where the font is wider than the container query (style.css) expects.
+ */
+function fitPanoLabel() {
+  const b = $('btn-pano-menu');
+  const cut = () => b.scrollWidth > b.clientWidth + 1;
+  b.classList.remove('short', 'tiny');
+  if (cut()) b.classList.add('short');
+  // the slab thickness alone (the menu shows both)
+  if (cut()) b.classList.add('tiny');
+}
+new ResizeObserver(() => fitPanoLabel()).observe($('btn-pano-menu').parentElement!);
+
 export function refreshViewSettings() {
   const vol = app.vol;
   const vrName = { surface: 'Surface', translucent: 'Translucent', mip: 'MIP' }[app.vr.mode];
   const vrLabel = app.vr.mode === 'mip' ? `${vrName} ▾` : `${vrName} ${Math.round(app.vr.lo)}+ ▾`;
   const vrLbl = $('btn-vr-menu').querySelector('.lbl')!;
   if (vrLbl.textContent !== vrLabel) vrLbl.textContent = vrLabel;
-  const panoLabel = `${app.panoThickness()} mm · sections ${app.crossSpacing} mm ▾`;
-  if ($('btn-pano-menu').textContent !== panoLabel) $('btn-pano-menu').textContent = panoLabel;
+  // (a short form for a narrow panoramic, e.g. while a curve is drawn – style.css picks one)
+  const panoLabel = `<span class="lbl-long">${app.panoThickness()} mm · sections ${app.crossSpacing} mm ▾</span><span class="lbl-short">${app.panoThickness()} / ${app.crossSpacing} mm ▾</span><span class="lbl-tiny">${app.panoThickness()} mm ▾</span>`;
+  if ($('btn-pano-menu').innerHTML !== panoLabel) {
+    $('btn-pano-menu').innerHTML = panoLabel;
+    fitPanoLabel();
+  }
   panoModeButtons.forEach((b) => b.classList.toggle('active', b.dataset.pm === app.panoMode));
   const isSlab = app.panoMode === 'slab';
   slab.min = isSlab ? '2' : '0';
@@ -116,8 +134,8 @@ export function refreshViewSettings() {
     if (document.activeElement !== range) range.value = String(app.vr.lo);
     if (!typing) num.value = String(Math.round(app.vr.lo));
   }
-  // the bar is for surfaces (MIP uses window / level)
-  $('v3d-thr').classList.toggle('hidden', !vol || app.vr.mode === 'mip');
+  // the bar is for surfaces (MIP uses window / level); not while the guide workspace hides the CBCT
+  $('v3d-thr').classList.toggle('hidden', !vol || app.vr.mode === 'mip' || !app.cbct3dShown());
   if (document.activeElement !== vrLo) vrLo.value = String(app.vr.lo);
   if (document.activeElement !== vrHi) vrHi.value = String(app.vr.hi);
   if (document.activeElement !== vrLoNum) vrLoNum.value = String(Math.round(app.vr.lo));

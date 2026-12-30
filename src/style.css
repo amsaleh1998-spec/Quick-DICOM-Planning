@@ -14,7 +14,12 @@
   --on-accent: #141416; /* 15.6:1 on --accent */
   --selected: #55555b; /* chosen segment / tool on, --text on it 6.6:1 */
   --danger: #ff6b61; /* 6.3:1 */
-  --curve: var(--curve); /* the panoramic curve's own colour */
+  /* --curve: the panoramic curve's own colour, set from src/colors.ts (shared with the views) */
+  /* type scale: every small text is one of these four sizes */
+  --fs-2xs: 10px; /* badges, tooth numbers */
+  --fs-xs: 11px; /* secondary labels, section heads */
+  --fs-sm: 12px; /* controls, panel text */
+  --fs-md: 13px; /* body text */
   --ui-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   /* critically damped spring, response 0.3 s (src/ui/motion.ts) */
   --spring: cubic-bezier(0.2, 0, 0, 1);
@@ -33,12 +38,15 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font: 13px/1.4 var(--ui-font);
+  font: var(--fs-md)/1.4 var(--ui-font);
   overflow: hidden;
 }
 
 #app {
   display: grid;
+  /* exactly the window's width: the top bar's or a panel's content never makes it wider (the bar fits
+     itself to it, src/ui/toolbarFit.ts) */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto 1fr auto;
   height: 100vh;
 }
@@ -217,10 +225,18 @@ input[type='number'] {
 #toolbar > * {
   flex-shrink: 0;
 }
-@media (max-width: 1180px) {
-  #toolbar {
-    flex-wrap: wrap;
-  }
+/* what does not fit moves into the More menu (src/ui/toolbarFit.ts): the bar never wraps */
+#btn-more {
+  margin-left: auto;
+}
+.more-items {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.more-items .wl {
+  margin-left: 0;
 }
 .tb-sep {
   width: 1px;
@@ -253,6 +269,7 @@ button.open {
   overflow: hidden;
 }
 .patient-chip .pc-name {
+  unicode-bidi: plaintext; /* a name in Arabic / Hebrew: right-to-left on its own */
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -261,7 +278,7 @@ button.open {
 }
 .patient-chip .pc-date {
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   white-space: nowrap;
 }
 .patient-chip.empty .pc-name {
@@ -306,7 +323,7 @@ button.open {
   background: rgba(236, 236, 239, 0.08);
 }
 .mode-label {
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.8px;
@@ -320,7 +337,7 @@ button.open {
   align-items: center;
   gap: 7px;
   padding: 6px 14px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   font-weight: 600;
 }
 .mode-switch .tabs button + button {
@@ -338,7 +355,7 @@ button.open {
   height: 18px;
   border-radius: 50%;
   border: 1.5px solid currentColor;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 700;
   line-height: 1;
   flex: none;
@@ -381,7 +398,9 @@ button.open {
 
 #main {
   display: grid;
-  grid-template-columns: 64px auto 1fr auto;
+  /* the views take exactly the space left – never as wide as some content in them (a wider column
+     would push past the window and shift every view whenever that content changes) */
+  grid-template-columns: 64px auto minmax(0, 1fr) auto;
   min-height: 0;
 }
 
@@ -428,7 +447,7 @@ button.open {
   position: absolute;
   right: 4px;
   top: 2px;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   line-height: 13px;
   min-width: 13px;
   padding: 0 3px;
@@ -441,7 +460,7 @@ button.open {
   display: none;
 }
 #rail .rail-label {
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   line-height: 1;
 }
 #rail .rail-bottom {
@@ -505,7 +524,7 @@ details.sub {
 details.sub > summary {
   cursor: pointer;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   user-select: none;
 }
 details.sub[open] > summary {
@@ -574,13 +593,17 @@ details.sub > summary:hover {
 }
 .popover.menu .mi-sub {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   white-space: normal;
 }
 .popover.menu hr {
   border: 0;
   border-top: 1px solid var(--border);
   margin: 4px 2px;
+}
+.popover .recent-item .name,
+.recent-item .name {
+  unicode-bidi: plaintext;
 }
 .popover .recent-item .name {
   white-space: nowrap;
@@ -590,13 +613,13 @@ details.sub > summary:hover {
 .popover .recent-item .dim,
 .kbd {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .menu-hd,
 .pop-hd {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -650,11 +673,39 @@ details.sub > summary:hover {
   height: 13px;
   flex: none;
 }
-/* narrow views: the 3D menus keep their symbols, their names go into the tooltip */
+/* narrow views: the 3D menus keep their symbols, their names go into the tooltip; the panoramic's
+   menu says only its two values */
 @container (max-width: 300px) {
   .view-tools.v3d .lbl {
     display: none;
   }
+}
+.view-tools.pano .lbl-short {
+  display: none;
+}
+@container (max-width: 420px) {
+  .view-tools.pano .lbl-long {
+    display: none;
+  }
+  .view-tools.pano .lbl-short {
+    display: inline;
+  }
+}
+/* (also where the long form is measured not to fit: src/ui/viewSettings.ts) */
+.view-tools.pano .lbl-tiny {
+  display: none;
+}
+.view-tools.pano button.short .lbl-long {
+  display: none;
+}
+.view-tools.pano button.short .lbl-short {
+  display: inline;
+}
+.view-tools.pano button.tiny .lbl-short {
+  display: none;
+}
+.view-tools.pano button.tiny .lbl-tiny {
+  display: inline;
 }
 .view-tools.in-view > .seg {
   flex: none;
@@ -668,7 +719,7 @@ details.sub > summary:hover {
   left: 88px;
 }
 .view-tools button {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   padding: 2px 8px;
   height: 22px;
   background: rgba(30, 30, 32, 0.85);
@@ -726,40 +777,33 @@ details.sub > summary:hover {
   gap: 12px;
 }
 
-/* help sheet */
+/* help sheet (its columns: below) – wide, so that most explanations take one line */
 .modal.help-sheet {
-  max-width: 900px;
-}
-.help-cols {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px 22px;
-  margin-top: 10px;
+  max-width: min(1180px, 96vw);
 }
 .help-cols h4 {
   margin: 0 0 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--muted);
 }
 .help-cols dl {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: minmax(7em, 10.5em) 1fr;
   gap: 4px 10px;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .help-cols dt {
   color: var(--accent);
-  white-space: nowrap;
 }
 .help-cols dd {
   margin: 0;
 }
 .panel h3 {
   margin: 14px 0 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -787,7 +831,7 @@ details.sub > summary:hover {
   color: var(--muted);
 }
 .small {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .slider {
   display: block;
@@ -807,12 +851,12 @@ details {
 }
 summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .help {
   padding-left: 16px;
   margin: 6px 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .help li {
   margin: 3px 0;
@@ -846,7 +890,7 @@ summary {
 }
 #implant-list li .dim {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   text-align: right;
 }
 #implant-edit {
@@ -860,7 +904,7 @@ summary {
 }
 #implant-edit h4 {
   margin: 10px 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   font-weight: 600;
 }
@@ -890,7 +934,7 @@ select {
 #angle-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 #angle-table th,
 #angle-table td {
@@ -904,7 +948,7 @@ select {
 }
 .seg.small button {
   padding: 4px 8px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 #viewport {
@@ -927,12 +971,64 @@ select {
     'ax co'
     'sa v3d';
 }
+/* the tiles' sizes come from src/ui/planLayout.ts (draggable dividers, remembered) */
 #layout-plan {
-  grid-template-columns: repeat(20, 1fr);
-  grid-template-rows: 1fr 1.15fr;
-  grid-template-areas:
+  grid-template-columns: var(--plan-cols, repeat(20, 1fr));
+  grid-template-rows: var(--plan-rows, 1fr 1.15fr);
+  grid-template-areas: var(
+    --plan-areas,
     'pax pax pax pax pax pano pano pano pano pano pano pano pano pano pano pano pano pano pano pano'
-    'cs1 cs1 cs1 cs1 cs2 cs2 cs2 cs2 cs3 cs3 cs3 cs3 tang tang tang tang v3d v3d v3d v3d';
+      'cs1 cs1 cs1 cs1 cs2 cs2 cs2 cs2 cs3 cs3 cs3 cs3 tang tang tang tang v3d v3d v3d v3d'
+  );
+}
+.plan-divider {
+  position: absolute;
+  z-index: 6;
+  touch-action: none;
+}
+.plan-divider.vertical {
+  cursor: col-resize;
+}
+.plan-divider.horizontal {
+  cursor: row-resize;
+}
+/* a thin line shows on hover and while dragging */
+.plan-divider::after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.plan-divider.vertical::after {
+  left: 3px;
+  width: 2px;
+  top: 0;
+  bottom: 0;
+}
+.plan-divider.horizontal::after {
+  top: 3px;
+  height: 2px;
+  left: 0;
+  right: 0;
+}
+.plan-divider:hover::after,
+.plan-divider.dragging::after {
+  opacity: 0.55;
+}
+#layout-plan.resizing,
+#layout-plan.resizing * {
+  cursor: inherit;
+}
+/* little room (a small window with the side panel open): three rows, so that no tile gets too narrow
+   for its picture and its header – axial and panoramic; the three cross-sections; tangential and 3D */
+#layout-plan.compact {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas:
+    'pax pax pano pano pano pano'
+    'cs1 cs1 cs2 cs2 cs3 cs3'
+    'tang tang tang v3d v3d v3d';
 }
 /* while a panoramic curve is drawn the axial view takes the larger part of the window (not all of
    it): the other views make room on the right, and take their places back once the curve is done */
@@ -1079,7 +1175,7 @@ select {
   background: var(--panel);
   border-top: 1px solid var(--border);
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   min-height: 22px;
 }
 #status-msg.error {
@@ -1095,7 +1191,7 @@ select {
   transform: translate(-50%, -50%);
   background: rgba(255, 184, 28, 0.95);
   color: #161006;
-  font: 600 12px system-ui, sans-serif;
+  font: 600 var(--fs-sm) system-ui, sans-serif;
   padding: 3px 7px;
   border-radius: 5px;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
@@ -1109,7 +1205,7 @@ select {
 }
 .dim-badge input {
   width: 58px;
-  font: 600 12px system-ui, sans-serif;
+  font: 600 var(--fs-sm) system-ui, sans-serif;
   padding: 1px 3px;
   border: 1px solid #8a6510;
   border-radius: 3px;
@@ -1130,7 +1226,7 @@ select {
   border: 0;
   border-radius: 0;
   padding: 2px 9px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   background: rgba(30, 30, 32, 0.8);
 }
 .view-seg button.active {
@@ -1145,7 +1241,7 @@ select {
   left: 6px;
   z-index: 2;
   padding: 1px 8px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   background: rgba(30, 30, 32, 0.8);
   border: 1px solid rgba(84, 84, 90, 0.9);
   border-radius: 5px;
@@ -1220,12 +1316,12 @@ select {
 }
 .g-card h4 {
   margin: 2px 0 4px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .g-card p {
   margin: 0;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .g-svg {
   flex: 0 0 110px;
@@ -1267,7 +1363,7 @@ select {
 }
 .g-keytext {
   fill: #ececef;
-  font: 600 12px system-ui, sans-serif;
+  font: 600 var(--fs-sm) system-ui, sans-serif;
   text-anchor: middle;
 }
 .g-tip {
@@ -1276,7 +1372,7 @@ select {
   border-left: 3px solid var(--accent);
   background: rgba(236, 236, 239, 0.07);
   border-radius: 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .g-tip b {
@@ -1313,7 +1409,7 @@ select {
 /* ---- segmentation & nerve ---- */
 .panel h4 {
   margin: 12px 0 4px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   font-weight: 600;
 }
@@ -1359,21 +1455,32 @@ select {
 }
 .obj-list .dim {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 .obj-list button {
   padding: 1px 6px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 .obj-list button.off {
   opacity: 0.45;
+}
+/* a jaw's teeth: one row that opens to the single teeth */
+.obj-list button.seg-open {
+  flex: 0 0 18px;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+}
+.obj-list .swatch.sub {
+  margin-left: 18px;
 }
 /* where a segment shows: two small toggles, lit when on */
 .obj-list button.seg-vis {
   min-width: 0;
   padding: 1px 5px;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   background: transparent;
   border-color: var(--hairline, rgba(255, 255, 255, 0.12));
@@ -1536,7 +1643,7 @@ a.btn-link {
 .tv-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .tv-table th {
   position: sticky;
@@ -1585,7 +1692,7 @@ a.btn-link {
   color: var(--text);
   border: 0;
   border-bottom: 1px solid var(--border);
-  font: 11px ui-monospace, Menlo, monospace;
+  font: var(--fs-xs) ui-monospace, Menlo, monospace;
 }
 
 /* ---- implant visibility & undo ---- */
@@ -1597,15 +1704,22 @@ a.btn-link {
 }
 #implant-list li .nm {
   flex: 1;
+  min-width: 4.8em;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-right: 8px;
 }
+#implant-list li .dim {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .vis-btn {
   padding: 1px 4px;
   line-height: 1;
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -1661,7 +1775,7 @@ a.btn-link {
 }
 .curve-list li.sel {
   border-color: var(--curve);
-  background: rgba(79, 179, 255, 0.12);
+  background: color-mix(in srgb, var(--curve) 12%, transparent);
 }
 .curve-list li.sel .dot {
   background: var(--curve);
@@ -1669,7 +1783,7 @@ a.btn-link {
 .curve-list li .dim {
   margin-left: auto;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
 }
 #curve-name-row label.grow {
   display: flex;
@@ -1717,7 +1831,7 @@ a.btn-link {
   white-space: nowrap;
 }
 .launch-banner .lb-text .muted {
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 
 /* ---- install instructions ---- */
@@ -1771,7 +1885,7 @@ a.btn-link {
   border-radius: 6px;
   background: var(--panel-2);
   border: 1px solid var(--border);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   word-break: break-all;
   user-select: all;
 }
@@ -1782,7 +1896,7 @@ a.btn-link {
 }
 .export-stl h4 {
   margin: 14px 0 6px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1859,7 +1973,10 @@ a.btn-link {
   align-items: center;
   gap: 6px;
 }
-.modal-backdrop.mode-surface .sa-points-only {
+.modal-backdrop.mode-surface .sa-points-only,
+.modal-backdrop.mode-auto .sa-points-only,
+.modal-backdrop.mode-auto .sa-hand-only,
+.modal-backdrop:not(.mode-auto) .sa-auto-only {
   display: none;
 }
 .sa-panes {
@@ -1892,7 +2009,7 @@ a.btn-link {
   top: 6px;
   left: 10px;
   z-index: 2;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   pointer-events: none;
 }
@@ -1921,7 +2038,7 @@ a.btn-link {
   border-color: var(--selected);
 }
 
-/* ---- automatic segmentation (DentalSegmentator) ---- */
+/* ---- automatic segmentation (DentalSegmentator, TotalSegmentator) ---- */
 .ai-box {
   margin: 4px 0 10px;
   padding: 8px 10px;
@@ -1942,7 +2059,7 @@ a.btn-link {
 }
 .ai-seg h4 {
   margin: 14px 0 6px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -1952,6 +2069,30 @@ a.btn-link {
   align-items: center;
   gap: 8px;
   margin: 4px 0;
+}
+/* the two models: what each one gives */
+.ai-seg .ai-models {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.ai-seg .ai-models label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+.ai-seg .ai-models label:has(input:checked) {
+  border-color: var(--accent);
+  background: rgba(236, 236, 239, 0.1);
+}
+.ai-seg .ai-models b {
+  display: block;
 }
 .ai-seg label.check.disabled {
   opacity: 0.5;
@@ -1981,7 +2122,7 @@ a.btn-link {
   margin: 8px 0 0;
   padding-left: 18px;
   color: var(--warn, #ffb81c);
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .ai-credit {
   margin-top: 14px;
@@ -1998,15 +2139,39 @@ a.btn-link {
 .ai-pill {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  bottom: 36px; /* (above the status bar: its demonstration notice stays in view) */
   z-index: 40;
   padding: 8px 12px;
   border-radius: 18px;
   background: var(--panel);
   border: 1px solid var(--accent);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   cursor: pointer;
+}
+/* (Windows, in the browser, on the CPU / Intel graphics: the Windows app would use the fast card) */
+.ai-winapp {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 184, 28, 0.55);
+  border-left: 3px solid var(--warn, #ffb81c);
+  background: rgba(255, 184, 28, 0.07);
+  line-height: 1.45;
+}
+.ai-winapp .ai-winapp-lead b {
+  color: var(--warn, #ffb81c);
+}
+.ai-winapp a {
+  align-self: flex-start;
+  color: var(--text);
+  font-weight: 600;
+}
+.ai-pill.slow {
+  border-color: var(--warn, #ffb81c);
 }
 .ai-gpu {
   margin: 8px 0;
@@ -2035,7 +2200,7 @@ a.btn-link {
   padding-left: 20px;
 }
 .ai-gpu code {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   word-break: break-all;
 }
 
@@ -2110,6 +2275,30 @@ a.btn-link {
   min-width: 0;
 }
 
+/* Settings: the copy kept for offline use is out of date */
+#btn-settings {
+  position: relative;
+}
+#btn-settings.notice::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.offline-status {
+  margin: 0 0 6px;
+  max-width: 320px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.offline-status.warn {
+  color: var(--text);
+}
+
 /* unsaved plan: a dot in the corner (the button keeps its width, so the bar does not reflow) */
 #btn-save-project {
   position: relative;
@@ -2137,52 +2326,50 @@ a.btn-link {
 }
 
 /* ---- waxup panel ---- */
+/* the tooth chart: both arches from occlusal (src/ui/archChart.ts; the circles as in the Implants panel) */
 .wax-chart {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px;
+  padding: 4px 6px;
   border-radius: 8px;
   background: var(--panel-2, rgba(255, 255, 255, 0.03));
+}
+.wax-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 .wax-chart.disabled {
   opacity: 0.45;
   pointer-events: none;
 }
-.wax-row {
-  display: grid;
-  /* right side | gap at the midline | left side */
-  grid-template-columns: repeat(8, minmax(0, 1fr)) 4px repeat(8, minmax(0, 1fr));
-  gap: 2px;
+.wax-chart .arch-split {
+  stroke: var(--border);
+  stroke-dasharray: 3 4;
 }
-.wax-row button {
-  min-width: 0;
-  padding: 3px 0;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
-  border-radius: 4px;
-  color: var(--muted, #a1a1a8);
+.wax-chart .tooth {
+  cursor: pointer;
 }
-.wax-row button.mid {
-  grid-column-start: 10;
+.wax-chart .tooth:hover circle {
+  fill: var(--selected);
 }
-.wax-row.upper button {
-  border-bottom-left-radius: 9px;
-  border-bottom-right-radius: 9px;
+.wax-chart .tooth:hover text {
+  fill: var(--text);
 }
-.wax-row.lower button {
-  border-top-left-radius: 9px;
-  border-top-right-radius: 9px;
+/* set up on the arch: light, like the teeth; the selected one in titanium */
+.wax-chart .tooth.on circle {
+  fill: #d9d4c7;
+  stroke: #d9d4c7;
 }
-.wax-row button.on {
-  background: #ece2c8;
-  color: #3a3320;
-  border-color: #ece2c8;
+.wax-chart .tooth.on text {
+  fill: var(--text);
 }
-.wax-row button.sel {
-  background: #ffbe5a;
-  border-color: #ffbe5a;
-  color: #2a1d05;
+.wax-chart .tooth.sel circle {
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.wax-chart .tooth.sel text {
+  fill: var(--text);
+  font-weight: 700;
 }
 .wax-opts {
   display: flex;
@@ -2219,7 +2406,7 @@ a.btn-link {
 }
 .sub-h {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2261,7 +2448,7 @@ a.btn-link {
   border-radius: 8px;
   background: rgba(30, 30, 32, 0.85);
   border: 1px solid rgba(84, 84, 90, 0.9);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--text);
 }
 .view-thr.in-view.hidden {
@@ -2269,7 +2456,7 @@ a.btn-link {
 }
 .view-thr input[type='number'] {
   height: 20px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   padding: 0 4px;
 }
 
@@ -2302,7 +2489,7 @@ a.btn-link {
   content: 'Objects';
   writing-mode: vertical-rl;
   margin: 6px auto;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--muted);
@@ -2359,11 +2546,11 @@ a.btn-link {
 }
 .obj-gh {
   grid-template-columns: 24px 1fr auto;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .obj-group li {
   padding-left: 10px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   border-radius: 4px;
 }
 .obj-group li:hover {
@@ -2390,7 +2577,7 @@ a.btn-link {
 .obj-group .dim,
 .obj-gh .dim {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 .obj-groups .vis-btn {
@@ -2446,17 +2633,15 @@ a.btn-link {
   border-radius: 0;
   background: none;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--fs-sm);
+  font-weight: 500;
 }
 .wax-tabs button:hover {
   color: var(--text);
 }
 .wax-tabs button.active {
   color: var(--text);
-  border-bottom-color: #ff9b5a;
+  border-bottom-color: var(--accent);
 }
 .wax-page {
   display: flex;
@@ -2486,7 +2671,7 @@ a.btn-link {
   border-color: transparent;
   background: none;
   color: #c4c4ca;
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   line-height: 1.15;
   text-align: center;
 }
@@ -2494,9 +2679,9 @@ a.btn-link {
   background: var(--panel-2);
 }
 .wax-big button.active {
-  color: #ffae73;
-  background: rgba(255, 155, 90, 0.1);
-  border-color: rgba(255, 155, 90, 0.35);
+  color: var(--text);
+  background: var(--selected);
+  border-color: var(--border-strong);
 }
 .wax-box {
   display: flex;
@@ -2511,7 +2696,7 @@ a.btn-link {
 .wax-box legend {
   padding: 0 4px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 .wax-box label.small {
   display: flex;
@@ -2554,7 +2739,32 @@ a.btn-link {
 }
 .wax-menu button span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--fs-xs);
+}
+/* a small step in every tooth direction: one way above, the other below */
+.wax-pad {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.12fr 27px 27px;
+  gap: 4px;
+  margin: 7px 0 6px;
+}
+.wax-pad button {
+  min-width: 0;
+  padding: 5px 0;
+  font-size: var(--fs-xs);
+}
+.wax-auto button.primary:disabled {
+  color: var(--text);
+}
+.wax-auto .row button {
+  flex: 1 1 auto;
+}
+.wax-step {
+  margin-bottom: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 .wax-undo button {
   flex: 1;
@@ -2570,12 +2780,12 @@ a.btn-link {
   align-items: center;
   gap: 3px;
   padding: 3px 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .ant-row button.active {
-  color: #ffae73;
-  background: rgba(255, 155, 90, 0.1);
-  border-color: rgba(255, 155, 90, 0.45);
+  color: var(--text);
+  background: var(--selected);
+  border-color: var(--border-strong);
 }
 .ant-src {
   margin: -2px 0 2px;
@@ -2641,7 +2851,7 @@ a.btn-link {
   border-radius: 8px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 10px;
+  font-size: var(--fs-2xs);
   font-weight: 700;
   vertical-align: 1px;
 }
@@ -2679,9 +2889,14 @@ a.btn-link {
   stroke-width: 1;
   transition: fill 0.12s;
 }
+.tooth .hit {
+  /* (whatever state or hover colours the tooth) */
+  fill: transparent !important;
+  stroke: none !important;
+}
 .tooth text {
   fill: var(--muted);
-  font: 600 10px var(--ui-font);
+  font: 600 var(--fs-2xs) var(--ui-font);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -2768,7 +2983,7 @@ a.btn-link {
 }
 .patient-chooser .pc-scan,
 .patient-chooser .pc-files {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   line-height: 1.4;
 }
 .patient-chooser .pc-done {
@@ -2889,7 +3104,6 @@ button:disabled:hover {
 .view-reset-btn,
 .view-toggle,
 .view-tools button,
-.wax-row button,
 .wax-tabs button,
 .sa-tabs button,
 .vis-btn,
@@ -2899,7 +3113,6 @@ button:disabled:hover {
   box-shadow: none;
 }
 #rail button:active,
-.wax-row button:active,
 .popover.menu > button:active {
   transform: none;
 }
@@ -3272,7 +3485,7 @@ details.sub[open] > summary::before {
   background: #141416;
   border-top: 1px solid #000;
   box-shadow: var(--lit);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
 }
 
 /* ---- floating layers: menus, dialogs, progress ---- */
@@ -3427,7 +3640,7 @@ details.sub[open] > summary::before {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: #8a8a92;
 }
 
@@ -3459,11 +3672,12 @@ details.sub[open] > summary::before {
   }
 }
 
-/* help sheet: sections flow down balanced columns; keys set as key caps' quiet cousins */
+/* help sheet: sections flow down two balanced columns (one in a narrow window) – each wide enough
+   that most explanations take a line or two; keys set as key caps' quiet cousins */
 .help-cols {
   display: block;
-  columns: 3 250px;
-  column-gap: 28px;
+  columns: 2 420px;
+  column-gap: 36px;
   margin-top: 14px;
 }
 .help-cols section {
@@ -3471,7 +3685,7 @@ details.sub[open] > summary::before {
   margin-bottom: 18px;
 }
 .help-cols h4 {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.07em;
   padding-bottom: 6px;
   margin-bottom: 8px;
@@ -3518,7 +3732,8 @@ details.sub[open] > summary::before {
 .modal.dual-scan {
   max-width: 760px;
 }
-.dual-scan .ds-pick {
+.dual-scan .ds-pick,
+.follow-up .ds-pick {
   display: flex;
   gap: 8px;
   margin: 6px 0 4px;
@@ -3548,7 +3763,7 @@ details.sub[open] > summary::before {
   image-rendering: auto;
 }
 .dual-scan figcaption {
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
   margin-top: 4px;
 }
@@ -3639,7 +3854,7 @@ details.sub[open] > summary::before {
 .me-tools h3,
 .ds-side h3 {
   margin: 0 0 6px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .me-tools p {
   margin: 2px 0 6px;
@@ -3662,7 +3877,7 @@ details.sub[open] > summary::before {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   margin: 4px 0;
 }
 .me-size input {
@@ -3723,7 +3938,7 @@ details.sub[open] > summary::before {
 }
 .dual-big .ds-result {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: var(--fs-md);
 }
 .dual-big .ds-views {
   flex-direction: column;
@@ -3736,7 +3951,7 @@ details.sub[open] > summary::before {
 .dual-big .ds-thr-row {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--fs-sm);
 }
 .dual-big .ds-thr {
   width: 100%;
@@ -3745,7 +3960,7 @@ details.sub[open] > summary::before {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   margin: 6px 0;
 }
 .dual-big .ds-3d {
@@ -3759,7 +3974,7 @@ details.sub[open] > summary::before {
   top: 8px;
   right: 10px;
   z-index: 3;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   padding: 2px 8px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.55);
@@ -3772,7 +3987,7 @@ details.sub[open] > summary::before {
   align-items: center;
   gap: 10px;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 #loading-stall.hidden {
@@ -3789,7 +4004,7 @@ details.sub[open] > summary::before {
 .file-check .fc-steps {
   margin: 10px 0;
   padding-left: 22px;
-  font-size: 13px;
+  font-size: var(--fs-md);
   line-height: 1.7;
 }
 .file-check .fc-state {
@@ -3821,7 +4036,7 @@ details.sub[open] > summary::before {
   background: none;
   border: none;
   padding: 0 2px;
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--muted);
   text-transform: none;
   letter-spacing: 0;
@@ -3844,7 +4059,7 @@ details.sub[open] > summary::before {
   border-radius: 8px;
   background: rgba(232, 197, 71, 0.08);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   line-height: 1.45;
   text-align: center;
 }
@@ -3862,5 +4077,1144 @@ details.sub[open] > summary::before {
   padding: 6px 10px;
   border-left: 3px solid #e8c547;
   background: rgba(232, 197, 71, 0.08);
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
+}
+
+/* ---- implant library creator (src/creator/creator.ts) ---- */
+.modal.lib-creator {
+  max-width: 1500px;
+  width: 96vw;
+  height: 92vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 14px 18px 12px;
+}
+.lib-creator header {
+  gap: 12px;
+}
+.lib-creator h2 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.lc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 10px;
+}
+.lc-sep {
+  width: 1px;
+  margin: 2px 6px;
+  background: var(--border);
+}
+.lc-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(200px, 260px) minmax(0, 1fr) minmax(250px, 310px);
+  gap: 10px;
+  margin-top: 10px;
+}
+.lc-tree,
+.lc-fields {
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+  padding: 6px;
+  min-height: 0;
+}
+.lc-fields {
+  padding: 8px 12px 12px;
+}
+.lc-view {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+.lc-view .mv {
+  flex: 1;
+  cursor: grab;
+}
+.lc-legend {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  right: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.lc-legend span {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 4px 0 10px;
+}
+.lc-legend span:first-child {
+  margin-left: 0;
+}
+.lg-axis {
+  width: 16px;
+  border-top: 2px solid rgba(236, 236, 239, 0.75);
+}
+.lg-pros {
+  width: 16px;
+  border-top: 2px solid #e879f9;
+}
+.lg-plat {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #ffb81c;
+  border-radius: 50%;
+}
+.lc-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 2px 4px 2px 6px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: var(--fs-sm);
+}
+.lc-row:hover {
+  background: var(--panel-3);
+}
+.lc-row.sel {
+  background: var(--selected);
+}
+.lc-r {
+  font-weight: 600;
+  margin-top: 4px;
+}
+.lc-s {
+  padding-left: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+.lc-z,
+.lc-a {
+  padding-left: 30px;
+  color: var(--muted);
+}
+.lc-row.sel.lc-z,
+.lc-row.sel.lc-a {
+  color: var(--text);
+}
+.lc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lc-kind {
+  font-size: var(--fs-2xs);
+  letter-spacing: 0.04em;
+  color: #8cb4e6;
+  border: 1px solid #3d4b5c;
+  border-radius: 3px;
+  padding: 0 3px;
+}
+.lc-flag {
+  color: #ffb86b;
+  font-weight: 700;
+  padding: 0 4px;
+}
+.lc-tools {
+  display: none;
+  gap: 2px;
+}
+.lc-row:hover .lc-tools,
+.lc-row.sel .lc-tools {
+  display: inline-flex;
+}
+.lc-tools button {
+  padding: 0 6px;
+  line-height: 18px;
+  font-size: var(--fs-xs);
+}
+.lc-add {
+  display: flex;
+  gap: 4px;
+  margin: 10px 2px 4px;
+}
+.lc-add button {
+  flex: 1;
+  font-size: var(--fs-xs);
+}
+.lc-empty {
+  padding: 8px;
+}
+.lc-empty p {
+  margin: 0 0 8px;
+}
+.lc-empty button {
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+}
+.lc-fields h3 {
+  margin: 2px 0 8px;
+  font-size: var(--fs-md);
+}
+.lc-fields h4 {
+  margin: 14px 0 6px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.lc-fields p {
+  margin: 6px 0;
+  line-height: 1.45;
+}
+.lc-f {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 5px 0;
+  font-size: var(--fs-sm);
+}
+.lc-f > span:first-child {
+  flex: 0 0 auto;
+  min-width: 52px;
+  color: var(--muted);
+}
+.lc-f input[type='text'],
+.lc-f select {
+  flex: 1;
+  min-width: 0;
+}
+.lc-num {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.lc-num input {
+  width: 100%;
+  min-width: 0;
+}
+.lc-num i {
+  font-style: normal;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.lc-pair,
+.lc-trio {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 10px;
+}
+.lc-trio {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.lc-pair .lc-f,
+.lc-trio .lc-f {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+}
+.lc-pair .lc-f > span:first-child,
+.lc-trio .lc-f > span:first-child {
+  min-width: 0;
+  font-size: var(--fs-xs);
+}
+.lc-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 5px 0;
+  font-size: var(--fs-sm);
+}
+.lc-fits {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 6px 22px;
+  font-size: var(--fs-sm);
+}
+.lc-fits.dim {
+  opacity: 0.5;
+}
+.lc-fits label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.lc-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.lc-measure {
+  width: 100%;
+  border-collapse: collapse;
+}
+.lc-measure td {
+  padding: 2px 0;
+  color: var(--muted);
+}
+.lc-measure td:last-child {
+  text-align: right;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.lc-warn {
+  color: #ffb86b;
+  border-left: 2px solid #ffb86b;
+  padding-left: 8px;
+}
+.lc-warn-inline {
+  color: #ffb86b;
+}
+.lc-source {
+  margin-top: 12px !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lc-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.lc-progress.warn {
+  color: #ffb86b;
+}
+.lc-progress .lib-progress {
+  flex: 0 0 220px;
+  margin: 0;
+}
+.lib-creator footer {
+  margin-top: 10px;
+  flex-wrap: nowrap;
+}
+.lc-notice {
+  margin: 0;
+  color: var(--muted);
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+.lc-notice b {
+  color: var(--text);
+}
+.lc-summary {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.app-choose {
+  max-width: 520px;
+}
+.choose-all {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: var(--fs-sm);
+}
+@media (max-width: 1180px) {
+  .lc-body {
+    grid-template-columns: 210px minmax(0, 1fr) 262px;
+  }
+}
+
+/* ---- guide tube (Implants panel; src/ui/tubePanel.ts) ---- */
+.tube-fields {
+  margin-top: 6px;
+}
+.tube-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: var(--fs-sm);
+}
+.tube-grid .num-unit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+.tube-grid input,
+.tube-grid .num-unit select {
+  width: 62px;
+}
+.tube-grid > select {
+  min-width: 0;
+  max-width: 150px;
+}
+#tube-sleeve-info {
+  margin-top: 6px;
+}
+.tube-explain {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 6px;
+}
+.tube-explain p {
+  margin: 0;
+  line-height: 1.4;
+}
+.tube-diagram {
+  flex: none;
+  width: 52px;
+  height: 74px;
+}
+.td-tube {
+  fill: rgba(255, 146, 92, 0.35);
+  stroke: rgb(255, 146, 92);
+  stroke-width: 1.2;
+}
+.td-bore {
+  fill: var(--panel);
+}
+.td-axis {
+  stroke: var(--muted);
+  stroke-width: 0.8;
+  stroke-dasharray: 2 2;
+}
+.td-imp {
+  fill: rgba(64, 214, 128, 0.35);
+  stroke: rgb(64, 214, 128);
+  stroke-width: 1.2;
+}
+.td-plat {
+  stroke: var(--text);
+  stroke-width: 1.2;
+}
+.td-dim,
+.td-ext {
+  stroke: var(--text);
+  stroke-width: 1;
+}
+.td-ext {
+  stroke-dasharray: 2 1.5;
+}
+.td-arrow {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 1;
+}
+.td-txt {
+  fill: var(--muted);
+  font: 8px var(--ui-font);
+}
+#tube-warn {
+  margin: 6px 0 0;
+}
+.lc-kind-sl {
+  color: #c8d0dc;
+  border-color: #4a5260;
+}
+.lg-tube {
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(255, 146, 92, 0.9);
+  border-radius: 50%;
+}
+
+/* ---- anchor pins (Implants panel; src/ui/pinPanel.ts) ---- */
+.pin-box {
+  margin: 6px 0;
+}
+.pin-note {
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+#pin-warn {
+  margin-top: 6px;
+}
+.pin-hidden {
+  display: none !important;
+}
+.pin-tag {
+  font-size: var(--fs-2xs);
+  color: rgb(176, 156, 255);
+  border: 1px solid rgba(176, 156, 255, 0.5);
+  border-radius: 3px;
+  padding: 0 3px;
+  margin-right: 5px;
+}
+.lc-kind-pin {
+  color: rgb(176, 156, 255);
+  border-color: rgba(176, 156, 255, 0.45);
+}
+/* three numbers to a row: their unit is in the label */
+.lc-trio .lc-num i {
+  display: none;
+}
+
+/* ---- surgical guide (guide designer; src/guide/designer.ts) ---- */
+.guide-path {
+  margin: 6px 0;
+}
+.guide-members {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0 8px;
+}
+.guide-members .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.guide-members .swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.guide-tools {
+  margin: 4px 0;
+}
+.guide-list {
+  list-style: none;
+  margin: 2px 0 6px;
+  padding: 0;
+  font-size: var(--fs-sm);
+}
+.guide-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
+}
+.guide-list li button {
+  padding: 0 6px;
+  min-height: 20px;
+}
+#guide-status.error-text {
+  color: var(--danger, #ff8a8a);
+}
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0 2px;
+  min-height: 0;
+  color: var(--accent, #7cc4ff);
+  text-decoration: underline;
+  font-size: inherit;
+  cursor: pointer;
+}
+.guide-types {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+.guide-type-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+}
+.guide-type-btn span {
+  white-space: normal;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.guide-type-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 0 8px;
+}
+.seg-toggle {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.seg-toggle button {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  padding: 3px 12px;
+  min-height: 24px;
+}
+.seg-toggle button + button {
+  border-left: 1px solid var(--border);
+}
+.seg-toggle button.active {
+  background: var(--accent);
+  color: var(--bg, #111);
+}
+.guide-finish-tools {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 4px 0;
+}
+.guide-finish-tools button {
+  padding: 4px 2px;
+}
+
+/* the designer's steps: a numbered row, one step's controls at a time, Back / Next */
+.guide-steps {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 3px;
+  margin: 2px 0 8px;
+  padding: 0;
+  counter-reset: gstep;
+}
+.guide-steps li {
+  counter-increment: gstep;
+}
+.guide-steps button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 3px 0 4px;
+  min-height: 0;
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.guide-steps button::before {
+  content: counter(gstep);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.guide-steps button.done {
+  color: var(--text);
+}
+.guide-steps button.active {
+  background: var(--selected);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.guide-step-title {
+  font-size: var(--fs-md);
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.guide-step {
+  display: none;
+}
+.guide-step.on {
+  display: block;
+}
+.guide-step .tube-grid {
+  margin: 6px 0;
+}
+#guide-body.kind-frame .shell-only {
+  display: none;
+}
+.guide-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 10px 0 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.guide-nav button {
+  min-width: 76px;
+}
+.guide-shows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--muted);
+}
+.guide-shows .check {
+  margin: 0;
+}
+#guide-build-status.error-text,
+#guide-tube-notes .error-text,
+#guide-design-notes .error-text {
+  color: var(--danger);
+}
+.guide-tools button.active,
+.guide-finish-tools button.active {
+  background: var(--chosen, var(--selected));
+}
+
+/* ---- surgical guide: export (sleeve offsets) and calibration piece ---- */
+.modal.guide-export,
+.modal.guide-cal {
+  max-width: 680px;
+}
+.gx-notice {
+  margin: 8px 0;
+}
+.gx-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.gx-table th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+.gx-table td {
+  padding: 6px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+.gx-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.gx-table input.gx-off {
+  width: 76px;
+  text-align: right;
+}
+.gx-table input.invalid,
+.gc-row input.invalid {
+  border-color: var(--danger);
+}
+.gx-sets,
+.gc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0 4px;
+}
+.gx-sets select,
+.gx-sets input {
+  min-width: 0;
+}
+.gx-sets input[type='text'] {
+  flex: 1 1 140px;
+}
+.gc-row label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gc-row input[type='number'] {
+  width: 72px;
+}
+.guide-export-row {
+  margin-top: 8px;
+}
+
+/* the Testing module: its lock screen and its tools */
+.testing-lock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 4px;
+}
+.testing-lock-title {
+  margin: 0;
+  font-weight: 600;
+}
+.testing-lock form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.testing-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 10px;
+}
+.testing-head button {
+  padding: 3px 9px;
+  min-height: 26px;
+}
+#gingiva-main .wide {
+  width: 100%;
+  margin: 4px 0;
+}
+.gingiva-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.gingiva-row select {
+  min-width: 0;
+  width: 100%;
+}
+#gingiva-follow-box {
+  align-items: start;
+}
+#gingiva-follow .check {
+  display: flex;
+  margin: 1px 0;
+  overflow-wrap: anywhere;
+}
+#gingiva-busy {
+  margin: 6px 0;
+}
+.gingiva-fits {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.gingiva-fits b {
+  display: block;
+}
+.gingiva-fits .poor {
+  color: var(--warn, #f0b35a);
+}
+.gingiva-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 6px 0;
+}
+.gingiva-pad button {
+  min-width: 0;
+  padding: 5px 0;
+  font-size: var(--fs-xs);
+}
+.gingiva-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+}
+
+/* the safety margin round the implants (Implants panel) */
+.safety-row {
+  align-items: center;
+}
+.safety-row .num-unit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.safety-row input[type='number'] {
+  width: 4.5em;
+}
+
+/* ---- the Windows app ---- */
+/* (everything is installed with it: no offline download, no browser install) */
+body.desktop-app #settings-desktop,
+body.desktop-app #settings-offline {
+  display: none;
+}
+/* a new version is available: a note in the corner, until Download or Later */
+.update-note {
+  position: fixed;
+  right: 16px;
+  bottom: 40px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+.update-note .un-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.update-note .un-text .muted {
+  font-size: var(--fs-sm);
+}
+.update-note .un-actions {
+  display: flex;
+  gap: 8px;
+}
+.update-note .un-later {
+  margin-left: auto;
+}
+
+/* ---- the Windows app, offered on the website ---- */
+/* (told once, at the first start: bottom left, over the side panel – the start screen's notice stays in view) */
+.update-note.winapp-intro {
+  right: auto;
+  left: 72px;
+  width: 300px;
+  max-width: calc(100vw - 88px);
+}
+.install-help .winapp-points {
+  margin: 8px 0 14px;
+  padding-left: 20px;
+}
+.install-help .winapp-get {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 4px 0 6px;
+}
+.install-help a.winapp-dl {
+  display: inline-block;
+  padding: 8px 16px;
+  border-radius: 7px;
+  background: var(--titanium);
+  color: #111113;
+  font-weight: 600;
+  text-decoration: none;
+  word-break: normal;
+  box-shadow: inset 0 1px 0 #fff, 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+.install-help a.winapp-dl:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #f0f0f3 55%, #dcdce1 100%);
+}
+.start-winapp {
+  margin: -16px 0 0; /* a pair with the note above it */
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  color: #a6a6ae;
+}
+.start-winapp button {
+  padding: 3px 10px;
+}
+@media (max-height: 760px) {
+  .start-screen {
+    gap: 18px;
+  }
+  .start-winapp {
+    margin-top: -10px;
+  }
+}
+
+/* ---- timeline: the CBCTs of one patient (the strip above the views: timelineBar.css) ---- */
+#tl-keys kbd,
+.fu-help kbd {
+  display: inline-block;
+  min-width: 17px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--panel-2);
+  color: var(--text);
+  font: var(--fs-xs)/15px var(--ui-font);
+  text-align: center;
+}
+#panel-timeline.drop-here {
+  outline: 2px dashed var(--border-strong);
+  outline-offset: -4px;
+}
+#tl-list .tl-item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.4;
+}
+#tl-list .tl-item .name {
+  font-weight: 600;
+}
+#tl-list .tl-rulers {
+  color: #ffe14d;
+  font-size: var(--fs-xs);
+}
+.tl-warn {
+  color: #ffb86b;
+}
+#tl-edit .row {
+  flex-wrap: wrap;
+}
+
+/* adding a CBCT: where from, which jaw */
+.modal.follow-up {
+  max-width: 600px;
+}
+.fu-jaws {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+.fu-jaws button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  padding: 14px 10px 12px;
+  white-space: normal;
+  line-height: 1.35;
+}
+.fu-jaws button svg {
+  width: 92px;
+  height: 86px;
+  opacity: 0.85;
+}
+.fu-jaws button b {
+  font-size: 14px;
+}
+.fu-jaws button span {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.fu-warn {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 184, 107, 0.4);
+  border-radius: 8px;
+  color: #ffb86b;
+  line-height: 1.45;
+}
+.fu-dates {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 12px;
+  margin: 8px 0;
+}
+.fu-studies {
+  list-style: none;
+  margin: 10px 0;
+  padding: 0;
+}
+.fu-studies label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 4px;
+}
+
+/* exporting the aligned CBCTs */
+#btn-tl-export {
+  align-self: flex-start;
+  margin: 4px 0 10px;
+}
+.et-how {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+}
+.export-timeline label.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.et-how .muted,
+.et-who .muted {
+  display: block;
+  font-size: var(--fs-sm);
+}
+.et-area {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 26px;
+}
+.et-area.off {
+  opacity: 0.45;
+}
+.et-who {
+  margin-bottom: 14px;
+}
+.export-timeline footer {
+  align-items: center;
+}
+
+/* the alignment window (its frame: .scan-align) */
+.fu-window .sa-tabs {
+  align-items: center;
+}
+.fu-busy .bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--field);
+  overflow: hidden;
+}
+.fu-busy .bar > div {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+}
+.fu-panes {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.fu-pane {
+  position: relative;
+  min-width: 0;
+  background: #000;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+  touch-action: none;
+  cursor: move;
+}
+.fu-pane.turn {
+  cursor: grab;
+}
+.fu-pane canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.fu-busy {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  background: rgba(11, 11, 12, 0.72);
+}
+.fu-busy .bar {
+  width: 260px;
+}
+.fu-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.fu-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin: 0 4px 0 8px;
+  vertical-align: -1px;
+}
+#fu-result.warn {
+  color: #ffb86b;
+}
+.scan-align.fu-window footer {
+  gap: 16px;
+}
+.scan-align.fu-window #fu-result {
+  flex: 1;
+  line-height: 1.45;
 }

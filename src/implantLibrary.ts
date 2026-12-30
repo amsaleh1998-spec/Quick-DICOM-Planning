@@ -6,8 +6,14 @@
 //
 // Mesh coordinates: the implant platform at the origin, the axis along z, coronal = +z, the apex at
 // z = -len. Parts above the platform (tissue-level collars, ball heads) have z > 0 up to `top`.
+//
+// Abutments (format version 2, src/libraryFormat.ts): a system may hold abutments, each seated in
+// the connection in that same frame, fitting all of the system's sizes or some of them, with its
+// prosthetic axis (where the screw channel opens, and its direction). They are loaded with the
+// system's implants.
 
 import { Vec3, cross, normalize, perpendicular, scale } from './math';
+import { AbutmentEntry, FORMAT_VERSION, LIBRARY_FORMAT, PinEntry, SleeveEntry, decodeSystem } from './libraryFormat';
 import { isZip, readZip } from './zip';
 
 export interface LibSize {
@@ -23,16 +29,26 @@ export interface LibSize {
   apex: number;
   top: number;
 }
+/** An abutment of a system (see src/libraryFormat.ts). */
+export type LibAbutment = AbutmentEntry;
+/** A guide sleeve of a system (format 3, see src/libraryFormat.ts). */
+export type LibSleeve = SleeveEntry;
 export interface LibSystem {
   name: string;
   file: string;
   /** size of the system file (bytes) */
   bytes?: number;
   sizes: LibSize[];
+  /** format version 2: abutments seated in the system's connection */
+  abutments?: LibAbutment[];
+  /** format version 3: guide sleeves */
+  sleeves?: LibSleeve[];
 }
 export interface LibBrand {
   name: string;
   systems: LibSystem[];
+  /** format version 3: anchor pins with their sleeves */
+  pins?: PinEntry[];
 }
 export interface ImplantIndex {
   /** library version: goes up with every update of the library */
@@ -69,6 +85,10 @@ export interface ImplantModel {
 }
 
 export const modelId = (brand: string, system: string, label: string) => `${brand} / ${system} / ${label}`;
+/** An abutment's id: "Range / System / abutment: name". */
+export const abutmentId = (brand: string, system: string, name: string) => `${brand} / ${system} / abutment: ${name}`;
+/** A sleeve's id: "Range / System / sleeve: name". */
+export const sleeveId = (brand: string, system: string, name: string) => `${brand} / ${system} / sleeve: ${name}`;
 
 let index: ImplantIndex | null = null;
 let indexLoading: Promise<ImplantIndex> | null = null;
@@ -87,7 +107,9 @@ const INDEX_KEY = BASE + 'index.json';
 /** Written last into a store: a store without it is an unfinished import. */
 const META_KEY = BASE + '__installed.json';
 const hasCaches = () => typeof caches !== 'undefined';
-const abs = (u: string) => new URL(u, location.href).href;
+// (the Windows app's page is app://quickdicom/, and the browser's cache storage takes http(s) keys
+// only: there they are made under the website's address – names in the store, never fetched)
+const abs = (u: string) => new URL(u, location.protocol === 'app:' ? 'https://quickdicom.app/' : location.href).href;
 
 /** The imported library in use (null: none – generic implants only). */
 let local: { meta: InstalledLibrary; store: string } | null = null;
@@ -138,7 +160,9 @@ export async function readLibraryFile(file: File): Promise<LibraryFile> {
   } catch {
     throw new Error(`“${file.name}” is not an implant library file.`);
   }
-  if (!raw || index.format !== 'qdp-implant-library' || !Array.isArray(index.brands)) throw new Error(`“${file.name}” is not an implant library file.`);
+  if (!raw || index.format !== LIBRARY_FORMAT || !Array.isArray(index.brands)) throw new Error(`“${file.name}” is not an implant library file.`);
+  if ((index as { version?: number }).version !== undefined && (index as { version?: number }).version! > FORMAT_VERSION)
+    throw new Error(`“${file.name}” was made by a newer version of Quick DICOM Planning – update the app (reload the page) to import it.`);
   for (const b of index.brands) for (const s of b.systems) if (!entries.has(s.file)) throw new Error(`The library file is incomplete: ${b.name} / ${s.name} is missing.`);
   return { index, summary: summarize(index), files: entries, name: file.name };
 }
@@ -168,6 +192,23 @@ export async function installLibrary(lib: LibraryFile, onProgress: (f: number) =
   local = { meta, store };
   useIndex(lib.index);
   return meta;
+}
+
+/** The library imported into this browser, as its file's contents (to edit it in the library creator). */
+export async function installedLibraryFile(): Promise<LibraryFile | null> {
+  if (!local || !hasCaches()) return null;
+  const cache = await caches.open(local.store);
+  const ir = await cache.match(abs(INDEX_KEY));
+  if (!ir) return null;
+  const ix = (await ir.json()) as ImplantIndex;
+  const files = new Map<string, Uint8Array>();
+  for (const b of ix.brands)
+    for (const s of b.systems) {
+      const r = await cache.match(abs(BASE + s.file));
+      if (!r) throw new Error(`The imported library is incomplete: ${b.name} / ${s.name} is missing – import its file again.`);
+      files.set(s.file, new Uint8Array(await r.arrayBuffer()));
+    }
+  return { index: ix, summary: summarize(ix), files, name: local.meta.file ?? 'implant library' };
 }
 
 /** Remove the imported library from this browser: generic implants only, until one is imported again. */
@@ -217,6 +258,70 @@ export function setImplantIndex(ix: ImplantIndex) {
   index = ix;
 }
 
+/** Brand, system and abutment of an abutment id (catalogue loaded). */
+export function findAbutment(id: string): { brand: LibBrand; system: LibSystem; abutment: LibAbutment } | null {
+  if (!index) return null;
+  for (const brand of index.brands)
+    for (const system of brand.systems)
+      for (const abutment of system.abutments ?? []) if (abutmentId(brand.name, system.name, abutment.name) === id) return { brand, system, abutment };
+  return null;
+}
+
+/** The library abutments that fit an implant model (its system's, for all its sizes or its own). */
+export function abutmentsFor(modelIdOf: string): { id: string; abutment: LibAbutment }[] {
+  const f = findModel(modelIdOf);
+  if (!f) return [];
+  return (f.system.abutments ?? [])
+    .filter((a) => !a.sizes || a.sizes.includes(f.size.label))
+    .map((abutment) => ({ id: abutmentId(f.brand.name, f.system.name, abutment.name), abutment }));
+}
+
+/** Brand, system and sleeve of a sleeve id (catalogue loaded). */
+export function findSleeve(id: string): { brand: LibBrand; system: LibSystem; sleeve: LibSleeve } | null {
+  if (!index) return null;
+  for (const brand of index.brands)
+    for (const system of brand.systems)
+      for (const sleeve of system.sleeves ?? []) if (sleeveId(brand.name, system.name, sleeve.name) === id) return { brand, system, sleeve };
+  return null;
+}
+
+/** A pin's id: "Range / pin: name"; its sleeve's: "Range / pin: name / sleeve". */
+export const pinId = (brand: string, name: string) => `${brand} / pin: ${name}`;
+export const pinSleeveId = (pin: string) => `${pin} / sleeve`;
+
+/** The library's anchor pins. */
+export function libraryPins(): { id: string; brand: string; pin: PinEntry }[] {
+  return (index?.brands ?? []).flatMap((b) => (b.pins ?? []).map((pin) => ({ id: pinId(b.name, pin.name), brand: b.name, pin })));
+}
+export const findPin = (id: string) => libraryPins().find((p) => p.id === id) ?? null;
+
+/** Any sleeve by id: a system's, or an anchor pin's (as a sleeve fitting that pin). */
+export function anySleeve(id: string): LibSleeve | null {
+  const s = findSleeve(id);
+  if (s) return s.sleeve;
+  const p = libraryPins().find((x) => pinSleeveId(x.id) === id);
+  return p ? { name: p.pin.sleeve.name, sizes: null, inner: p.pin.sleeve.inner, outer: p.pin.sleeve.outer, height: p.pin.sleeve.height, offsets: p.pin.sleeve.offsets } : null;
+}
+
+/** Every sleeve of the library: the systems' (for implants) and the anchor pins' (calibration pieces). */
+export function allLibrarySleeves(): { id: string; label: string; kind: 'implant' | 'pin'; inner: number; outer: number; height: number }[] {
+  const out: { id: string; label: string; kind: 'implant' | 'pin'; inner: number; outer: number; height: number }[] = [];
+  for (const brand of index?.brands ?? [])
+    for (const system of brand.systems)
+      for (const v of system.sleeves ?? []) out.push({ id: sleeveId(brand.name, system.name, v.name), label: `${brand.name} ${system.name}: ${v.name}`, kind: 'implant', inner: v.inner, outer: v.outer, height: v.height });
+  for (const p of libraryPins()) out.push({ id: pinSleeveId(p.id), label: `${p.brand} pin ${p.pin.name}: ${p.pin.sleeve.name}`, kind: 'pin', inner: p.pin.sleeve.inner, outer: p.pin.sleeve.outer, height: p.pin.sleeve.height });
+  return out;
+}
+
+/** The library sleeves that fit an implant model (its system's, for all its sizes or its own). */
+export function sleevesFor(modelIdOf: string): { id: string; sleeve: LibSleeve }[] {
+  const f = findModel(modelIdOf);
+  if (!f) return [];
+  return (f.system.sleeves ?? [])
+    .filter((v) => !v.sizes || v.sizes.includes(f.size.label))
+    .map((sleeve) => ({ id: sleeveId(f.brand.name, f.system.name, sleeve.name), sleeve }));
+}
+
 /** Brand, system and size of a model id (catalogue loaded). */
 export function findModel(id: string): { brand: LibBrand; system: LibSystem; size: LibSize } | null {
   if (!index) return null;
@@ -234,27 +339,21 @@ const systemLoads = new Map<string, Promise<void>>();
 const failed = new Map<string, number>();
 const RETRY_MS = 15_000;
 
-/** Parse a system file (the decompressed binary) into meshes by model id. */
+/**
+ * Parse a system file (the decompressed binary) into meshes by id, in the platform frame: its
+ * implant sizes (model ids) and, format version 2, its abutments (abutment ids).
+ */
 export function parseSystem(buf: ArrayBuffer): Map<string, LibMesh> {
-  const dv = new DataView(buf);
-  const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
-  if (magic !== 'QDPI') throw new Error('Not an implant library file');
-  const hlen = dv.getUint32(8, true);
-  const h = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 12, hlen))) as {
-    brand: string;
-    system: string;
-    quant: number;
-    sizes: (LibSize & { nv: number; nt: number; offset: number })[];
-  };
-  const base = 12 + hlen;
+  const d = decodeSystem(buf);
   const out = new Map<string, LibMesh>();
-  for (const s of h.sizes) {
-    const q = new Int16Array(buf.slice(base + s.offset, base + s.offset + s.nv * 6));
-    const pos = new Float32Array(s.nv * 3);
-    for (let i = 0; i < s.nv * 3; i++) pos[i] = q[i] / h.quant - (i % 3 === 2 ? s.zp : 0);
-    const ix = new Uint16Array(buf.slice(base + s.offset + s.nv * 6, base + s.offset + s.nv * 6 + s.nt * 6));
-    out.set(modelId(h.brand, h.system, s.label), { pos, idx: Uint32Array.from(ix) });
+  for (const s of d.sizes) {
+    const pos = s.mesh.pos;
+    for (let i = 2; i < pos.length; i += 3) pos[i] -= s.entry.zp;
+    out.set(modelId(d.brand, d.system, s.entry.label), { pos, idx: Uint32Array.from(s.mesh.idx) });
   }
+  for (const a of d.abutments) out.set(abutmentId(d.brand, d.system, a.entry.name), { pos: a.mesh.pos, idx: Uint32Array.from(a.mesh.idx) });
+  // sleeves with a shape (in their own frame: axis z, bottom at z = 0)
+  for (const v of d.sleeves) if (v.mesh) out.set(sleeveId(d.brand, d.system, v.entry.name), { pos: v.mesh.pos, idx: Uint32Array.from(v.mesh.idx) });
   return out;
 }
 
@@ -289,11 +388,11 @@ export function loadSystem(system: LibSystem): Promise<void> {
   return p;
 }
 
-/** The mesh of a model if loaded; otherwise starts loading it (and returns null for now). */
+/** The mesh of a model or abutment if loaded; otherwise starts loading it (and returns null for now). */
 export function meshOf(id: string): LibMesh | null {
   const m = meshes.get(id);
   if (m) return m;
-  const f = findModel(id);
+  const f = findModel(id) ?? findAbutment(id) ?? findSleeve(id);
   if (f && performance.now() - (failed.get(f.system.file) ?? -Infinity) > RETRY_MS) void loadSystem(f.system).catch(() => {});
   return null;
 }
@@ -305,7 +404,7 @@ export function meshOf(id: string): LibMesh | null {
  */
 export function libraryShape(id: string): 'mesh' | 'pending' | 'none' {
   if (meshOf(id)) return 'mesh';
-  const f = findModel(id);
+  const f = findModel(id) ?? findAbutment(id) ?? findSleeve(id);
   if (!f) return 'none';
   return performance.now() - (failed.get(f.system.file) ?? -Infinity) > RETRY_MS ? 'pending' : 'none';
 }
@@ -342,6 +441,36 @@ export function meshWorld(owner: object, m: LibMesh, platform: Vec3, axis: Vec3)
   }
   worldCache.set(owner, { key, m, pos: out });
   return out;
+}
+
+/** A mesh's frame in the world: origin and the images of its x, y and z axes. */
+export interface MeshFrame {
+  o: Vec3;
+  e1: Vec3;
+  e2: Vec3;
+  e3: Vec3;
+}
+/** World vertices of a library mesh in a given frame (cached per owner and frame) – abutments. */
+const frameCache = new WeakMap<object, { key: string; m: LibMesh; pos: Float32Array }>();
+export function meshInFrame(owner: object, m: LibMesh, f: MeshFrame): Float32Array {
+  const key = [f.o, f.e1, f.e2, f.e3].map((v) => v.join(',')).join('|');
+  const c = frameCache.get(owner);
+  if (c && c.key === key && c.m === m) return c.pos;
+  const p = m.pos;
+  const out = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 3) {
+    const x = p[i], y = p[i + 1], z = p[i + 2];
+    for (let k = 0; k < 3; k++) out[i + k] = f.o[k] + f.e1[k] * x + f.e2[k] * y + f.e3[k] * z;
+  }
+  frameCache.set(owner, { key, m, pos: out });
+  return out;
+}
+
+/** Largest distance of a mesh's vertices from its z axis (mm). */
+export function meshRadius(m: LibMesh): number {
+  let r = 0;
+  for (let i = 0; i < m.pos.length; i += 3) r = Math.max(r, Math.hypot(m.pos[i], m.pos[i + 1]));
+  return r;
 }
 
 // ---- sizes -----------------------------------------------------------------------------------

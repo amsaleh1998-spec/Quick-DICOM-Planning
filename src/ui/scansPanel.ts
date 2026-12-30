@@ -2,11 +2,15 @@
 
 import { readMeshFile } from '../meshio';
 import { SCAN_KINDS, Scan, ScanKind, createScan, placementLabel } from '../scans';
-import { showAlignment, showPlacement } from '../alignUi';
 import { showExportStl } from '../exportStl';
 import { $, app, fromHex, hideLoading, rgbCss, setList, setStatus, showLoading, toHex, escapeHtml } from './shell';
 import { exportHooks } from './save';
-import { editMesh } from './meshEditor';
+import { feature, retryable, withFeature } from './lazy';
+
+// loaded when first used (not with the page)
+const alignment = retryable(() => import('../alignUi'));
+const meshEditor = retryable(() => import('./meshEditor'));
+const dualScan = retryable(() => import('./dualScanUi'));
 
 const scanList = $('scan-list');
 const scanInput = $<HTMLInputElement>('scan-input');
@@ -32,6 +36,12 @@ scanInput.onchange = async () => {
   await importScans(files);
 };
 
+/**
+ * Set by a tool that places scans itself (Testing → Align without teeth): it takes a new scan in, and
+ * the question how to place it is not asked. False: not open.
+ */
+export const scanTaker: { take: (s: Scan) => boolean } = { take: () => false };
+
 /** Read STL / PLY / OBJ files and ask how to place each one. */
 export async function importScans(files: File[]) {
   for (const f of files) {
@@ -40,12 +50,13 @@ export async function importScans(files: File[]) {
       await new Promise((r) => setTimeout(r, 0));
       const mesh = await readMeshFile(f);
       const scan = createScan(f.name, mesh);
+      const taken = scanTaker.take(scan);
       app.scans.push(scan);
       app.activeScanId = scan.id;
       hideLoading();
       app.changed();
       setStatus(`${f.name}: ${(mesh.idx.length / 3).toLocaleString()} triangles${mesh.col ? ', with colours' : ''}`);
-      showPlacement(app, scan, alignHooks);
+      if (!taken) withFeature('scan alignment', alignment, (m) => m.showPlacement(app, scan, alignHooks));
     } catch (e) {
       console.error(e);
       setStatus(`${f.name}: ${(e as Error).message}`, true);
@@ -54,6 +65,35 @@ export async function importScans(files: File[]) {
     }
   }
 }
+
+// the demo phantom's made-up lower-jaw scan (for trying the surgical guide without a real scan)
+const demoJaw = retryable(() => import('../demoJaw'));
+export const DEMO_SCAN_FILE = 'demo-lower-jaw.stl';
+const isDemo = () => app.vol?.info.source === 'Demo phantom';
+/** Add the demo's lower-jaw scan (once), aligned; resolves to its id. */
+export async function addDemoScan(): Promise<number | null> {
+  if (!isDemo()) return null;
+  const had = app.scans.find((s) => s.fileName === DEMO_SCAN_FILE);
+  if (had) return had.id;
+  showLoading('Making the demo scan…', 0.3);
+  try {
+    const m = await feature('the demo scan', demoJaw);
+    const jaw = await m.demoLowerJaw();
+    const scan = createScan(DEMO_SCAN_FILE, { pos: jaw.pos, idx: jaw.idx, col: null }, 'lower');
+    Object.assign(scan, { name: 'Lower jaw (demo)', transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], placement: { method: 'original' } });
+    app.scans.push(scan);
+    app.activeScanId = scan.id;
+    app.changed();
+    setStatus(`Demo lower-jaw scan added: ${(jaw.idx.length / 3).toLocaleString('en')} triangles, aligned.`);
+    return scan.id;
+  } catch (e) {
+    setStatus((e as Error).message, true);
+    return null;
+  } finally {
+    hideLoading();
+  }
+}
+$('btn-demo-scan').onclick = () => void addDemoScan();
 
 scanName.oninput = () => {
   const s = activeScan();
@@ -90,20 +130,30 @@ scanVcol.onchange = () => {
 };
 $('btn-scan-align').onclick = () => {
   const s = activeScan();
-  if (s) showAlignment(app, s, alignHooks);
+  if (s) withFeature('scan alignment', alignment, (m) => m.showAlignment(app, s, alignHooks));
 };
 $('btn-scan-place').onclick = () => {
   const s = activeScan();
-  if (s) showPlacement(app, s, alignHooks);
+  if (s) withFeature('scan alignment', alignment, (m) => m.showPlacement(app, s, alignHooks));
 };
 $('btn-scan-mesh').onclick = async () => {
   const s = activeScan();
   if (!s) return;
-  const edited = await editMesh(s.mesh, { title: `Edit mesh – ${s.name}`, color: s.color, okLabel: 'Apply' });
+  const m = await feature('the mesh editor', meshEditor).catch(() => null);
+  if (!m) return;
+  const edited = await m.editMesh(s.mesh, { title: `Edit mesh – ${s.name}`, color: s.color, okLabel: 'Apply' });
   if (!edited || edited === s.mesh) return;
   s.mesh = edited;
   app.changed();
   setStatus(`“${s.name}” edited: ${(edited.idx.length / 3).toLocaleString()} triangles – Ctrl+Z undoes it.`);
+};
+// the dual scan protocol (a denture CBCT placed by its markers)
+$('btn-dual-scan').onclick = () => {
+  if (!app.vol) {
+    setStatus('Open the patient’s CBCT (with the denture in the mouth) first – the denture is placed in it.', true);
+    return;
+  }
+  withFeature('the dual scan', dualScan, (m) => m.openDualScan());
 };
 $('btn-scan-export').onclick = () => {
   const s = activeScan();
@@ -147,6 +197,8 @@ export function refreshScanUi() {
   const s = activeScan();
   $('scan-edit').classList.toggle('hidden', !s);
   $('btn-scan-import').toggleAttribute('disabled', !app.vol);
+  $('demo-scan-box').classList.toggle('hidden', !isDemo());
+  $('btn-demo-scan').toggleAttribute('disabled', app.scans.some((x) => x.fileName === DEMO_SCAN_FILE));
   if (!s) return;
   if (document.activeElement !== scanName) scanName.value = s.name;
   if (document.activeElement !== scanColor) scanColor.value = toHex(s.color);

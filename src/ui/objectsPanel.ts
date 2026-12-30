@@ -2,7 +2,10 @@
 // (bone, segments, intraoral scans, waxup, implants, abutments, prosthetic axes, nerves). The list
 // can be hidden to a thin strip and made wider or narrower; both are remembered.
 
+import { isToothClass, jawOfClass } from '../ai/aiClasses';
+import type { Segment } from '../segment';
 import { $, EYE, EYE_OFF, app, escapeHtml, rgbCss } from './shell';
+import { GUIDE_COLOR, PASSIVE_COLOR, UNDERCUT_COLOR } from '../guide/guidePlan';
 
 const KEY = 'qdp.objects';
 const MIN_W = 180;
@@ -34,28 +37,47 @@ const panel = $('objects');
 const groups = $('obj-groups');
 const toggle = $<HTMLButtonElement>('obj-toggle');
 
+// In a narrow window (under NARROW px) the list starts hidden, leaving the views the room; shown
+// there, it stays shown until the window is wide again (not remembered: the choice for wide windows is).
+const NARROW = 1280;
+let narrowOpen = false;
+const narrow = () => window.innerWidth < NARROW;
+const isOpen = () => (narrow() ? narrowOpen : state.open);
+
 function layout() {
-  panel.classList.toggle('collapsed', !state.open);
-  panel.style.width = state.open ? `${state.width}px` : '';
-  toggle.title = state.open ? 'Hide the objects list' : 'Show the objects list';
-  toggle.setAttribute('aria-expanded', String(state.open));
+  const open = isOpen();
+  panel.classList.toggle('collapsed', !open);
+  panel.style.width = open ? `${state.width}px` : '';
+  toggle.title = open ? 'Hide the objects list' : 'Show the objects list';
+  toggle.setAttribute('aria-expanded', String(open));
 }
 layout();
 toggle.onclick = () => {
-  state.open = !state.open;
-  save();
+  if (narrow()) narrowOpen = !narrowOpen;
+  else {
+    state.open = !state.open;
+    save();
+  }
   layout();
   app.requestRender();
 };
+let wasNarrow = narrow();
+window.addEventListener('resize', () => {
+  if (narrow() === wasNarrow) return;
+  wasNarrow = narrow();
+  narrowOpen = false;
+  layout();
+  app.requestRender();
+});
 // a click on the thin strip opens it too
 panel.addEventListener('click', (e) => {
-  if (!state.open && e.target === panel) toggle.click();
+  if (!isOpen() && e.target === panel) toggle.click();
 });
 
 // resize by dragging the left edge
 const grip = $('obj-resize');
 grip.addEventListener('pointerdown', (e) => {
-  if (!state.open) return;
+  if (!isOpen()) return;
   e.preventDefault();
   grip.setPointerCapture(e.pointerId);
   const x0 = e.clientX;
@@ -106,6 +128,7 @@ function collect(): Group[] {
   const out: Group[] = [];
   if (!app.vol) return out;
   const segs = app.seg.segments;
+  const single = (g: Segment) => !!g.ai && isToothClass(g.ai.cls);
   out.push({
     key: 'bone',
     title: 'CBCT',
@@ -146,15 +169,24 @@ function collect(): Group[] {
     out.push({
       key: 'segments',
       title: 'Segments',
-      items: segs.map((g) => ({
-        key: `seg${g.id}`,
-        name: g.name,
-        info: g.ai ? 'AI' : undefined,
-        color: g.color,
-        visible: g.visible,
-        set: (v) => (g.visible = v),
-        select: () => app.selectSegment(g.id),
-      })),
+      items: [
+        // (single teeth: one line per jaw; each tooth is in the Segments panel)
+        ...(['upper', 'lower'] as const).flatMap((j) => {
+          const teeth = segs.filter((g) => single(g) && jawOfClass(g.ai!.cls) === j);
+          return teeth.length
+            ? [{ key: `teeth-${j}`, name: j === 'upper' ? 'Upper teeth' : 'Lower teeth', info: String(teeth.length), color: teeth[0].color, visible: teeth.some((g) => g.visible), set: (v: boolean) => teeth.forEach((g) => (g.visible = v)) }]
+            : [];
+        }),
+        ...segs.filter((g) => !single(g)).map((g) => ({
+          key: `seg${g.id}`,
+          name: g.name,
+          info: g.ai ? 'AI' : undefined,
+          color: g.color,
+          visible: g.visible,
+          set: (v: boolean) => (g.visible = v),
+          select: () => app.selectSegment(g.id),
+        })),
+      ],
     });
   if (app.scans.length)
     out.push({
@@ -185,8 +217,9 @@ function collect(): Group[] {
         set: (v) => (wax.visible[j] = v),
       })),
     });
-  if (app.implants.length) {
-    const items: Item[] = app.implants.map((imp) => ({
+  const realImplants = app.implants.filter((i) => !i.pin);
+  if (realImplants.length) {
+    const items: Item[] = realImplants.map((imp) => ({
       key: `imp${imp.id}`,
       name: imp.name,
       info: imp.lib ? imp.lib.id.split(' / ').slice(1).join(' ') : `Ø${imp.diameter.toFixed(1)} × ${imp.length.toFixed(1)}`,
@@ -198,11 +231,11 @@ function collect(): Group[] {
         app.openImplantsPanel();
       },
     }));
-    const withAb = app.implants.filter((i) => i.abutment);
+    const withAb = realImplants.filter((i) => i.abutment);
     if (withAb.length)
       items.push({
         key: 'abutments',
-        name: 'Abutments (MUA)',
+        name: withAb.some((i) => i.abutment!.lib) ? 'Abutments' : 'Abutments (MUA)',
         info: String(withAb.length),
         color: [140, 180, 230],
         visible: withAb.some((i) => !i.abutmentHidden),
@@ -219,6 +252,62 @@ function collect(): Group[] {
     });
     out.push({ key: 'implants', title: 'Implants', items });
   }
+  // anchor pins (surgical guide)
+  const pins = app.implants.filter((i) => i.pin);
+  if (pins.length)
+    out.push({
+      key: 'pins',
+      title: 'Anchor pins',
+      items: pins.map((p) => ({
+        key: `imp${p.id}`,
+        name: p.name,
+        info: `Ø${p.diameter.toFixed(1)} × ${p.length.toFixed(0)}`,
+        color: [176, 156, 255],
+        visible: !p.hidden,
+        set: (v) => (p.hidden = !v),
+        select: () => {
+          app.selectImplant(p.id, true);
+          app.openImplantsPanel();
+        },
+      })),
+    });
+  // the surgical guide: the guide itself, its passive model, its tubes and sleeves
+  const withTube = app.implants.filter((i) => i.tube);
+  const gv = app.guideView;
+  if (withTube.length || gv.passive || gv.guide) {
+    const select = (imp: (typeof withTube)[number]) => () => {
+      app.selectImplant(imp.id, true);
+      app.openImplantsPanel();
+    };
+    const openGuide = () => app.openGuidePanel();
+    const items: Item[] = [];
+    if (gv.guide)
+      items.push({ key: 'guidemesh', name: 'Guide', info: app.guidePlan?.type === 'shell' ? 'shell' : 'frame', color: GUIDE_COLOR, visible: gv.showGuide, set: (v) => (gv.showGuide = v), select: openGuide });
+    if (gv.passive)
+      items.push({ key: 'passive', name: 'Passive model', info: `+${app.guidePlan?.offset ?? 0} mm`, color: PASSIVE_COLOR, visible: gv.showPassive, set: (v) => (gv.showPassive = v), select: openGuide });
+    if (gv.undercuts)
+      items.push({ key: 'undercuts', name: 'Undercuts', color: UNDERCUT_COLOR, visible: gv.showUndercuts, set: (v) => (gv.showUndercuts = v), select: openGuide });
+    items.push(...withTube.map((imp): Item => ({
+      key: `tube${imp.id}`,
+      name: `Guide tube ${imp.name}`,
+      info: imp.tube!.sleeve ? `for ${imp.tube!.sleeve.name}` : `Ø${imp.tube!.inner}/${imp.tube!.outer}`,
+      color: [255, 146, 92],
+      visible: !imp.tubeHidden,
+      set: (v) => (imp.tubeHidden = !v),
+      select: select(imp),
+    })));
+    for (const imp of withTube.filter((i) => i.tube!.sleeve))
+      items.push({
+        key: `sleeve${imp.id}`,
+        name: `Sleeve ${imp.name}`,
+        info: `Ø${imp.tube!.sleeve!.inner}/${imp.tube!.sleeve!.outer}`,
+        color: [188, 196, 210],
+        visible: !imp.sleeveHidden,
+        set: (v) => (imp.sleeveHidden = !v),
+        select: select(imp),
+      });
+    out.push({ key: 'guide', title: 'Surgical guide', items });
+  }
   const nerves = app.nerves.filter((n) => n.pts.length >= 2);
   if (nerves.length)
     out.push({
@@ -233,7 +322,45 @@ function collect(): Group[] {
         select: () => app.selectNerve(n.id),
       })),
     });
-  return out;
+  return app.guideWorkspace ? inGuideWorkspace(out) : out;
+}
+
+/**
+ * In the guide workspace the 3D view hides the CBCT's surface, the other scans and the waxup (the
+ * guide designer's switches): their eyes show that, and switching one on switches its kind on there.
+ */
+function inGuideWorkspace(groups: Group[]): Group[] {
+  const gv = app.guideView;
+  const base = app.guidePlan?.base;
+  for (const g of groups) {
+    if (g.key === 'bone' || g.key === 'segments') {
+      if (app.cbct3dShown()) continue;
+      g.items = g.items.map((it) => ({
+        ...it,
+        visible: false,
+        set: (v: boolean) => {
+          if (!v) return;
+          gv.showCbct = true;
+          if (!it.visible) it.set(true);
+        },
+      }));
+    } else if ((g.key === 'scans' || g.key === 'waxup') && !gv.showOthers) {
+      g.items = g.items.map((it) =>
+        base?.kind === 'scan' && it.key === `scan${base.id}`
+          ? it
+          : {
+              ...it,
+              visible: false,
+              set: (v: boolean) => {
+                if (!v) return;
+                gv.showOthers = true;
+                if (!it.visible) it.set(true);
+              },
+            },
+      );
+    }
+  }
+  return groups;
 }
 
 let current: Group[] = [];
@@ -241,6 +368,11 @@ const eye = (on: boolean, title: string, attrs: string) =>
   `<button class="vis-btn${on ? '' : ' off'}" ${attrs} title="${title}" aria-pressed="${on}">${on ? EYE : EYE_OFF}</button>`;
 
 export function refreshObjects() {
+  // before a scan is open there is nothing to list: the start screen gets the room
+  if (panel.classList.contains('hidden') !== !app.vol) {
+    panel.classList.toggle('hidden', !app.vol);
+    app.requestRender();
+  }
   current = collect();
   const html = current.length
     ? current

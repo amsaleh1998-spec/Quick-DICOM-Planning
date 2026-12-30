@@ -8,6 +8,9 @@ test.use({ viewport: { width: 1200, height: 760 } });
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => ((window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker = undefined));
+  // the arch points and tooth positions below were laid out with the demo opened in ① Reorient
+  // (its views fitted there) and ② Plan entered afterwards: "Open scans directly in ② Plan" off
+  await page.addInitScript(() => localStorage.setItem('qdp.openPlan.v2', '0'));
 });
 
 async function curveAndLowerArch(page: Page) {
@@ -75,31 +78,6 @@ async function onToothBody(page: Page, fdi: number) {
   }
   throw new Error(`no point on tooth ${fdi} away from its cusp dots`);
 }
-
-/** (CI diagnostics) pointer events and the app's drag state, printed when a drag did not move */
-async function recordPointer(page: Page) {
-  await page.evaluate(() => {
-    const w = window as unknown as { __pl: unknown[] };
-    w.__pl = [];
-    const a = window.app;
-    const views = { v3: a.view3d, pano: a.pano } as Record<string, any>;
-    const rec = (e: PointerEvent) => {
-      const st: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(views)) {
-        const r = v.el.getBoundingClientRect();
-        st[k] = { drag: v.drag, wd: v.waxEditor?.drag?.kind ?? null, moved: v.waxEditor?.drag?.moved, w: v.w, h: v.h, r: [r.x, r.y, r.width, r.height].map(Math.round) };
-      }
-      const t = e.target as HTMLElement;
-      w.__pl.push({ cols: getComputedStyle(document.getElementById('main')!).gridTemplateColumns, t: e.type, x: Math.round(e.clientX), y: Math.round(e.clientY), b: e.buttons, id: e.pointerId, tg: t?.tagName + '.' + (t?.className?.toString?.() ?? '').slice(0, 30), cap: t?.hasPointerCapture?.(e.pointerId), hov: a.wax.hover, sel: a.wax.selected, ed: a.wax.editing, ms: Math.round(performance.now()), ...st });
-    };
-    for (const ty of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
-      window.addEventListener(ty, rec as EventListener, true);
-      window.addEventListener(ty, (e) => w.__pl.push({ after: e.type, v3: views.v3.drag, wd3: views.v3.waxEditor?.drag?.kind ?? null, pano: views.pano.drag, wdp: views.pano.waxEditor?.drag?.kind ?? null }), false);
-    }
-  });
-}
-const dumpPointer = async (page: Page, what: string) =>
-  console.log(`[diag ${what}]`, JSON.stringify(await page.evaluate(() => (window as unknown as { __pl: unknown[] }).__pl)));
 const center = (page: Page, fdi: number) => page.evaluate((fdi) => window.app.wax.model.center(window.app.wax.model.tooth(fdi)), fdi);
 const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** 3D view enlarged (true) or all views shown (false) */
@@ -119,51 +97,17 @@ test('teeth are set up on the arch and edited like in a dental CAD', async ({ pa
   await curveAndLowerArch(page);
   expect(await page.evaluate(() => window.app.wax.editing)).toBe(true);
   await expect(page.locator('[data-panel="waxup"] .rail-badge')).toHaveText('14');
-  await expect(page.locator('#wax-chart button.on')).toHaveCount(14);
+  await expect(page.locator('#wax-chart .tooth.on')).toHaveCount(14);
 
   await maximize3d(page, true);
   await topView(page);
-  // (CI diagnostics) does the camera / the scene still change?
-  const samples: unknown[] = [];
-  for (let i = 0; i < 12; i++) {
-    samples.push(
-      await page.evaluate(() => {
-        const a = window.app as any;
-        const v = a.view3d;
-        const t = a.wax.model.tooth(36);
-        const s = v.projectPoint(a.wax.model.center(t));
-        const r = v.el.getBoundingClientRect();
-        return {
-          ms: Math.round(performance.now()),
-          wh: [v.w, v.h, Math.round(r.width), Math.round(r.height), Math.round(r.y)],
-          sc: +v.vs.scale.toFixed(5),
-          pan: [+v.vs.panU.toFixed(3), +v.vs.panV.toFixed(3)],
-          tg: v.target.map((x: number) => +x.toFixed(2)),
-          fwd: v.fwd.map((x: number) => +x.toFixed(3)),
-          c36: a.wax.model.center(t).map((x: number) => +x.toFixed(2)),
-          q36: s.map((x: number) => Math.round(x)),
-          pick: v.toothAt(s)?.fdi ?? null,
-          max: v.el.classList.contains('max'),
-          anim: document.getAnimations().length,
-          cols: getComputedStyle(document.getElementById('main')!).gridTemplateColumns,
-          kids: [...document.getElementById('main')!.children].map((c) => `${c.id}:${getComputedStyle(c).display}:${Math.round(c.getBoundingClientRect().width)}`).join(' '),
-          vpSW: document.getElementById('viewport')!.scrollWidth,
-          docW: document.documentElement.scrollWidth,
-        };
-      }),
-    );
-    await page.waitForTimeout(500);
-  }
-  console.log('[diag samples]', JSON.stringify(samples));
 
   // drag = move
   const c0 = await center(page, 36);
   let q = await onTooth(page, 36, in3d);
-  await recordPointer(page);
   await page.mouse.down();
   await page.mouse.move(q[0] + 30, q[1], { steps: 5 });
   await page.mouse.up();
-  if (dist(await center(page, 36), c0) <= 1) await dumpPointer(page, '3d-cad');
   expect(dist(await center(page, 36), c0)).toBeGreaterThan(1);
   expect(await page.evaluate(() => window.app.wax.selected)).toBe(36);
   await expect(page.locator('#wax-sel-name')).toHaveText('Tooth 36');
@@ -235,11 +179,9 @@ test('teeth are moved in the panoramic, deleted, and moved as a whole jaw', asyn
   await page.waitForTimeout(400);
   const z0 = (await center(page, 43))[2];
   const p43 = await onTooth(page, 43, inPano);
-  await recordPointer(page);
   await page.mouse.down();
   await page.mouse.move(p43[0], p43[1] - 25, { steps: 5 });
   await page.mouse.up();
-  if ((await center(page, 43))[2] - z0 <= 1) await dumpPointer(page, 'pano');
   expect((await center(page, 43))[2] - z0).toBeGreaterThan(1);
   // Del removes the selected tooth
   await page.keyboard.press('Delete');
@@ -273,11 +215,9 @@ test('in 3D a tooth is grabbed from any panel; leaving the panel restores the la
   const c0 = await center(page, 36);
   await page.mouse.move(q[0], q[1]);
   await expect(page.locator('#status-msg')).toContainText('Tooth 36');
-  await recordPointer(page);
   await page.mouse.down();
   await page.mouse.move(q[0] + 30, q[1], { steps: 5 });
   await page.mouse.up();
-  if (dist(await center(page, 36), c0) <= 1) await dumpPointer(page, '3d-any-panel');
   expect(dist(await center(page, 36), c0)).toBeGreaterThan(1);
   await expect(page.locator('#panel-waxup')).toBeVisible();
   expect(await page.evaluate(() => [window.app.wax.editing, window.app.wax.selected])).toEqual([true, 36]);
@@ -736,7 +676,7 @@ test('antagonist cutting and abrasion', async ({ page }) => {
   expect(await top(46)).toBeLessThan(top46 - 0.8);
   expect(await top(41)).toBeCloseTo(top41, 5);
   // teeth added later get the same abrasion
-  await page.click('#wax-chart button[data-fdi="48"]');
+  await page.click('#wax-chart [data-tooth="48"]');
   await expect.poll(() => page.evaluate(() => window.app.wax.model.tooth(48)?.geo ?? -1)).toBeGreaterThan(0);
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Control+z');

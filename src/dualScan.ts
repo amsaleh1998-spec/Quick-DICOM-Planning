@@ -6,7 +6,8 @@
 
 import type { MeshData } from './meshio';
 import type { Vec3 } from './math';
-import { Affine, applyV, fitRigid } from './register';
+import { Affine, applyV } from './affine';
+import { fitRigid } from './register';
 import { ScalarGrid, fillCavities, isoSurface, smoothMesh } from './stl';
 import type { Volume } from './volume';
 

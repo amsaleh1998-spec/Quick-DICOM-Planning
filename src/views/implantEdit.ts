@@ -78,7 +78,7 @@ export class ImplantEditor {
   /** Distance of the rotation handles beyond the coronal / apical ends (mm). */
   private handleOffsets(imp: Implant): [number, number] {
     const minMm = 16 * this.ad.scale();
-    const coronalExtra = imp.abutment ? imp.abutment.gingivalHeight + MUA_HEAD_HEIGHT : 0;
+    const coronalExtra = imp.abutment ? (this.app.libAbutmentPlacement(imp)?.height ?? imp.abutment.gingivalHeight + MUA_HEAD_HEIGHT) : 0;
     return [coronalExtra + Math.max(2.5, minMm), Math.max(2.5, minMm)];
   }
 

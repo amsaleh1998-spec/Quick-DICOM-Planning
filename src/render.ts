@@ -9,6 +9,9 @@ export interface CropSpec {
   max: Vec3;
 }
 
+/** What sampling needs of a volume (a worker has these without the rest of the Volume). */
+export type Voxels = Pick<Volume, 'data' | 'nx' | 'ny' | 'nz' | 'spacing'>;
+
 export interface SlabSpec {
   /** unit world direction across the slab */
   dir: Vec3;
@@ -22,7 +25,7 @@ export interface SlabSpec {
  * Optional slab: each point is the average/max of samples across `slab.dir`.
  */
 export function sampleLine(
-  vol: Volume,
+  vol: Voxels,
   out: Float32Array,
   offset: number,
   stride: number,
@@ -156,6 +159,21 @@ export function samplePlane(
   for (let j = 0; j < h; j++) {
     const rowStart: Vec3 = [p0[0] + dv[0] * j, p0[1] + dv[1] * j, p0[2] + dv[2] * j];
     sampleLine(vol, out, j * w, 1, w, rowStart, du, crop, slab, bg);
+  }
+}
+
+/** Two images through the same window, the upper one (first half of `values`) over the lower: `opacity` of it. */
+export function blendToBytes(values: Float32Array, rgba: Uint8ClampedArray, center: number, width: number, opacity: number) {
+  const n = values.length / 2;
+  const lo = center - width / 2;
+  const k = 255 / Math.max(1e-6, width);
+  const rest = 1 - opacity;
+  for (let i = 0, o = 0; i < n; i++, o += 4) {
+    let a = (values[i] - lo) * k, b = (values[n + i] - lo) * k;
+    a = a < 0 ? 0 : a > 255 ? 255 : a;
+    b = b < 0 ? 0 : b > 255 ? 255 : b;
+    rgba[o] = rgba[o + 1] = rgba[o + 2] = a * opacity + b * rest;
+    rgba[o + 3] = 255;
   }
 }
 

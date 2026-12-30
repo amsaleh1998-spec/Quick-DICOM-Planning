@@ -11,24 +11,26 @@ import type { MeshData } from './meshio';
 import { Nerve, reserveNerveIds } from './nerve';
 import { Scan, meshId, reserveScanIds } from './scans';
 import type { AiLayer, Cut, Segment } from './segment';
-import type { Affine } from './register';
+import type { Affine } from './affine';
+import type { FollowUp } from './timeline';
+import type { Volume } from './volume';
 import type { WaxTooth, Waxup } from './waxup/waxup';
 
-type SavedImplant = Omit<Implant, 'hidden' | 'abutmentHidden'>;
+type SavedImplant = Omit<Implant, 'hidden' | 'abutmentHidden' | 'tubeHidden' | 'sleeveHidden'>;
 type SavedNerve = Omit<Nerve, 'visible'>;
 type SavedSegment = Omit<Segment, 'visible' | 'voxels' | 'slices'>;
 type SavedScan = Omit<Scan, 'mesh' | 'visible'>;
 
 function implants(app: App): Channel {
   // show / hide is not part of the history: remembered per implant across undo / redo
-  const vis = new Map<number, { hidden: boolean; abutmentHidden: boolean }>();
+  const vis = new Map<number, { hidden: boolean; abutmentHidden: boolean; tubeHidden: boolean; sleeveHidden: boolean }>();
   return {
     label: 'implants',
-    key: () => JSON.stringify(app.implants.map(({ hidden: _h, abutmentHidden: _a, ...rest }): SavedImplant => rest)),
+    key: () => JSON.stringify(app.implants.map(({ hidden: _h, abutmentHidden: _a, tubeHidden: _t, sleeveHidden: _s, ...rest }): SavedImplant => rest)),
     restore(key) {
-      for (const i of app.implants) vis.set(i.id, { hidden: i.hidden, abutmentHidden: i.abutmentHidden });
+      for (const i of app.implants) vis.set(i.id, { hidden: i.hidden, abutmentHidden: i.abutmentHidden, tubeHidden: !!i.tubeHidden, sleeveHidden: !!i.sleeveHidden });
       const list = JSON.parse(key) as SavedImplant[];
-      app.implants = list.map((i) => ({ ...i, hidden: vis.get(i.id)?.hidden ?? false, abutmentHidden: vis.get(i.id)?.abutmentHidden ?? false }));
+      app.implants = list.map((i) => ({ ...i, hidden: vis.get(i.id)?.hidden ?? false, abutmentHidden: vis.get(i.id)?.abutmentHidden ?? false, tubeHidden: vis.get(i.id)?.tubeHidden ?? false, sleeveHidden: vis.get(i.id)?.sleeveHidden ?? false }));
       reserveImplantIds(Math.max(0, ...app.implants.map((i) => i.id)));
       if (!app.implantById(app.selectedId)) app.selectedId = null;
       if (app.placing) app.placing = null;
@@ -199,8 +201,45 @@ function waxup(app: App): Channel {
   };
 }
 
+function guide(app: App): Channel {
+  return {
+    label: 'surgical guide',
+    key: () => JSON.stringify(app.guidePlan),
+    restore(key) {
+      app.guidePlan = JSON.parse(key);
+      app.onGuideRestored();
+      app.changed();
+    },
+  };
+}
+
+function timeline(app: App): Channel {
+  // the CBCTs themselves are kept by reference: a removed follow-up can come back
+  const vols = new Map<number, Volume>();
+  type Saved = { list: (Omit<FollowUp, 'vol'> & { volRef: number })[]; order: number[]; name: string | null };
+  return {
+    label: 'timeline',
+    key() {
+      const t = app.times;
+      for (const f of t.followUps) vols.set(f.vol.id, f.vol);
+      const st: Saved = { list: t.followUps.map(({ vol, ...f }) => ({ ...f, volRef: vol.id })), order: t.order, name: t.baseName };
+      return JSON.stringify(st);
+    },
+    restore(key) {
+      const st = JSON.parse(key) as Saved;
+      app.times.restore(
+        st.list.filter((f) => vols.has(f.volRef)).map(({ volRef, ...f }) => ({ ...f, vol: vols.get(volRef)! })),
+        st.order,
+        st.name,
+      );
+      app.changed();
+    },
+  };
+}
+
 export function planHistory(app: App): History {
   return new History({
+    guide: guide(app),
     implants: implants(app),
     curves: curves(app),
     measurements: measurements(app),
@@ -208,5 +247,6 @@ export function planHistory(app: App): History {
     segments: segments(app),
     scans: scans(app),
     waxup: waxup(app),
+    timeline: timeline(app),
   });
 }

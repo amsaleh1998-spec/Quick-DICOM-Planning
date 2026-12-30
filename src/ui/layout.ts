@@ -1,10 +1,15 @@
 // The two layouts (① Reorient, ② Plan), the mode tabs and the panel rail.
 
+import { loadGuideDesigner } from './guideLoad';
+import { testing, testingUnlocked } from './testingLock';
 import type { Mode } from '../app';
 import { flipFrom } from './motion';
-import { Rail } from './rail';
+import { Rail, panelNamed } from './rail';
 import { mountViewTools } from './viewTools';
 import { $, app } from './shell';
+import { desktop } from '../desktop';
+import { loadWaxup } from './waxLoad';
+import './planLayout';
 
 // ---- layouts ----------------------------------------------------------------
 const mprLayout = $('layout-mpr');
@@ -41,7 +46,13 @@ const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.tab
 // pulse the "Implant planning" tab once after the first volume loads, until it has been opened
 let planOpened = false;
 let planNudged = false;
-app.currentPanel = () => rail.current;
+// (saved in the project: names that earlier versions know too – they cannot open one with an unknown panel)
+app.currentPanel = () => (rail.current !== 'testing' ? rail.current : testing.tool === 'guide' ? 'guide' : 'scans');
+/** Shows the panel a project was saved with. */
+export function restorePanel(name: string) {
+  if (name === 'guide') testing.tool = 'guide';
+  rail.select(panelNamed(name));
+}
 
 /** `restoring`: a project is being opened – its curves and panel come from the project. */
 export function setMode(m: Mode, { restoring = false } = {}) {
@@ -75,6 +86,11 @@ app.onCurveDrawn = () => rail.select('implants');
 // views), leaving it restores the layout. Not when the panel opens because a tooth was grabbed in
 // the 3D view: the view must not change size under the mouse.
 let grabbing = false;
+let guideWasOn = false;
+let guideEnlarged = false;
+let lockShown = false;
+/** the surgical guide is open in the Testing panel (its tools work in 3D) */
+export const guidePanelOpen = () => guideWasOn;
 let enlarged = false;
 app.wax.openPanel = (grabbed = false) => {
   grabbing = grabbed;
@@ -86,6 +102,11 @@ const v3dMax = () => app.view3d.el.classList.contains('max');
 app.openImplantsPanel = () => {
   if (app.mode === 'plan' && (rail.current !== 'implants' || !rail.open)) rail.select('implants');
 };
+app.openGuidePanel = () => {
+  if (app.mode !== 'plan' || guideWasOn) return;
+  testing.tool = 'guide';
+  rail.select('testing');
+};
 rail.onChange = () => {
   // a panel's tools stop when another panel is shown: left on, they would keep taking the clicks
   // in the views (picking segments, adding nerve points, placing an implant) and keep a click
@@ -93,10 +114,35 @@ rail.onChange = () => {
   if (app.segTool === 'nerve' && rail.current !== 'nerves') app.setSegTool(null);
   if ((app.segTool === 'grow' || app.segTool === 'cut') && rail.current !== 'segments') app.setSegTool(null);
   if (app.placing && rail.current !== 'implants') app.placing = null;
+  // the guide designer works mainly in 3D too: its panel loads it, and enlarges the 3D view
+  const testingOn = rail.current === 'testing' && rail.open;
+  // (locked while under development: the lock screen's password field takes the keys)
+  const lock = testingOn && !testingUnlocked();
+  if (lock && !lockShown) setTimeout(() => $('testing-lock-pw').focus(), 0);
+  lockShown = lock;
+  const guideOn = app.mode === 'plan' && testingOn && !lock && testing.tool === 'guide';
+  if (guideOn !== guideWasOn) {
+    guideWasOn = guideOn;
+    if (guideOn) {
+      loadGuideDesigner().catch(() => {});
+      if (app.segTool) app.setSegTool(null);
+      if (app.ruler) app.setRuler(false);
+      app.placing = null;
+      if (app.vol && !v3dMax()) {
+        app.toggleMaximize(app.view3d, false);
+        guideEnlarged = true;
+      }
+    } else if (guideEnlarged && v3dMax()) {
+      app.toggleMaximize(app.view3d, false);
+      guideEnlarged = false;
+    }
+    app.changed();
+  }
   const on = app.mode === 'plan' && rail.current === 'waxup' && rail.open;
   if (app.wax.editing === on) return;
   app.wax.editing = on;
   if (on) {
+    loadWaxup().catch(() => {}); // (its editing and panel load when first opened)
     // tools of other panels would take the clicks (segment clicks, cuts, nerve tracing, ruler, implant placing)
     if (app.segTool) app.setSegTool(null);
     if (app.ruler) app.setRuler(false);
@@ -112,6 +158,8 @@ rail.onChange = () => {
   }
   app.changed();
 };
+
+testing.onChange = () => rail.onChange();
 
 // ---- drawing a panoramic curve: the axial view grows ---------------------------------------
 // While a curve is tapped out (the first one when ② Plan opens, an added one, or a redrawn one)
@@ -144,6 +192,8 @@ function syncCurveLayout() {
   app.requestRender();
 }
 
+let tabSent: { unsaved: boolean; scan: boolean } | null = null;
+
 /** Start screen, rail badges, the unsaved dot on Save, and the one-time nudge towards ② Plan. */
 export function refreshLayout() {
   const vol = app.vol;
@@ -156,12 +206,21 @@ export function refreshLayout() {
   }
 
   $('start-screen').classList.toggle('hidden', !!vol);
+  // the Windows app: the dot on this tab, and whether a double-clicked file opens in a new tab
+  const scan = !!vol && vol.info.source !== 'Demo phantom';
+  if (desktop && (tabSent?.unsaved !== dirty || tabSent.scan !== scan)) desktop.tabState((tabSent = { unsaved: dirty, scan }));
+  rail.scanOpen = !!vol;
+  rail.showHint();
+  // nothing to save or export before a scan is open
+  save.toggleAttribute('disabled', !vol);
+  $('btn-export-menu').toggleAttribute('disabled', !vol);
   syncCurveLayout();
   rail.setBadges({
     implants: app.implants.length,
     segments: app.seg.segments.length,
     nerves: app.nerves.filter((n) => n.pts.length >= 2).length,
     scans: app.scans.length,
+    timeline: app.times.followUps.length,
     waxup: app.wax.model.teeth.length,
   });
   if (vol && !planOpened && !planNudged && app.mode === 'mpr') {

@@ -35,7 +35,8 @@ test('a scan is aligned to its own jaw’s teeth from the automatic segmentation
   for (const [file, target] of cases) {
     await page.setInputFiles('#scan-input', archStl(file));
     await expect(page.locator('.scan-place')).toBeVisible({ timeout: 30_000 });
-    await page.click('.scan-place #pl-go'); // "Align to the CBCT" is the default
+    await page.check('.scan-place input[value="align"]');
+    await page.click('.scan-place #pl-go');
     const sel = page.locator('.scan-align #sa-target');
     await expect(sel).toBeVisible();
     expect(await sel.evaluate((s: HTMLSelectElement) => s.selectedOptions[0].textContent), file).toBe(target);

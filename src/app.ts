@@ -1,6 +1,7 @@
+import { Timeline } from './timeline';
 import { ArchCurve } from './curve';
-import { Cylinder, Implant, MUA_ANGLES, createImplant, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
-import { findModel, libraryShape, meshOf } from './implantLibrary';
+import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, PIN_DEFAULT, SLEEVE_TUBE_WALL, TUBE_DEFAULT, apexOf, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
+import { LibMesh, MeshFrame, abutmentsFor, anySleeve, findAbutment, findModel, findPin, findSleeve, libraryShape, meshInFrame, meshOf, meshRadius, pinSleeveId, sleevesFor } from './implantLibrary';
 import {
   Frame,
   Vec2,
@@ -22,11 +23,18 @@ import {
   toFrame,
   addScaled,
 } from './math';
-import { Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
+import { NERVE_SAFETY_MM, Nerve, createNerve, implantNerveDistance, insertNervePoint } from './nerve';
 import { Scan, scansKey } from './scans';
+import { Profile, SafetyConflict, SafetySetting, Zone, clampMargin, genericProfile, loadSafety, meshProfile, nerveLimit, safetyConflicts, saveSafety, zoneOf, zoned } from './safety';
+import { TubeCollision, tubeCollisions } from './guide/collisions';
+import { GuidePlan, newGuideView } from './guide/guidePlan';
+import { PinWarning, pinWarnings } from './guide/pins';
+import { TriMesh, basisOf, hollowCylinder } from './guide/tubeMesh';
 import { CropSpec } from './render';
 import { AiLayer, Cut, SEGMENT_PRESETS, Segment, Segmentation, segmentInSlices } from './segment';
-import { DS_LABELS } from './ai/dsPlan';
+import { DS_LABELS, DsLabel } from './ai/dsPlan';
+import { TEETH_LABELS } from './ai/teethPlan';
+import { AiJawName, LOWER_TEETH, UPPER_TEETH, isTeethModelClass, isToothClass, jawOfClass, mergeAi } from './ai/aiClasses';
 import { canalCentrelines } from './ai/canal';
 import { Volume, composeAffine, resampleVolume } from './volume';
 import type { History } from './history';
@@ -34,7 +42,7 @@ import { planHistory } from './planHistory';
 import { flipFrom } from './ui/motion';
 import { nameForTooth } from './teeth';
 import { WaxState } from './waxup/waxApp';
-import { invert as invertAffine } from './register';
+import { invert as invertAffine } from './affine';
 import { MprView } from './views/MprView';
 import { View3D } from './views/View3D';
 import { CrossView, PanoView, PlanAxialView, TangView } from './views/PlanViews';
@@ -62,6 +70,15 @@ export interface Measurement {
   kind: 'plane' | 'pano';
   a: Vec3;
   b: Vec3;
+  /** the follow-up CBCT it was measured on (none: the open one) */
+  time?: number;
+  /** measured from one CBCT to another: the one its other end is on (0: the open one) – shown on both */
+  timeB?: number;
+}
+/** The CBCTs a ruler belongs to (0: the open one). */
+export function measurementTimes(m: Measurement): number[] {
+  const a = m.time ?? 0;
+  return m.timeB === undefined || m.timeB === a ? [a] : [a, m.timeB];
 }
 let nextMeasurementId = 1;
 
@@ -84,8 +101,30 @@ export function saveInputPreference(v: 'mouse' | 'trackpad') {
 }
 export type RenderMode = 'surface' | 'translucent' | 'mip';
 
+/** The guide designer's interaction in the 3D view: rays through the pointer (world). */
+export interface GuideTool {
+  down(o: Vec3, d: Vec3, e: PointerEvent): boolean;
+  move(o: Vec3, d: Vec3, e: PointerEvent): void;
+  up(o: Vec3, d: Vec3, moved: boolean): void;
+  /** a click (no drag) that `down` left to the view: true when the tool took it */
+  click(o: Vec3, d: Vec3): boolean;
+  /** a right click (no drag) */
+  rightClick(o: Vec3, d: Vec3): void;
+  /** the cursor over the view (null: the view's own) */
+  hover(o: Vec3, d: Vec3): string | null;
+  /** draw on the 3D view's overlay (`project`: world -> view pixels) */
+  draw(o: CanvasRenderingContext2D, project: (w: Vec3) => [number, number] | null): void;
+  /** a tool of the guide's is on (clicks on the model are the tool's: implants are not picked) */
+  active(): boolean;
+}
+
 export class App {
   vol: Volume | null = null;
+  /** the follow-up CBCTs aligned on this one, and which of them is shown */
+  readonly times = new Timeline(
+    () => this.vol,
+    () => this.changed(),
+  );
   /** Origin of the planning/crop frame (volume centre). */
   O: Vec3 = [0, 0, 0];
   /** Orientation frame, changed by Ctrl+Alt rotation in the MPR views. */
@@ -127,10 +166,14 @@ export class App {
   currentPanel: () => string | null = () => null;
   /** implant placement in progress (which jaw) */
   placing: Jaw | null = null;
+  /** what is being placed: an implant, or an anchor pin */
+  placingPin = false;
   /** Set when a press lands on an implant (a click elsewhere deselects it). */
   implantPressed = false;
   /** Show the Implants panel (set by the interface; after a click on an implant). */
   openImplantsPanel: () => void = () => {};
+  /** shows the surgical guide in the Testing panel (set by the layout) */
+  openGuidePanel: () => void = () => {};
   /** ruler tool active */
   ruler = false;
   measurements: Measurement[] = [];
@@ -156,6 +199,8 @@ export class App {
   defaultModel: string | null = null;
   /** new implants copy the axis of the selected implant */
   placeParallel = true;
+  /** the safety margin around implants (a preference kept in this browser, not in the plan) */
+  safety: SafetySetting = loadSafety();
 
   /** 3D rendering settings */
   vr = { mode: 'surface' as RenderMode, lo: 0, hi: 0 };
@@ -164,6 +209,36 @@ export class App {
   scans: Scan[] = [];
   /** waxup: library teeth set up on the arch (the Waxup panel) */
   readonly wax = new WaxState();
+  /** the surgical guide's plan (saved, undone); null: none started */
+  guidePlan: GuidePlan | null = null;
+  /** what the guide designer shows (computed from the plan) */
+  readonly guideView = newGuideView();
+  /** the guide designer's tools in the 3D view (set by it while its panel is open) */
+  guideTool: GuideTool | null = null;
+  /** the guide plan changed from outside the designer (undo, a project): it computes again */
+  onGuideRestored: () => void = () => {};
+  /**
+   * The guide workspace: the guide designer is open on a guide. The 3D view then shows what the guide
+   * is designed on – the model it sits on, the guide, tubes, sleeves and pins: the CBCT's surface, the
+   * other scans (an opposing jaw) and the waxup are hidden unless switched on (guideView.showCbct,
+   * showOthers). Set by the guide designer.
+   */
+  guideWorkspace = false;
+  /** The CBCT's surface (bone, segments) in 3D. */
+  cbct3dShown(): boolean {
+    if (!this.guideWorkspace || this.guideView.showCbct) return true;
+    // (a guide on a segment is designed on the CBCT's surface itself)
+    return this.guidePlan?.base?.kind === 'segment';
+  }
+  /** A scan or the waxup in 3D: in the guide workspace the scan the guide sits on (unless hidden), the others only when switched on. */
+  shownIn3d(scan: Scan | 'waxup'): boolean {
+    if (!this.guideWorkspace) return true;
+    const b = this.guidePlan?.base;
+    if (scan !== 'waxup' && b?.kind === 'scan' && b.id === scan.id) return this.guideView.showBase;
+    return this.guideView.showOthers;
+  }
+  /** the guide designer's results, once it has loaded (for the export and the tests) */
+  guideDesigner: { pick(o: Vec3, d: Vec3): Vec3 | null; guide(): unknown; passive(): unknown } | null = null;
   /** draw scan outlines in the 2D views */
   showScanContours = true;
   /** scan selected in the side panel */
@@ -224,6 +299,16 @@ export class App {
       },
       true,
     );
+    // a choice made without a pointer (a select or a box changed from the keyboard) is a step of its
+    // own too: what was pending before it is committed first (this runs before the control's handler)
+    window.addEventListener(
+      'change',
+      (e) => {
+        const t = e.target as HTMLElement | null;
+        if (t instanceof HTMLSelectElement || (t instanceof HTMLInputElement && (t.type === 'checkbox' || t.type === 'radio'))) this.commitHistory();
+      },
+      true,
+    );
     const up = () => {
       this.pointersDown = Math.max(0, this.pointersDown - 1);
       // after the gesture's own handlers (pointerup, click) have run
@@ -249,8 +334,29 @@ export class App {
     this.renderPending = true;
     requestAnimationFrame(() => {
       this.renderPending = false;
-      for (const v of this.views) v.render();
+      this.keyPass++;
+      this.inRenderPass = true;
+      try {
+        for (const v of this.views) v.render();
+      } finally {
+        this.inRenderPass = false;
+      }
     });
+  }
+
+  // The change keys below (implants, segments, scans, waxup) are compared by every view each frame.
+  // Nothing changes the plan while the views draw, so within one render pass each is made once and
+  // shared; outside a pass (tests, the report) it is made afresh.
+  private keyPass = 0;
+  private inRenderPass = false;
+  private keyMemo = new Map<string, { pass: number; key: string }>();
+  private memoKey(name: string, make: () => string): string {
+    if (!this.inRenderPass) return make();
+    const m = this.keyMemo.get(name);
+    if (m && m.pass === this.keyPass) return m.key;
+    const key = make();
+    this.keyMemo.set(name, { pass: this.keyPass, key });
+    return key;
   }
 
   /** State changed: re-render and refresh the side panel. */
@@ -269,7 +375,9 @@ export class App {
 
   setVolume(vol: Volume) {
     this.vol = vol;
+    this.times.clear();
     this.projectFile = null; // another scan: saved to a new file
+    this.projectPath = null;
     this.O = vol.center;
     this.frame = identityFrame();
     this.psi = [0, 0, 0];
@@ -297,6 +405,8 @@ export class App {
     this.nerves = [];
     this.scans = [];
     this.wax.clear();
+    this.guidePlan = null;
+    Object.assign(this.guideView, newGuideView(), { version: this.guideView.version + 1 });
     this.showUnsegmented = true;
     this.show3dSegments = true;
     this.activeSegId = null;
@@ -474,9 +584,14 @@ export class App {
     const ai: AiLayer | null = oldAi && { ...oldAi, toWorld: composeAffine(oldToNew, oldAi.toWorld ?? [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]) };
     const { activeSegId, activeNerveId, showUnsegmented, show3dSegments, showSegOverlay, cutDepth } = this;
 
-    const projectFile = this.projectFile; // the same plan: still saved to its file
+    const times = { list: Timeline.moved(this.times.followUps, oldToNew, composeAffine), order: this.times.order, name: this.times.baseName, shown: this.times.shownId, overlay: this.times.overlay, underId: this.times.underId, opacity: this.times.opacity };
+    const { projectFile, projectPath } = this; // the same plan: still saved to its file
     this.setVolume(nv);
+    this.times.restore(times.list, times.order, times.name);
+    this.times.shownId = times.shown;
+    Object.assign(this.times, { overlay: times.overlay, underId: times.underId, opacity: times.opacity });
     this.projectFile = projectFile;
+    this.projectPath = projectPath;
     this.X = X2;
     this.implants = implants;
     this.measurements = measurements;
@@ -805,8 +920,9 @@ export class App {
     return { pivot, axis, h: normalize(add(scale(T, Math.cos(a)), scale(N, Math.sin(a)))) };
   }
 
-  startPlacing(jaw: Jaw) {
+  startPlacing(jaw: Jaw, pin = false) {
     this.placing = jaw;
+    this.placingPin = pin;
     this.ruler = false;
     this.drawing = null;
     this.segTool = null;
@@ -821,6 +937,7 @@ export class App {
 
   /** Place a new implant of the jaw being placed with its centre at w. */
   placeImplantAt(w: Vec3) {
+    if (this.placingPin) return this.placePinAt(w);
     const jaw = this.placing ?? 'lower';
     const apical = this.apicalDirection(jaw);
     const ref = this.selectedImplant();
@@ -848,6 +965,119 @@ export class App {
     this.selectImplant(imp.id, true);
   }
 
+  /** Place a new anchor pin of the jaw being placed, entering the bone at w (custom; the last library pin chosen). */
+  placePinAt(w: Vec3) {
+    const jaw = this.placing ?? 'lower';
+    const axis = normalize(this.apicalDirection(jaw));
+    const { diameter, length, depth } = PIN_DEFAULT;
+    // entering at w, `depth` deep: its centre is that far along, less half its length
+    const pin = createImplant(addScaled(w, axis, depth - length / 2), axis, diameter, length);
+    pin.pin = { depth, lib: null };
+    pin.name = `Pin ${this.implants.filter((i) => i.pin).length + 1}`;
+    pin.showProstheticAxis = false;
+    this.implants.push(pin);
+    this.placing = null;
+    this.placingPin = false;
+    if (this.lastPin && findPin(this.lastPin)) this.setPinLib(pin, this.lastPin);
+    this.selectImplant(pin.id, true);
+  }
+  /** the library pin chosen last: new pins get it */
+  lastPin: string | null = null;
+
+  /**
+   * Make a pin a library pin (its diameter and length, its tube built around its sleeve) or custom
+   * again (null: it keeps its size; its tube becomes a custom one). The point where it enters the
+   * bone stays where it is.
+   */
+  setPinLib(pin: Implant, id: string | null) {
+    if (!pin.pin) return;
+    const entry = addScaled(apexOf(pin), pin.axis, -pin.pin.depth);
+    if (id === null) {
+      pin.pin = { ...pin.pin, lib: null };
+      if (pin.tube?.sleeve) this.setTubeSleeve(pin, null);
+    } else {
+      const f = findPin(id);
+      if (!f) return;
+      pin.diameter = f.pin.diameter;
+      pin.apicalDiameter = null;
+      pin.length = f.pin.length;
+      const depth = Math.min(pin.pin.depth, f.pin.length);
+      pin.pin = { depth, lib: { id, name: f.pin.name } };
+      pin.center = addScaled(entry, pin.axis, depth - f.pin.length / 2);
+      if (!pin.tube) pin.tube = { ...TUBE_DEFAULT };
+      this.setTubeSleeve(pin, pinSleeveId(id));
+    }
+    this.lastPin = id;
+    this.changed();
+  }
+
+  /** Change how deep a pin goes into the bone (its entry point moves, its tip stays). */
+  setPinDepth(pin: Implant, depth: number) {
+    if (!pin.pin) return;
+    pin.pin = { ...pin.pin, depth: Math.max(0.5, Math.min(depth, pin.length)) };
+    this.changed();
+  }
+
+  /** Switch the safety margin on or off, or change it (mm); kept in this browser. */
+  setSafety(s: Partial<SafetySetting>) {
+    const next = { on: s.on ?? this.safety.on, mm: clampMargin(s.mm ?? this.safety.mm) };
+    if (next.on === this.safety.on && next.mm === this.safety.mm) return;
+    this.safety = next;
+    saveSafety(next);
+    this.changed();
+  }
+
+  /** How close to a nerve an implant may come before it is flagged (mm): 2 mm, or a wider safety margin while it is on. */
+  nerveLimit(): number {
+    return nerveLimit(this.safety, NERVE_SAFETY_MM);
+  }
+
+  /** An implant's outline round its axis: its library mesh's, or its generic shape's. */
+  implantProfile(imp: Implant): Profile {
+    const m = imp.lib ? meshOf(imp.lib.id) : null;
+    return m ? meshProfile(m) : genericProfile(imp);
+  }
+
+  private zoneCache = new WeakMap<Implant, { key: string; zone: Zone }>();
+  /** The zones of the safety margin (none while it is off). */
+  safetyZones(): Zone[] {
+    if (!this.safety.on) return [];
+    const m = this.safety.mm;
+    return this.implants.filter(zoned).map((imp) => {
+      const key = JSON.stringify([imp.center, imp.axis, imp.length, imp.diameter, imp.apicalDiameter, imp.lib?.id, imp.lib ? libraryShape(imp.lib.id) : 0, m]);
+      const c = this.zoneCache.get(imp);
+      if (c && c.key === key) return c.zone;
+      const zone = zoneOf(imp, m, this.implantProfile(imp));
+      this.zoneCache.set(imp, { key, zone });
+      return zone;
+    });
+  }
+
+  private safetyCache = new Map<number, { key: string; list: SafetyConflict[] }>();
+  /** What comes inside an implant's safety margin: another implant's margin, a tooth root (none while it is off). */
+  safetyConflicts(imp: Implant): SafetyConflict[] {
+    if (!this.safety.on || imp.pin) return [];
+    const key = this.implantsKey() + this.segKey();
+    const c = this.safetyCache.get(imp.id);
+    if (c && c.key === key) return c.list;
+    const nerves = this.nerveDistances(imp).map(({ nerve, d }) => ({ name: nerve.name, d }));
+    const list = safetyConflicts(this.implants, this.seg, imp, this.safety.mm, nerves, (i) => this.implantProfile(i));
+    this.safetyCache.set(imp.id, { key, list });
+    return list;
+  }
+
+  private pinWarnCache = new Map<number, { key: string; list: PinWarning[] }>();
+  /** What an anchor pin comes too close to: a nerve, a tooth root, an implant. */
+  pinWarnings(pin: Implant): PinWarning[] {
+    if (!pin.pin) return [];
+    const key = this.implantsKey() + this.segKey();
+    const c = this.pinWarnCache.get(pin.id);
+    if (c && c.key === key) return c.list;
+    const list = pinWarnings(this, pin);
+    this.pinWarnCache.set(pin.id, { key, list });
+    return list;
+  }
+
   /**
    * Make an implant a library model (null: generic again, keeping its size). The platform stays
    * where it is; diameter, apex and length become the model's measured ones.
@@ -855,6 +1085,8 @@ export class App {
   applyModel(imp: Implant, id: string | null) {
     if (!id) {
       imp.lib = null;
+      this.keepFittingAbutment(imp);
+      this.keepFittingSleeve(imp);
       return;
     }
     const f = findModel(id);
@@ -867,6 +1099,20 @@ export class App {
     imp.center = addScaled(p, imp.axis, sz.len / 2);
     imp.lib = { id, top: sz.top };
     meshOf(id); // start loading its mesh
+    this.keepFittingAbutment(imp);
+    this.keepFittingSleeve(imp);
+  }
+
+  /**
+   * After a change of model: a library abutment that does not fit the new one becomes a generic MUA
+   * of its angulation and gingival height (only abutments of the model's own system and size fit).
+   */
+  private keepFittingAbutment(imp: Implant) {
+    const ab = imp.abutment;
+    if (!ab?.lib) return;
+    // (with its library not here, it cannot be checked: it stays as it is)
+    if (!findAbutment(ab.lib.id)) return;
+    if (!this.abutmentChoices(imp).some((c) => c.id === ab.lib!.id)) ab.lib = null;
   }
 
   /** Whether a library model's mesh is loaded (starts loading it if not). */
@@ -928,6 +1174,8 @@ export class App {
   private savedKey: string | null = null;
   /** The project file the plan was saved to or opened from (Chrome / Edge): Save writes to it again. */
   projectFile: FileSystemFileHandle | null = null;
+  /** The same in the Windows app, for a project it was handed (double-clicked) or saved by path. */
+  projectPath: string | null = null;
 
   /** The current plan is what is in the project file (just saved or opened). */
   markSaved() {
@@ -975,6 +1223,74 @@ export class App {
     this.cancelPendingMeasurement();
     return this.history.redo();
   }
+
+  // ---- timeline (follow-up CBCTs) -----------------------------------------------
+
+  /** Show the CBCT before (-1) / after (+1) the one shown. */
+  stepTime(d: -1 | 1) {
+    if (!this.times.active) return;
+    if (this.times.step(d)) this.afterTimeShown();
+    else this.onStatus(`${this.times.shownPoint()?.label ?? ''} is the ${d < 0 ? 'first' : 'last'} CBCT of the timeline.`);
+  }
+
+  showTime(id: number) {
+    if (this.times.show(id)) this.afterTimeShown();
+  }
+
+  private afterTimeShown() {
+    // (picking segments and tracing nerves work on the open CBCT)
+    if (this.times.shown() && this.segTool) this.setSegToolOff();
+    if (this.selectedMeasurementId !== null && !this.measurementShown(this.measurements.find((m) => m.id === this.selectedMeasurementId))) this.selectedMeasurementId = null;
+    this.hoverMeasurementId = null;
+    this.onTimeShown();
+  }
+  private setSegToolOff() {
+    this.segTool = null;
+    this.cutDraft = null;
+  }
+  /** The transparency mode: the shown CBCT over another one. */
+  setOverlay(on: boolean) {
+    this.times.setOverlay(on);
+    this.afterTimeShown();
+  }
+  /** Which CBCT lies under the shown one. */
+  setUnder(id: number) {
+    this.times.setUnder(id);
+    this.afterTimeShown();
+  }
+  /** Back to the open CBCT, for what works on its own grey values. */
+  toPlanned(why: string) {
+    if (!this.times.shown() && !this.times.under()) return;
+    this.times.shownId = 0;
+    this.times.overlay = false;
+    this.onStatus(`Back to ${this.times.shownPoint()?.label ?? 'the open CBCT'}, the CBCT the plan is made on. ${why}`);
+    this.changed();
+  }
+  /**
+   * Rulers belong to the CBCT they were measured on – from one CBCT to another, to both. One that
+   * waits for its second point is always there: the other CBCT may be where it ends.
+   */
+  measurementShown(m: Measurement | undefined): boolean {
+    if (!m) return false;
+    if (m === this.pendingMeasurement?.m) return true;
+    const ids = this.times.visibleIds();
+    return measurementTimes(m).some((t) => ids.includes(t));
+  }
+  /** "T0 – T1" for a ruler from one CBCT to another, in the timeline's order; '' for the others. */
+  measurementSpan(m: Measurement): string {
+    const on = measurementTimes(m);
+    if (on.length < 2) return '';
+    return this.times.points().filter((p) => on.includes(p.id)).map((p) => (p.label.length > 14 ? `${p.label.slice(0, 13)}…` : p.label)).join(' – ');
+  }
+  /** The CBCT a ruler's second point is put on now. */
+  endMeasurement(m: Measurement) {
+    const ids = this.times.visibleIds(); // (the one under first)
+    const from = m.time ?? 0;
+    const to = [...ids].reverse().find((id) => id !== from) ?? from;
+    if (to === from) delete m.timeB;
+    else m.timeB = to;
+  }
+  onTimeShown: () => void = () => {};
 
   // ---- implant visibility -------------------------------------------------------
 
@@ -1081,10 +1397,202 @@ export class App {
     return [up, B, cross(up, B)];
   }
 
+  /**
+   * A library abutment's mesh frame in the world (null: none, a generic MUA, or its library is not
+   * here – then it is drawn as a generic MUA of its angulation and height). The mesh's z is the
+   * implant's coronal direction; it is turned around it so that the direction its head leans (its
+   * prosthetic axis, seen from above) points at `rotation` (0 = buccal), as the generic MUA's does.
+   */
+  abutmentFrame(imp: Implant): (MeshFrame & { id: string }) | null {
+    const ab = imp.abutment;
+    if (!ab?.lib) return null;
+    const f = findAbutment(ab.lib.id);
+    if (!f) return null;
+    const [up, B, M] = this.abutmentBasis(imp);
+    const r = (ab.rotation * Math.PI) / 180;
+    const T = add(scale(B, Math.cos(r)), scale(M, Math.sin(r)));
+    const Tp = cross(up, T);
+    const d = f.abutment.axis.d;
+    const hl = Math.hypot(d[0], d[1]);
+    const [hx, hy] = hl > 0.02 ? [d[0] / hl, d[1] / hl] : [1, 0];
+    return { id: ab.lib.id, o: platformOf(imp), e1: sub(scale(T, hx), scale(Tp, hy)), e2: add(scale(T, hy), scale(Tp, hx)), e3: up };
+  }
+
+  /** Where a library abutment sits, for its outline and prosthetic axis (null: not a library one here). */
+  libAbutmentPlacement(imp: Implant): LibAbutmentPlacement | null {
+    const fr = this.abutmentFrame(imp);
+    if (!fr) return null;
+    const a = findAbutment(fr.id)!.abutment;
+    const w = (v: readonly number[]): Vec3 => add(add(scale(fr.e1, v[0]), scale(fr.e2, v[1])), scale(fr.e3, v[2]));
+    const m = meshOf(fr.id);
+    return { o: fr.o, up: fr.e3, height: Math.max(0.5, a.top), radius: m ? meshRadius(m) : 2.4, axisStart: add(fr.o, w(a.axis.p)), axisDir: normalize(w(a.axis.d)) };
+  }
+
+  /** A library abutment's mesh in the world, when it is shown and loaded. */
+  abutmentMesh(imp: Implant): { pos: Float32Array; idx: Uint32Array; mesh: LibMesh } | null {
+    if (imp.hidden || imp.abutmentHidden) return null;
+    const fr = this.abutmentFrame(imp);
+    const m = fr ? meshOf(fr.id) : null;
+    return fr && m ? { pos: meshInFrame(imp.abutment!, m, fr), idx: m.idx, mesh: m } : null;
+  }
+
+  // ---- guide tubes (surgical guide) ---------------------------------------------
+
+  private tubeMeshes = new WeakMap<Implant, { key: string; mesh: TriMesh }>();
+
+  /** An implant's guide tube as a world mesh (null: none, or hidden). */
+  tubeMesh(imp: Implant): TriMesh | null {
+    const t = imp.tube;
+    const e = tubeEnds(imp);
+    if (!t || !e || imp.hidden || imp.tubeHidden) return null;
+    const key = JSON.stringify([t, e.bottom, e.up]);
+    const c = this.tubeMeshes.get(imp);
+    if (c && c.key === key) return c.mesh;
+    const mesh = hollowCylinder(e.bottom, e.up, t.height, t.inner / 2, t.outer / 2, 64);
+    this.tubeMeshes.set(imp, { key, mesh });
+    return mesh;
+  }
+
+  /** Give an implant a guide tube (the defaults, or the last one set), change it, or remove it (null). */
+  setTube(imp: Implant, tube: Partial<GuideTube> | null) {
+    if (tube === null) imp.tube = null;
+    else {
+      const base = imp.tube ?? this.lastTube ?? TUBE_DEFAULT;
+      const t = { ...base, ...tube };
+      // a bore narrower than the outside (at least 0.4 mm of wall)
+      t.inner = Math.max(0.5, Math.min(t.inner, 20));
+      t.outer = Math.max(t.inner + 0.4, Math.min(t.outer, 25));
+      t.height = Math.max(0.5, Math.min(t.height, 30));
+      t.offset = Math.max(-10, Math.min(t.offset, 40));
+      imp.tube = t;
+      if (!imp.pin) this.lastTube = { ...t };
+    }
+    this.changed();
+  }
+  /** the tube set last: new tubes start from it */
+  lastTube: GuideTube | null = null;
+
+  /** The library sleeves that fit an implant (its model's; none for a generic implant). */
+  sleeveChoices(imp: Implant) {
+    if (imp.pin) {
+      // a library pin: its own sleeve
+      const id = imp.pin.lib ? pinSleeveId(imp.pin.lib.id) : null;
+      const sleeve = id ? anySleeve(id) : null;
+      return id && sleeve ? [{ id, sleeve }] : [];
+    }
+    return imp.lib ? sleevesFor(imp.lib.id) : [];
+  }
+
+  /**
+   * Build an implant's tube around a library sleeve (its seat and height; the allowed platform
+   * distance nearest the current one; an outer Ø that leaves a wall around it), or make it custom
+   * again (null: the drill's bore is then the sleeve's).
+   */
+  setTubeSleeve(imp: Implant, id: string | null) {
+    const cur = imp.tube ?? this.lastTube ?? TUBE_DEFAULT;
+    if (id === null) {
+      if (!imp.tube?.sleeve) return;
+      const sl = imp.tube.sleeve;
+      imp.tube = { inner: sl.inner, outer: imp.tube.outer, height: imp.tube.height, offset: imp.tube.offset, sleeve: null };
+    } else {
+      const v = anySleeve(id);
+      if (!v) return;
+      const offsets = v.offsets.length ? v.offsets : [cur.offset];
+      const offset = offsets.reduce((a, b) => (Math.abs(b - cur.offset) < Math.abs(a - cur.offset) ? b : a));
+      imp.tube = {
+        inner: v.outer,
+        outer: Math.max(cur.sleeve ? cur.outer : 0, +(v.outer + 2 * SLEEVE_TUBE_WALL).toFixed(2)),
+        height: v.height,
+        offset,
+        sleeve: { id, name: v.name, inner: v.inner, outer: v.outer, height: v.height },
+      };
+    }
+    if (!imp.pin) this.lastTube = { ...imp.tube };
+    this.changed();
+  }
+
+  /** The platform distances an implant's sleeve allows (none: a custom tube, or not in the library). */
+  sleeveOffsets(imp: Implant): number[] {
+    const id = imp.tube?.sleeve?.id;
+    return id ? (anySleeve(id)?.offsets ?? []) : [];
+  }
+
+  /** A library sleeve its implant's (new) model does not fit: the tube becomes a custom one of the same place. */
+  private keepFittingSleeve(imp: Implant) {
+    const sl = imp.tube?.sleeve;
+    if (!sl || !findSleeve(sl.id) || imp.pin) return; // (not in the catalogue, or a pin's: kept as it is)
+    if (!imp.lib || !sleevesFor(imp.lib.id).some((c) => c.id === sl.id)) this.setTubeSleeve(imp, null);
+  }
+
+  private sleeveMeshes = new WeakMap<Implant, { key: string; mesh: TriMesh }>();
+
+  /** An implant's sleeve as a world mesh: its library shape, or a hollow cylinder of its size. */
+  sleeveMesh(imp: Implant): TriMesh | null {
+    const sl = imp.tube?.sleeve;
+    const e = tubeEnds(imp);
+    if (!sl || !e || imp.hidden || imp.sleeveHidden) return null;
+    const shape = meshOf(sl.id);
+    const key = JSON.stringify([sl, e.bottom, e.up, !!shape]);
+    const c = this.sleeveMeshes.get(imp);
+    if (c && c.key === key) return c.mesh;
+    let mesh: TriMesh;
+    if (shape) {
+      // its own frame: axis z, bottom at z = 0 -> the tube's bottom, along the implant's coronal direction
+      const [e1, e2] = basisOf(e.up);
+      const pos = new Float32Array(shape.pos.length);
+      for (let i = 0; i < pos.length; i += 3) {
+        const x = shape.pos[i], y = shape.pos[i + 1], z = shape.pos[i + 2];
+        for (let k = 0; k < 3; k++) pos[i + k] = e.bottom[k] + e1[k] * x + e2[k] * y + e.up[k] * z;
+      }
+      mesh = { pos, idx: shape.idx };
+    } else mesh = hollowCylinder(e.bottom, e.up, sl.height, sl.inner / 2, sl.outer / 2, 64);
+    this.sleeveMeshes.set(imp, { key, mesh });
+    return mesh;
+  }
+
+  private collisionCache = new Map<number, { key: string; list: TubeCollision[] }>();
+
+  /** What an implant's guide tube runs into: other tubes, the scan it sits on, neighbouring teeth. */
+  tubeCollisions(imp: Implant): TubeCollision[] {
+    if (!imp.tube) return [];
+    const key = this.implantsKey() + this.scansKey() + this.seg.version + this.waxKey();
+    const c = this.collisionCache.get(imp.id);
+    if (c && c.key === key) return c.list;
+    const list = tubeCollisions(this, imp);
+    this.collisionCache.set(imp.id, { key, list });
+    return list;
+  }
+
+  /** The library abutments that fit an implant (its model's; none for a generic implant). */
+  abutmentChoices(imp: Implant) {
+    return imp.lib ? abutmentsFor(imp.lib.id) : [];
+  }
+
+  /**
+   * Choose an implant's abutment: none, the generic MUA, or a library abutment of its model (its
+   * angulation and gingival height are kept with it). The rotation stays.
+   */
+  setAbutment(imp: Implant, choice: 'none' | 'generic' | { id: string }) {
+    const rotation = imp.abutment?.rotation ?? 0;
+    if (choice === 'none') imp.abutment = null;
+    else if (choice === 'generic') imp.abutment = { angle: imp.abutment?.lib ? 0 : (imp.abutment?.angle ?? 0), gingivalHeight: imp.abutment?.lib ? 2 : (imp.abutment?.gingivalHeight ?? 2), rotation, lib: null };
+    else {
+      const f = findAbutment(choice.id);
+      if (!f) return;
+      const a = f.abutment;
+      const tilt = Math.round((Math.acos(Math.max(-1, Math.min(1, a.axis.d[2]))) * 1800) / Math.PI) / 10;
+      imp.abutment = { angle: a.angle ?? tilt, gingivalHeight: a.gingiva ?? Math.max(0.5, Math.min(6, a.top - 2.5)), rotation, lib: { id: choice.id, name: a.name } };
+      meshOf(choice.id); // start loading its mesh
+    }
+    this.changed();
+  }
+
   /** Coronal direction of the abutment head. */
   abutmentDir(imp: Implant): Vec3 | null {
     const ab = imp.abutment;
     if (!ab) return null;
+    const lib = this.libAbutmentPlacement(imp);
+    if (lib) return lib.axisDir;
     const [up, B, M] = this.abutmentBasis(imp);
     const r = (ab.rotation * Math.PI) / 180;
     const t = (ab.angle * Math.PI) / 180;
@@ -1101,7 +1609,8 @@ export class App {
     const target = dot(F2, up) >= 0 ? F2 : neg(F2);
     const tilt = deg(Math.acos(clamp(dot(target, up), -1, 1)));
     const tp = sub(target, scale(up, dot(target, up)));
-    imp.abutment.angle = MUA_ANGLES.reduce((best, a) => (Math.abs(a - tilt) < Math.abs(best - tilt) ? a : best), 0);
+    // (a library abutment's angulation is its own: only its rotation is chosen)
+    if (!this.abutmentFrame(imp)) imp.abutment.angle = MUA_ANGLES.reduce((best, a) => (Math.abs(a - tilt) < Math.abs(best - tilt) ? a : best), 0);
     if (Math.hypot(tp[0], tp[1], tp[2]) > 1e-4) {
       imp.abutment.rotation = Math.round(((deg(Math.atan2(dot(tp, M), dot(tp, B))) % 360) + 360) % 360);
     }
@@ -1110,7 +1619,7 @@ export class App {
 
   /** Cylinders of all implants and abutments. */
   allParts(): Cylinder[] {
-    return this.implants.flatMap((imp) => implantParts(imp, this.abutmentDir(imp)));
+    return this.implants.flatMap((imp) => implantParts(imp, this.abutmentDir(imp), this.libAbutmentPlacement(imp)));
   }
 
   /** Direction the prosthesis "sees": abutment head axis or implant coronal axis. */
@@ -1125,7 +1634,7 @@ export class App {
       for (let j = i + 1; j < this.implants.length; j++) {
         const a = this.implants[i];
         const b = this.implants[j];
-        if (this.implantJaw(a) !== this.implantJaw(b)) continue;
+        if (a.pin || b.pin || this.implantJaw(a) !== this.implantJaw(b)) continue;
         const hasAb = !!(a.abutment || b.abutment);
         out.push({
           a,
@@ -1140,14 +1649,23 @@ export class App {
 
   /** Changes to the scans that affect drawing. */
   scansKey(): string {
-    return scansKey(this.scans) + this.showScanContours;
+    return this.memoKey('scans', () => scansKey(this.scans) + this.showScanContours);
+  }
+
+  /** Changes to the waxup that affect drawing. */
+  waxKey(): string {
+    return this.memoKey('wax', () => this.wax.key());
   }
 
   implantsKey(): string {
+    return this.memoKey('implants', () => this.makeImplantsKey());
+  }
+
+  private makeImplantsKey(): string {
     const hasAb = this.implants.some((i) => i.abutment);
-    // a library mesh arriving changes how the implant is drawn
-    const shapes = this.implants.map((i) => (i.lib ? libraryShape(i.lib.id) : 0));
-    return JSON.stringify([this.implants, this.selectedId, hasAb ? [this.curve?.ctrl, this.frame] : 0, shapes]);
+    // a library mesh arriving changes how the implant (and its abutment) is drawn
+    const shapes = this.implants.map((i) => [i.lib ? libraryShape(i.lib.id) : 0, i.abutment?.lib ? libraryShape(i.abutment.lib.id) : 0]);
+    return JSON.stringify([this.implants, this.selectedId, hasAb ? [this.curve?.ctrl, this.frame] : 0, shapes, this.safety]);
   }
 
   // ---- segmentation -----------------------------------------------------------
@@ -1157,6 +1675,7 @@ export class App {
     this.cutDraft = null;
     this.segTool = t;
     if (t) {
+      this.toPlanned('The segment and nerve tools work on it.');
       this.cancelPendingMeasurement();
       this.ruler = false;
       this.placing = null;
@@ -1350,10 +1869,6 @@ export class App {
   }
 
   /**
-   * Result of the automatic segmentation (classes + margins on the current label grid): replaces
-   * earlier automatic segments and adds one segment per structure found.
-   */
-  /**
    * Show an automatic segmentation. `only`: the classes computed (one jaw) – the others keep what an
    * earlier run found; null = the whole result replaces the earlier one.
    */
@@ -1368,40 +1883,54 @@ export class App {
     only: number[] | null = null,
     done?: (nerves: ('right' | 'left')[]) => void,
   ): Segment[] {
+    // teeth that are segments of their own stay, instead of that jaw's teeth in one piece
+    const single = new Set<AiJawName>();
+    for (const g of this.seg.segments) if (g.ai && isToothClass(g.ai.cls)) single.add(jawOfClass(g.ai.cls)!);
+    const owns = (c: number) => (only ? only.includes(c) : DS_LABELS.some((l) => l.cls === c));
+    const labels = DS_LABELS.filter((l) => owns(l.cls) && !(l.cls === UPPER_TEETH && single.has('upper')) && !(l.cls === LOWER_TEETH && single.has('lower')));
+    return this.placeAi(res, model, labels, owns, () => 20, done);
+  }
+
+  /**
+   * Segments of the single teeth, the pulp, crowns and implants from the teeth model's result (classes
+   * as in src/ai/aiClasses.ts). They take the place of the jaw's teeth in one piece; the jaws and
+   * canals of an earlier run stay, and so do the teeth of a jaw this run did not see.
+   */
+  applyTeethSegmentation(res: { cls: Uint8Array; margin: Uint8Array; counts: number[] }, model: string, done?: () => void): Segment[] {
+    const least = (c: number) => (isToothClass(c) ? 15 : 2) / this.seg.voxelVolume; // (mm³: less is noise)
+    const jaws = new Set<AiJawName>();
+    for (const l of TEETH_LABELS) if (isToothClass(l.cls) && (res.counts[l.cls] ?? 0) >= least(l.cls)) jaws.add(jawOfClass(l.cls)!);
+    if (!jaws.size) return [];
+    const owns = (c: number) => {
+      const jaw = jawOfClass(c);
+      return (isTeethModelClass(c) || c === UPPER_TEETH || c === LOWER_TEETH) && (!jaw || jaws.has(jaw));
+    };
+    return this.placeAi(res, model, TEETH_LABELS.filter((l) => owns(l.cls)), owns, least, done);
+  }
+
+  /** Put a run's result in place: the classes it `owns` are replaced, `labels` become segments. */
+  private placeAi(
+    res: { cls: Uint8Array; margin: Uint8Array; counts: number[] },
+    model: string,
+    labels: DsLabel[],
+    owns: (c: number) => boolean,
+    least: (c: number) => number,
+    done?: (nerves: ('right' | 'left')[]) => void,
+  ): Segment[] {
+    this.toPlanned('The segments are made on it.');
     const seg = this.seg;
     // segments, nerves from the canal and the canal's removal: one undo step
     this.commitHistory();
     this.historyHeld = true;
-    let { cls, margin, counts } = res;
-    const old = only ? seg.aiLabels() : null;
-    if (only) {
-      // this jaw from the new run, the other jaw from the earlier one
-      const mine = new Uint8Array(256);
-      for (const c of only) mine[c] = 1;
-      cls = new Uint8Array(res.cls.length);
-      margin = new Uint8Array(res.cls.length);
-      counts = new Array(256).fill(0);
-      for (let i = 0; i < cls.length; i++) {
-        const n = res.cls[i];
-        const o = old ? old.cls[i] : 0;
-        if (mine[n]) {
-          cls[i] = n;
-          margin[i] = res.margin[i];
-        } else if (o && !mine[o]) {
-          cls[i] = o;
-          margin[i] = old!.margin[i];
-        } else margin[i] = res.margin[i];
-        counts[cls[i]]++;
-      }
-    }
-    const keep = (g: Segment) => !!only && !!g.ai && !only.includes(g.ai.cls);
-    for (const s of seg.segments.filter((g) => g.ai && !keep(g))) seg.removeSegment(s.id);
-    seg.setAi({ model, created: new Date().toISOString(), nx: seg.nx, ny: seg.ny, nz: seg.nz, gs: [...seg.gs], cls, margin, toWorld: null });
+    const teethRun = labels.some((l) => isTeethModelClass(l.cls));
+    const others = seg.segments.filter((g) => g.ai && !owns(g.ai.cls));
+    const { cls, margin, counts } = mergeAi(others.length ? seg.aiLabels() : null, res, owns, (c) => !teethRun && isTeethModelClass(c));
+    const models = [...new Set([...others.map((g) => g.ai!.model), model])].join(' + ');
+    for (const s of seg.segments.filter((g) => g.ai && owns(g.ai.cls))) seg.removeSegment(s.id);
+    seg.setAi({ model: models, created: new Date().toISOString(), nx: seg.nx, ny: seg.ny, nz: seg.nz, gs: [...seg.gs], cls, margin, toWorld: null });
     const added: Segment[] = [];
-    for (const l of DS_LABELS) {
-      if (only && !only.includes(l.cls)) continue;
-      if (seg.segments.some((g) => g.ai?.cls === l.cls)) continue;
-      if ((counts[l.cls] ?? 0) < 20) continue; // nothing (or only noise) found
+    for (const l of labels) {
+      if ((counts[l.cls] ?? 0) < least(l.cls)) continue; // nothing (or only noise) found
       const g = seg.addSegment(l.name, l.color, l.opacity);
       if (!g) break;
       g.color = [...l.color];
@@ -1535,6 +2064,10 @@ export class App {
 
   /** Changes that affect segmentation / nerve drawing. */
   segKey(): string {
+    return this.memoKey('seg', () => this.makeSegKey());
+  }
+
+  private makeSegKey(): string {
     const s = this.seg;
     return JSON.stringify([
       s.version,
@@ -1551,6 +2084,9 @@ export class App {
 
   addMeasurement(kind: 'plane' | 'pano', w: Vec3): Measurement {
     const m: Measurement = { id: nextMeasurementId++, kind, a: w, b: w };
+    // (with two CBCTs over each other: from the one under to the one over it)
+    const [from] = this.times.visibleIds();
+    if (from) m.time = from;
     this.measurements.push(m);
     return m;
   }
@@ -1649,11 +2185,15 @@ export class App {
       this.onCursor('');
       return;
     }
-    const v = this.vol.sample(w, NaN);
+    const num = (v: number) => (Number.isNaN(v) ? '—' : String(Math.round(v)));
+    const u = this.times.under();
+    const v = u
+      ? this.times.points().filter((q) => this.times.visibleIds().includes(q.id)).map((q) => `${q.label} ${num(this.times.pointValue(q, w))}`).join(' / ')
+      : num(this.times.valueAt(w));
     const f = toFrame(w, this.O, this.frame);
     const segName = this.seg.segmentById(this.seg.labelAt(w[0], w[1], w[2]))?.name;
     this.onCursor(
-      `${view.title}  ·  x ${f[0].toFixed(1)}  y ${f[1].toFixed(1)}  z ${f[2].toFixed(1)} mm  ·  value ${Number.isNaN(v) ? '—' : Math.round(v)}` +
+      `${view.title}  ·  x ${f[0].toFixed(1)}  y ${f[1].toFixed(1)}  z ${f[2].toFixed(1)} mm  ·  value ${v}` +
         (segName ? `  ·  ${segName}` : ''),
     );
   }

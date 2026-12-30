@@ -47,16 +47,8 @@ export function findAndMatch(denture: Volume, patient: Volume, tD = autoMarkerTh
   return best;
 }
 
-$('btn-dual-scan').onclick = () => {
-  if (!app.vol) {
-    setStatus('Open the patient’s CBCT (with the denture in the mouth) first – the denture is placed in it.', true);
-    return;
-  }
-  openSourceDialog();
-};
-
-/** First step: where the denture CBCT comes from. */
-function openSourceDialog() {
+/** First step: where the denture CBCT comes from (the Scans panel's Dual scan button). */
+export function openDualScan() {
   const m = document.createElement('div');
   m.className = 'modal-backdrop';
   m.innerHTML = `

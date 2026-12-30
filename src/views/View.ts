@@ -5,16 +5,24 @@ import type { NewCut } from '../segment';
 import { CUT_CSS, composeNerveSection, composeSegmentation } from './overlays';
 import { drawPlaneScans } from './scanContours';
 import { drawPlaneWax, waxAt } from './waxContours';
-import { drawPlaneImplants, isLibraryDrawn } from './implantSections';
-import { WaxupEditor, intoScreen } from './waxupEdit';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, radiusAt } from '../implant';
+import { drawPlaneGuide, drawPlaneImplants, isLibraryDrawn } from './implantSections';
+import { libraryShape } from '../implantLibrary';
+import type { WaxViewAdapter, WaxupEditor } from './waxupEdit';
+import { waxEditorClass } from './waxEditorClass';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, radiusAt } from '../implant';
+import { profileAt } from '../safety';
 import { ImplantEditor } from './implantEdit';
-import { Vec3, add, cross, distToSegment2, dot, length, scale, sub } from '../math';
-import { CropSpec, SlabSpec, samplePlane, windowToBytes } from '../render';
+import { Vec3, add, cross, distToSegment2, dot, length, normalize, scale, sub } from '../math';
+import { CropSpec, SlabSpec, blendToBytes, samplePlane, windowToBytes } from '../render';
+import { applyV, rotV } from '../affine';
+import { ShownImage, cropThrough, slabThrough, toBaseGrey } from '../timeline';
 
 export type Pt = [number, number];
 
 export const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent);
+
+/** Unit axis into the screen for a view with screen axes u (right) and v (down). */
+export const intoScreen = (u: Vec3, v: Vec3): Vec3 => normalize([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]);
 
 /** Zoom/pan state; can be shared between views (e.g. the cross-sections). */
 export interface ViewState {
@@ -61,6 +69,9 @@ export abstract class View {
   protected imgScale = 1;
   protected values: Float32Array | null = null;
   private valuesKey = '';
+  /** the image a worker is computing (its key), and the one the view wants now */
+  private jobKey: string | null = null;
+  private wantKey = '';
   private composeKey = '';
   private imageData: ImageData | null = null;
   protected maxPixels = 450_000;
@@ -124,7 +135,22 @@ export abstract class View {
   /** Shift+left drag pans (disabled where Shift has another meaning). */
   protected shiftPans = true;
   /** waxup teeth editing in this view (views that show teeth set it) */
-  protected waxEditor: WaxupEditor | null = null;
+  /** what the waxup editor needs to know about this view (none: no waxup editing here) */
+  protected waxAdapter: WaxViewAdapter | null = null;
+  private waxEd: WaxupEditor | null = null;
+  /** The waxup's editor, for arrow keys and the panel's step buttons. */
+  get waxSteps(): WaxupEditor | null {
+    return this.waxEditor;
+  }
+
+  /** the waxup editor of this view – made once its code has loaded (with the Waxup panel) */
+  protected get waxEditor(): WaxupEditor | null {
+    if (!this.waxEd && this.waxAdapter) {
+      const E = waxEditorClass();
+      if (E) this.waxEd = new E(this.app, this.waxAdapter);
+    }
+    return this.waxEd;
+  }
   /** teeth can be grabbed even while another panel is open (3D view: the waxup's workspace) */
   protected waxAnyPanel(_p: Pt): boolean {
     return false;
@@ -133,7 +159,11 @@ export abstract class View {
   protected measureKind: 'plane' | 'pano' | null = null;
   /** ruler under a right-button press (deleted on release when the mouse did not move) */
   private rightOnRuler: number | null = null;
-  private rulerDrag: { m: Measurement; end: 'a' | 'b'; created: boolean } | null = null;
+  /** a ruler being drawn or edited: one end, or the whole ruler (grabbed by its line) */
+  private rulerDrag:
+    | { m: Measurement; end: 'a' | 'b'; created: boolean }
+    | { m: Measurement; end: 'both'; created: false; p0: Pt; sa: Pt; sb: Pt; moved: boolean }
+    | null = null;
   /** time the last ruler was completed (ignore the dblclick of a fast double click) */
   private rulerDoneAt = 0;
   /** nerve control point being dragged */
@@ -285,7 +315,18 @@ export abstract class View {
 
   /** Key describing the sampled geometry; null when there is nothing to show. */
   protected abstract geometryKey(): string | null;
-  protected abstract computeValues(out: Float32Array, w: number, h: number): void;
+  protected abstract computeValues(out: Float32Array, w: number, h: number, im: ShownImage): void;
+  /**
+   * The values computed elsewhere (a worker) for the current geometry – or null: computed here, in
+   * computeValues. Meanwhile the view keeps showing its last image.
+   */
+  protected computeValuesAsync(_w: number, _h: number, _im: ShownImage): Promise<Float32Array> | null {
+    return null;
+  }
+  /** A first image while the worker is busy and there is none of this size yet: quick, on the spot. */
+  protected computeValuesQuick(out: Float32Array, w: number, h: number, im: ShownImage): void {
+    this.computeValues(out, w, h, im);
+  }
   protected abstract drawOverlay(ctx: CanvasRenderingContext2D): void;
   /** Outlines of intraoral scans (planar / panoramic views). */
   protected drawScanOverlay(_ctx: CanvasRenderingContext2D): void {}
@@ -305,6 +346,8 @@ export abstract class View {
   }
   protected onLeftDrag(_p: Pt, _last: Pt, _e: PointerEvent): void {}
   protected onLeftUp(_p: Pt, _e: PointerEvent, _moved: boolean): void {}
+  /** A right click (no drag) not on a ruler. */
+  protected onRightClick(_p: Pt): void {}
   protected onScroll(_dir: number, _p: Pt, _e: WheelEvent): void {}
 
   /**
@@ -490,7 +533,7 @@ export abstract class View {
     if (!this.measureKind) return [];
     const out: { m: Measurement; a: Pt; b: Pt }[] = [];
     for (const m of this.app.measurements) {
-      if (m.kind !== this.measureKind) continue;
+      if (m.kind !== this.measureKind || !this.app.measurementShown(m)) continue;
       const a = this.measureScreen(m.a);
       const b = this.measureScreen(m.b);
       if (a && b) out.push({ m, a, b });
@@ -539,7 +582,8 @@ export abstract class View {
         o.fill();
       }
       o.restore();
-      drawLabel(o, `${d.toFixed(1)} mm`, (a[0] + b[0]) / 2 + nx * 1.6, (a[1] + b[1]) / 2 + ny * 1.6 + 4, '#ffe14d', 'center');
+      const span = this.app.measurementSpan(m);
+      drawLabel(o, `${span && `${span}  `}${d.toFixed(1)} mm`, (a[0] + b[0]) / 2 + nx * 1.6, (a[1] + b[1]) / 2 + ny * 1.6 + 4, '#ffe14d', 'center');
     }
   }
 
@@ -574,6 +618,7 @@ export abstract class View {
     const pend = app.pendingMeasurement;
     if (pend && pend.view === this) {
       pend.m.b = w;
+      app.endMeasurement(pend.m);
       this.finishMeasurement();
       return false;
     }
@@ -590,6 +635,13 @@ export abstract class View {
     return true;
   }
 
+  /** Measured by dragging: it ends on the CBCT shown when the button is released. */
+  private finishDrag() {
+    const pend = this.app.pendingMeasurement;
+    if (pend) this.app.endMeasurement(pend.m);
+    this.finishMeasurement();
+  }
+
   private finishMeasurement() {
     const app = this.app;
     const pend = app.pendingMeasurement;
@@ -598,6 +650,35 @@ export abstract class View {
     if (this.measureDistance(pend.m.a, pend.m.b) < 0.2) app.deleteMeasurement(pend.m.id);
     this.rulerDoneAt = performance.now();
     app.setRuler(false);
+  }
+
+  /** Grab a whole ruler by its line: both ends follow the pointer (it keeps its length on the slice). */
+  private grabRuler(m: Measurement, p: Pt): boolean {
+    const sa = this.measureScreen(m.a), sb = this.measureScreen(m.b);
+    if (!sa || !sb) return false;
+    this.rulerDrag = { m, end: 'both', created: false, p0: p, sa, sb, moved: false };
+    return true;
+  }
+
+  /** The ruler being dragged follows the pointer. */
+  private moveRuler(p: Pt) {
+    const r = this.rulerDrag;
+    if (!r) return;
+    if (r.end === 'both') {
+      const dx = p[0] - r.p0[0], dy = p[1] - r.p0[1];
+      if (!r.moved && Math.hypot(dx, dy) < 3) return; // (a click selects it, it does not move)
+      r.moved = true;
+      const a = this.measureAt([r.sa[0] + dx, r.sa[1] + dy]);
+      const b = this.measureAt([r.sb[0] + dx, r.sb[1] + dy]);
+      if (!a || !b) return;
+      r.m.a = a;
+      r.m.b = b;
+    } else {
+      const w = this.measureAt(p);
+      if (!w) return;
+      r.m[r.end] = w;
+    }
+    this.app.requestRender();
   }
 
   private deleteMeasurementAt(p: Pt): boolean {
@@ -650,18 +731,17 @@ export abstract class View {
       this.valuesKey = '';
       this.composeKey = '';
     } else {
-      const fullKey = `${key}|${this.imgW}x${this.imgH}|${this.app.vol!.id}`;
-      if (fullKey !== this.valuesKey || !this.values) {
-        if (!this.values || this.values.length !== this.imgW * this.imgH) this.values = new Float32Array(this.imgW * this.imgH);
-        this.computeValues(this.values, this.imgW, this.imgH);
-        this.valuesKey = fullKey;
-        this.composeKey = '';
-      }
-      const ck = `${fullKey}|${this.app.wl.center}|${this.app.wl.width}|${this.composeExtraKey()}`;
+      const fullKey = `${key}|${this.imgW}x${this.imgH}|${this.app.vol!.id}|${this.app.times.key()}`;
+      this.wantKey = fullKey;
+      if (fullKey !== this.valuesKey || !this.values) this.updateValues(fullKey);
+      // (the values shown: for an earlier geometry while a worker computes the current one)
+      const ck = `${this.valuesKey}|${this.app.wl.center}|${this.app.wl.width}|${this.app.times.key() ? this.app.times.opacity : ''}|${this.composeExtraKey()}`;
       if (ck !== this.composeKey) {
         if (!this.imageData || this.imageData.width !== this.imgW || this.imageData.height !== this.imgH)
           this.imageData = ctx.createImageData(this.imgW, this.imgH);
-        windowToBytes(this.values, this.imageData.data, this.app.wl.center, this.app.wl.width);
+        // (two CBCTs: one over the other)
+        if (this.values!.length > this.imgW * this.imgH) blendToBytes(this.values!, this.imageData.data, this.app.wl.center, this.app.wl.width, this.app.times.opacity);
+        else windowToBytes(this.values!, this.imageData.data, this.app.wl.center, this.app.wl.width);
         this.composePixels(this.imageData.data, this.imgW, this.imgH);
         ctx.putImageData(this.imageData, 0, 0);
         this.composeKey = ck;
@@ -691,6 +771,60 @@ export abstract class View {
     this.updateScrollbar();
   }
 
+  /** New values for the geometry: here, or in a worker (the newest geometry next, once it is free). */
+  private updateValues(fullKey: string) {
+    // (one CBCT, or the shown one followed by the one seen through it)
+    const images = this.app.times.images();
+    const n = this.imgW * this.imgH;
+    // (another number of CBCTs: still a picture of this size to show meanwhile)
+    const fits = this.values?.length === n || this.values?.length === 2 * n;
+    if (this.jobKey === null) {
+      const w = this.imgW, h = this.imgH;
+      const jobs = images.map((im) => this.computeValuesAsync(w, h, im));
+      if (jobs.some((j) => !j)) {
+        for (const j of jobs) j?.catch(() => {}); // (all of it here, then)
+        this.sampleImages(images, (out, im) => this.computeValues(out, w, h, im));
+        this.valuesKey = fullKey;
+        this.composeKey = '';
+        return;
+      }
+      this.jobKey = fullKey;
+      Promise.all(jobs as Promise<Float32Array>[]).then(
+        (v) => {
+          if (v[0].length === this.imgW * this.imgH) {
+            if (v.length === 1) this.values = v[0];
+            else this.sampleImages(images, (out, _im, i) => out.set(v[i]));
+            this.valuesKey = fullKey;
+            this.composeKey = '';
+          }
+        },
+        (e) => console.warn('[view] image not computed in the worker – computed here', e),
+      ).finally(() => {
+        this.jobKey = null;
+        // shown on the next frame, and the next image started if the geometry moved on meanwhile
+        this.app.requestRender();
+      });
+    }
+    if (!fits) {
+      // nothing of this size to show meanwhile (first image, new view size): a quick one here
+      this.sampleImages(images, (out, im) => this.computeValuesQuick(out, this.imgW, this.imgH, im));
+      this.valuesKey = `${fullKey}|quick`;
+      this.composeKey = '';
+    }
+  }
+
+  /** Fill `values`, a CBCT after the other. */
+  private sampleImages(images: ShownImage[], fill: (out: Float32Array, im: ShownImage, i: number) => void) {
+    const n = this.imgW * this.imgH;
+    if (this.values?.length !== n * images.length) this.values = new Float32Array(n * images.length);
+    images.forEach((im, i) => fill(this.values!.subarray(i * n, (i + 1) * n), im, i));
+  }
+
+  /** Its image is the one for the current geometry (not still being computed in a worker). */
+  get ready(): boolean {
+    return !this.visible || !this.app.vol || (this.jobKey === null && this.valuesKey === this.wantKey);
+  }
+
   /**
    * Short status beside the title (slice level, position, angle …): one text, or several from
    * the longest to the shortest – the first that fits is shown.
@@ -700,17 +834,21 @@ export abstract class View {
   }
 
   /** Controls along the top of the view: where the first row's free space ends and the second's begins. */
-  private headerSpace(): { end1: number; start2: number; end2: number } {
+  protected headerSpace(): { end1: number; start2: number; end2: number } {
     let end1 = this.w - 32; // maximize button
     let start2 = 8;
     let end2 = this.w - 12;
     for (const c of Array.from(this.el.children) as HTMLElement[]) {
       if (c instanceof HTMLCanvasElement || c === this.sbar || c.offsetParent === null) continue;
       // layout positions inside the view (unaffected by animations)
-      const top = c.offsetTop, left = c.offsetLeft, right = c.offsetLeft + c.offsetWidth;
+      const top = c.offsetTop, bottom = top + c.offsetHeight, right = c.offsetLeft + c.offsetWidth;
+      // (a row of buttons pushed to the right: from its first button)
+      const first = c.classList.contains('view-tools') ? (Array.from(c.children) as HTMLElement[]).find((x) => x.offsetWidth) : null;
+      const left = c.offsetLeft + (first?.offsetParent === c ? first.offsetLeft : 0);
       if (c.offsetWidth === 0) continue;
+      // a control counts on every line it reaches into (the phone's buttons are tall enough for both)
       if (top < 18 && left > 40) end1 = Math.min(end1, left);
-      else if (top >= 18 && top < 44) {
+      if (top < 38 && bottom > 21) {
         if (left < 60) start2 = Math.max(start2, right + 6);
         else end2 = Math.min(end2, left);
       }
@@ -718,37 +856,71 @@ export abstract class View {
     return { end1, start2, end2 };
   }
 
-  /** Title in the view's colour, then its status in grey – on the title's line or under it, never under other controls. */
+  /** what the header showed last: the title and where its texts end (tests) */
+  shownHeader = { title: '', right: 0, end: 0 };
+  /** The title when the full one does not fit the view's header (a narrow tile). */
+  protected shortTitle(): string {
+    return this.title;
+  }
+
+  /** "T1 · " when there are several CBCTs of the patient; "T1 over T0 · " (narrow: "T1/T0 · ") with two at once. */
+  protected timeTag(narrow = false): string {
+    const p = this.app.times.active ? this.app.times.shownPoint() : null;
+    if (!p) return '';
+    const short = (t: string) => (t.length > 14 ? `${t.slice(0, 13)}…` : t);
+    const u = this.app.times.under();
+    return u ? `${short(p.label)}${narrow ? '/' : ' over '}${short(u.label)} · ` : `${short(p.label)} · `;
+  }
+
+  /**
+   * Title in the view's colour, then its status in grey – on the title's line or under it, never under
+   * other controls. Each sits on a dark plate, so it reads over bright bone as well; a title too long
+   * for the tile is shortened, then cut with an ellipsis – never drawn under the buttons.
+   */
   protected drawTitle(o: CanvasRenderingContext2D) {
     o.save();
-    // legible over bright anatomy as well
-    o.shadowColor = 'rgba(0,0,0,0.9)';
-    o.shadowBlur = 3;
     o.textAlign = 'left';
     o.font = `600 12px ${UI_FONT}`;
-    o.fillStyle = this.color;
-    o.fillText(this.title, 8, 16);
-    this.drawSubtitle(o);
+    const sp = this.headerSpace();
+    const room = sp.end1 - 8 - 6;
+    // (with follow-ups: which CBCT this is comes first)
+    let title = this.timeTag() + this.title;
+    if (o.measureText(title).width > room) title = this.timeTag() + this.shortTitle();
+    if (o.measureText(title).width > room) title = this.timeTag(true) + this.shortTitle();
+    const tag = this.timeTag(true).replace(/ · $/, '');
+    if (tag.includes('/') && o.measureText(title).width > room && o.measureText(tag).width <= room) title = tag;
+    title = ellipsize(o, title, room);
+    const tw = o.measureText(title).width;
+    if (title) {
+      plate(o, 8, 16, tw);
+      o.fillStyle = this.color;
+      o.fillText(title, 8, 16);
+    }
+    const right = this.drawSubtitle(o, 8 + tw + 10, sp);
+    this.shownHeader = { title, right: Math.max(8 + tw, right), end: sp.end1 };
     o.restore();
   }
 
-  private drawSubtitle(o: CanvasRenderingContext2D) {
+  /** (returns where the text ends on the title's line, 0 when it is not there) */
+  private drawSubtitle(o: CanvasRenderingContext2D, x1: number, sp: { end1: number; start2: number; end2: number }): number {
     const sub = this.subtitle();
-    if (!sub) return;
+    if (!sub) return 0;
     const options = typeof sub === 'string' ? [sub] : sub;
-    const x1 = 8 + o.measureText(this.title).width + 8;
-    const sp = this.headerSpace();
     o.font = `12px ${UI_FONT}`;
-    o.fillStyle = LABEL_COLOR;
     for (const [x, y, end] of [
       [x1, 16, sp.end1],
       [sp.start2, 33, sp.end2],
     ])
-      for (const t of options)
-        if (o.measureText(t).width <= end - 6 - x) {
+      for (const t of options) {
+        const w = o.measureText(t).width;
+        if (w <= end - 6 - x) {
+          plate(o, x, y, w);
+          o.fillStyle = LABEL_COLOR;
           o.fillText(t, x, y);
-          return;
+          return y === 16 ? x + w : 0;
         }
+      }
+    return 0;
   }
 
   /** Drop cached samples (e.g. after the volume changed). */
@@ -807,8 +979,9 @@ export abstract class View {
         this.rulerDrag = { ...this.hitMeasureEnd(p)!, created: false };
         this.drag = 'ruler';
       } else if (button === 0 && onRuler) {
-        // (selected above – the click does not also move the crosshair or pick what lies under it)
-        this.drag = 'none';
+        // (selected above – the click does not also move the crosshair or pick what lies under it);
+        // dragging its line moves the whole ruler
+        this.drag = this.grabRuler(onRuler, p) ? 'ruler' : 'none';
         e.preventDefault();
       } else if (button === 0) this.drag = this.onLeftDown(p, e) ? 'left' : 'none';
       if (this.drag !== 'none') {
@@ -836,15 +1009,9 @@ export abstract class View {
           }
           break;
         }
-        case 'ruler': {
-          const r = this.rulerDrag;
-          const w = r && this.measureAt(p);
-          if (r && w) {
-            r.m[r.end] = w;
-            this.app.requestRender();
-          }
+        case 'ruler':
+          this.moveRuler(p);
           break;
-        }
         case 'nerve': {
           const d = this.nerveDrag;
           const w = d && this.nervePointAt(p, d.nerve.pts[d.idx]);
@@ -860,7 +1027,7 @@ export abstract class View {
           this.onLeftDrag(p, this.last, e);
           break;
         case 'wax':
-          this.waxEditor?.move(p);
+          this.waxEditor?.move(p, e);
           break;
         default: {
           const app = this.app;
@@ -891,7 +1058,11 @@ export abstract class View {
           else {
             const wc = !this.waxEditor ? null : app.wax.editing ? this.waxEditor.hover(p) : this.waxAnyPanel(p) ? this.waxEditor.peek(p) : null;
             if (wc) this.el.style.cursor = wc;
-            else this.onHover(p, e);
+            else {
+              this.onHover(p, e);
+              // over a ruler's line: dragging it moves the whole ruler
+              if (this.measureKind && app.hoverMeasurementId !== null) this.el.style.cursor = 'grab';
+            }
           }
         }
       }
@@ -910,7 +1081,7 @@ export abstract class View {
         const p = this.pos(e);
         const moved = Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 4;
         // click-drag-release measures in one gesture; a plain click waits for the second click
-        if (created && moved) this.finishMeasurement();
+        if (created && moved) this.finishDrag();
         this.app.changed();
       }
       if (this.drag === 'nerve') {
@@ -923,10 +1094,13 @@ export abstract class View {
         const moved = Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 3;
         this.onLeftUp(p, e, moved);
       }
-      // right click on a ruler (no drag): delete it
-      if (this.drag === 'right' && this.rightOnRuler !== null && e.type === 'pointerup') {
+      // right click on a ruler (no drag): delete it; elsewhere the view's own right click
+      if (this.drag === 'right' && e.type === 'pointerup') {
         const p = this.pos(e);
-        if (Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) <= 3) this.app.deleteMeasurement(this.rightOnRuler);
+        if (Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) <= 3) {
+          if (this.rightOnRuler !== null) this.app.deleteMeasurement(this.rightOnRuler);
+          else this.onRightClick(p);
+        }
       }
       this.rightOnRuler = null;
       if (this.drag === 'pan' && this.middleDown && e.type === 'pointerup') {
@@ -1031,11 +1205,14 @@ export abstract class View {
     this.app.activeView = this;
     if (this.touches.size === 1) {
       // ruler tool: drag from start to end (or tap start, then end); a ruler end can always be dragged
-      const ruler = !!this.measureKind && (this.app.ruler || !!this.hitMeasureEnd(p));
+      // (a finger on a ruler's line grabs the whole ruler; a tap on it still selects / a double tap deletes)
+      const line = !!this.measureKind && !this.app.ruler && !this.hitMeasureEnd(p) ? this.hitMeasureLine(p) : null;
+      const ruler = !!this.measureKind && (this.app.ruler || !!this.hitMeasureEnd(p) || !!line);
       if (ruler) {
         this.downPos = p;
         const end = this.app.ruler ? null : this.hitMeasureEnd(p);
         if (end) this.rulerDrag = { ...end, created: false };
+        else if (line) this.grabRuler(line, p);
         else if (!this.rulerClick(p)) this.rulerDrag = null; // second tap finished a ruler
       }
       const drag = !ruler && this.touchDragAt(p) && this.onLeftDown(p, e);
@@ -1075,12 +1252,8 @@ export abstract class View {
     const st = this.touchStart;
     if (!st) return;
     if (st.ruler) {
-      const r = this.rulerDrag;
-      const w = r && this.measureAt(p);
-      if (r && w) {
-        r.m[r.end] = w;
-        this.app.requestRender();
-      }
+      if (Math.hypot(p[0] - st.p[0], p[1] - st.p[1]) > 6) st.moved = true;
+      this.moveRuler(p);
       return;
     }
     if (st.drag) {
@@ -1122,12 +1295,15 @@ export abstract class View {
     this.touches.delete(e.pointerId);
     if (this.ovCanvas.hasPointerCapture(e.pointerId)) this.ovCanvas.releasePointerCapture(e.pointerId);
     if (this.touches.size === 0) {
-      if (st?.ruler) {
+      // a ruler grabbed by its line but not moved: a tap on it (below)
+      const grabbedOnly = st?.ruler && this.rulerDrag?.end === 'both' && !this.rulerDrag.moved;
+      if (grabbedOnly) this.rulerDrag = null;
+      if (st?.ruler && !grabbedOnly) {
         const r = this.rulerDrag;
         this.rulerDrag = null;
         const p = this.pos(e);
         // drag-release measures in one go; a plain tap waits for the second tap
-        if (r?.created && Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 6) this.finishMeasurement();
+        if (r?.created && Math.hypot(p[0] - this.downPos[0], p[1] - this.downPos[1]) > 6) this.finishDrag();
         this.app.changed();
       } else if (st?.drag) this.onLeftUp(this.pos(e), e, st.moved);
       else if (e.type === 'pointerup' && st && !st.moved && performance.now() - st.t < 450) {
@@ -1265,7 +1441,7 @@ export abstract class PlaneView extends View {
     container: this.el,
   });
 
-  protected override waxEditor: WaxupEditor | null = new WaxupEditor(this.app, {
+  protected override waxAdapter: WaxViewAdapter | null = {
     pick: (p) => {
       const fdi = waxAt(this, p);
       const w = fdi !== null ? this.screenToWorld(p) : null;
@@ -1293,7 +1469,7 @@ export abstract class PlaneView extends View {
     },
     mmPerPx: () => this.vs.scale,
     sculpt: false,
-  });
+  };
 
   protected measureScreen(w: Vec3): Pt | null {
     const s = this.worldToScreen(w);
@@ -1355,6 +1531,7 @@ export abstract class PlaneView extends View {
     if (this.app.scans.length) drawPlaneScans(this, this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
     drawPlaneWax(this, this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
     drawPlaneImplants(this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
+    drawPlaneGuide(this.app, o, pl.center, pl.u, pl.v, this.vs.scale, this.w, this.h);
   }
 
   protected geometryKey(): string | null {
@@ -1365,12 +1542,16 @@ export abstract class PlaneView extends View {
     return JSON.stringify([pl, this.vs.scale, this.w, this.h, c && [c.min, c.max, c.frame, c.origin], sl]);
   }
 
-  protected computeValues(out: Float32Array, w: number, h: number) {
+  protected computeValues(out: Float32Array, w: number, h: number, im: ShownImage) {
     const pl = this.currentPlane()!;
     const k = 1 / this.imgScale;
     const p0 = this.screenToWorld([0.5 * k, 0.5 * k], pl)!;
     const s = this.vs.scale * k;
-    samplePlane(this.app.vol!, out, w, h, p0, scale(pl.u, s), scale(pl.v, s), this.crop(), this.slab(), this.app.vol!.min);
+    if (!im.inv) return samplePlane(im.vol, out, w, h, p0, scale(pl.u, s), scale(pl.v, s), this.crop(), this.slab(), im.vol.min);
+    // a follow-up: the same plane in its own world, its values on the open CBCT's scale
+    const M = im.inv;
+    samplePlane(im.vol, out, w, h, applyV(M, p0), scale(rotV(M, pl.u), s), scale(rotV(M, pl.v), s), cropThrough(M, this.crop()), slabThrough(M, this.slab()), im.vol.min);
+    toBaseGrey(im, out);
   }
 
   protected composeExtraKey() {
@@ -1402,19 +1583,27 @@ export abstract class PlaneView extends View {
     if (!this.app.implants.length) return;
     const n = cross(pl.u, pl.v);
     const edge = Math.max(0.12, pxmm * 1.3);
+    this.composeSafety(rgba, w, h, pl, p0, du, dv, pxmm, k, n);
     for (const part of this.app.allParts()) {
       const r = part.radius;
       const hl = part.half;
       if (Math.abs(dot(sub(part.center, pl.center), n)) > hl + r) continue;
-      // library implants are cut from their mesh on the overlay (implantSections.ts)
+      // library implants and abutments are cut from their mesh on the overlay (implantSections.ts)
       if (part.kind === 'implant' && isLibraryDrawn(part.implant)) continue;
+      if (part.libAbutment && libraryShape(part.implant.abutment!.lib!.id) !== 'none') continue;
+      // guide tubes too (hollow)
+      if (part.kind === 'tube' || part.kind === 'sleeve') continue;
       const sel = part.implant.id === this.app.selectedId;
       const isImplant = part.kind === 'implant';
       const isGuide = part.kind === 'prosthetic';
       const col = isImplant
-        ? sel
-          ? IMPLANT_SELECTED_COLOR
-          : IMPLANT_COLOR
+        ? part.implant.pin
+          ? sel
+            ? PIN_SELECTED_COLOR
+            : PIN_COLOR
+          : sel
+            ? IMPLANT_SELECTED_COLOR
+            : IMPLANT_COLOR
         : isGuide
           ? PROSTHETIC_COLOR
           : sel
@@ -1457,6 +1646,57 @@ export abstract class PlaneView extends View {
               rgba[o] += (col[0] - rgba[o]) * alpha;
               rgba[o + 1] += (col[1] - rgba[o + 1]) * alpha;
               rgba[o + 2] += (col[2] - rgba[o + 2]) * alpha;
+            }
+          }
+          qx += du[0];
+          qy += du[1];
+          qz += du[2];
+        }
+      }
+    }
+  }
+
+  /**
+   * The safety margin: each implant's zone cut by the plane – a faint band following the implant's
+   * outline in its colour (red where something comes inside it), outlined.
+   */
+  private composeSafety(rgba: Uint8ClampedArray, w: number, h: number, pl: Plane, p0: Vec3, du: Vec3, dv: Vec3, pxmm: number, k: number, n: Vec3) {
+    const edge = Math.max(0.1, pxmm * 1.2);
+    for (const z of this.app.safetyZones()) {
+      const r = z.rMax;
+      if (Math.abs(dot(sub(z.center, pl.center), n)) > z.half + r) continue;
+      const imp = z.implant;
+      const col = this.app.safetyConflicts(imp).length ? COLLISION_COLOR : imp.id === this.app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      const sc = this.worldToScreen(z.center, pl)!;
+      const R = Math.hypot(z.half, r) / pxmm + 2;
+      const cx = sc[0] / k, cy = sc[1] / k;
+      const i0 = Math.max(0, Math.floor(cx - R)), i1 = Math.min(w - 1, Math.ceil(cx + R));
+      const j0 = Math.max(0, Math.floor(cy - R)), j1 = Math.min(h - 1, Math.ceil(cy + R));
+      const a = z.axis, c = z.origin, Z = z.zone;
+      const lo = Z.h0, hi = Z.h0 + (Z.r.length - 1) * Z.step;
+      // inside the zone at (h, rho)
+      const inside = (hh: number, rho: number) => hh >= lo && hh <= hi && rho <= profileAt(Z, hh);
+      for (let j = j0; j <= j1; j++) {
+        let qx = p0[0] + du[0] * i0 + dv[0] * j - c[0];
+        let qy = p0[1] + du[1] * i0 + dv[1] * j - c[1];
+        let qz = p0[2] + du[2] * i0 + dv[2] * j - c[2];
+        for (let i = i0; i <= i1; i++) {
+          const hh = qx * a[0] + qy * a[1] + qz * a[2];
+          if (hh >= lo && hh <= hi) {
+            const rho = Math.sqrt(Math.max(0, qx * qx + qy * qy + qz * qz - hh * hh));
+            const rz = profileAt(Z, hh);
+            if (rho <= rz) {
+              // its outline: within `edge` of leaving the zone, across or along the axis
+              const rim = rho + edge > rz || !inside(hh - edge, rho) || !inside(hh + edge, rho);
+              let alpha = rim ? 0.6 : 0.1;
+              // inside the body: left to the implant
+              if (!rim && rho <= profileAt(z.body, hh)) alpha = 0;
+              if (alpha > 0) {
+                const o = (j * w + i) * 4;
+                rgba[o] += (col[0] - rgba[o]) * alpha;
+                rgba[o + 1] += (col[1] - rgba[o + 1]) * alpha;
+                rgba[o + 2] += (col[2] - rgba[o + 2]) * alpha;
+              }
             }
           }
           qx += du[0];
@@ -1565,8 +1805,44 @@ export const UI_FONT = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif
 /** Secondary text drawn over images (8.2:1 on black). */
 export const LABEL_COLOR = '#ababb2';
 
-export function drawLabel(o: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#d9d9de', align: CanvasTextAlign = 'left') {
+/** A dark plate behind header text at (x, baseline y), `w` wide: legible over any image. */
+function plate(o: CanvasRenderingContext2D, x: number, y: number, w: number) {
+  o.fillStyle = 'rgba(14, 14, 16, 0.72)';
+  o.beginPath();
+  o.roundRect(x - 4, y - 12, w + 8, 16, 4);
+  o.fill();
+}
+
+/** The text, cut with an ellipsis to fit `max` pixels (empty when not even that fits). */
+function ellipsize(o: CanvasRenderingContext2D, text: string, max: number): string {
+  if (o.measureText(text).width <= max) return text;
+  for (let n = text.length - 1; n > 0; n--) {
+    const t = text.slice(0, n).trimEnd() + '…';
+    if (o.measureText(t).width <= max) return t;
+  }
+  return '';
+}
+
+/**
+ * A label on a dark backing. With `maxW` a long one wraps into lines of at most that width, the last
+ * line on `y` and the others above it (a hint along the bottom of a view stays inside it).
+ */
+export function drawLabel(o: CanvasRenderingContext2D, text: string, x: number, y: number, color = '#d9d9de', align: CanvasTextAlign = 'left', maxW = 0) {
   o.font = `12px ${UI_FONT}`;
+  if (maxW > 0 && o.measureText(text).width > maxW) {
+    const lines: string[] = [];
+    let line = '';
+    for (const word of text.split(' ')) {
+      const t = line ? `${line} ${word}` : word;
+      if (line && o.measureText(t).width > maxW) {
+        lines.push(line);
+        line = word;
+      } else line = t;
+    }
+    lines.push(line);
+    lines.forEach((l, i) => drawLabel(o, l, x, y - (lines.length - 1 - i) * 16, color, align));
+    return;
+  }
   o.textAlign = align;
   o.fillStyle = 'rgba(0,0,0,0.55)';
   const w = o.measureText(text).width;

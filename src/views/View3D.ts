@@ -1,18 +1,24 @@
+import { applyV, rotV } from '../affine';
+import type { ShownImage } from '../timeline';
 import { MeshGL, rayMesh, viewProjection } from '../meshgl';
-import { WaxupEditor } from './waxupEdit';
+import type { WaxViewAdapter } from './waxupEdit';
 import { geometryKey, scanWorld } from '../scans';
 import { WaxTooth, toothKey, toothWorld } from '../waxup/waxup';
 import { falloff } from '../waxup/sculpt';
 import type { App } from '../app';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, PROSTHETIC_COLOR } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
+import { CONTACT_COLOR, GUIDE_COLOR, PASSIVE_COLOR, UNDERCUT_COLOR, WINDOW_COLOR } from '../guide/guidePlan';
+import { partColor } from './panoImplants';
 import { NERVE_COLOR, nervePath } from '../nerve';
 import { Frame, Vec3, add, cross, dot, fromFrame, neg, normalize, reorthonormalize, rotate, scale, sub, toFrame } from '../math';
 import { Volume } from '../volume';
-import { Pt, View, drawLabel } from './View';
+import { BRICK, VolumeTexture, makeVolumeTexture } from '../volumeTexture';
+import { Pt, UI_FONT, View, drawLabel } from './View';
 import { Reorient3d } from './reorient3d';
 import { ImplantEditor } from './implantEdit';
 import { Implant, implantParts, platformOf } from '../implant';
 import { vertexNormals } from '../meshio';
+import { zoneMesh } from '../safety';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { reducedMotion } from '../ui/motion';
 
@@ -64,10 +70,32 @@ uniform int uScanOn;
 uniform sampler2D uImpCol;
 uniform sampler2D uImpDepth;
 uniform int uImpOn;
+uniform sampler2D uZoneCol;
+uniform int uZoneOn;
 uniform float uNear, uFar;
+// empty-space skipping: the largest value of every brick (8 texels a side); a ray jumps over bricks
+// that cannot reach what it looks for – to the first of its regular steps beyond, so every sample it
+// takes lies where it did without skipping
+uniform sampler3D uBrick;
+uniform vec3 uBrickSize;
+uniform ivec3 uBrickMax;
+uniform int uSkip;
+uniform float uSkipThr;
 out vec4 outColor;
 
 float vol(vec3 p) { return texture(uVol, p * uTexScale + uTexOffset).r; }
+float brickMax(vec3 bk) {
+  return texelFetch(uBrick, clamp(ivec3(bk), ivec3(0), uBrickMax), 0).r;
+}
+// the ray's first regular step past brick bk – the same additions as stepping through it, so the
+// samples after it lie exactly where they would have
+float pastBrick(vec3 ro, vec3 rd, vec3 bk, float t) {
+  vec3 lo = bk * uBrickSize;
+  vec3 tb = max((lo - ro) / rd, (lo + uBrickSize - ro) / rd);
+  float te = min(min(tb.x, tb.y), tb.z);
+  for (int s = 0; s < 256 && t < te; s++) t += uStep;
+  return t;
+}
 uint labAt(vec3 p) {
   ivec3 ic = clamp(ivec3(floor(p * uLabInv + 0.5)), ivec3(0), uLabMax);
   return texelFetch(uLab, ic, 0).r & 127u;
@@ -264,6 +292,7 @@ void main() {
       float trans = 1.0;
       uint skipLab = 0u;
       int steps = 0;
+      vec3 lastBk = vec3(-1.0);
       for (int layer = 0; layer < 4; layer++) {
         bool hit = false;
         vec3 base = vec3(0.93, 0.88, 0.79);
@@ -276,6 +305,17 @@ void main() {
           if (t > tf || steps >= 4096) break;
           steps++;
           vec3 p = ro + rd * t;
+          // entering a brick in which nothing reaches a threshold: on to its far side (not inside a
+          // translucent segment just drawn – its end must be found)
+          vec3 bk = floor(p / uBrickSize);
+          if (uSkip == 1 && bk != lastBk) {
+            lastBk = bk;
+            if (skipLab == 0u && brickMax(bk) + 1.0 < uSkipThr) {
+              t = pastBrick(ro, rd, bk, t);
+              first = false;
+              continue;
+            }
+          }
           float v = vol(p);
           if (uSegOn == 1) {
             uint l = labAt(p);
@@ -344,9 +384,18 @@ void main() {
       acc.a = 1.0 - trans;
     } else if (uMode == 1) {
       float t = tn;
+      vec3 lastBk = vec3(-1.0);
       for (int i = 0; i < 4096; i++) {
         if (t > tf || acc.a > 0.97) break;
         vec3 p = ro + rd * t;
+        vec3 bk = floor(p / uBrickSize);
+        if (uSkip == 1 && bk != lastBk) {
+          lastBk = bk;
+          if (brickMax(bk) + 1.0 < uSkipThr) {
+            t = pastBrick(ro, rd, bk, t);
+            continue;
+          }
+        }
         float v = vol(p);
         float lo = uLo;
         vec3 tint = vec3(-1.0);
@@ -375,9 +424,19 @@ void main() {
     } else {
       float m = -1e9;
       float t = tn;
+      vec3 lastBk = vec3(-1.0);
       for (int i = 0; i < 4096; i++) {
         if (t > tf) break;
         vec3 p = ro + rd * t;
+        // entering a brick with nothing above the brightest value so far
+        vec3 bk = floor(p / uBrickSize);
+        if (uSkip == 1 && bk != lastBk) {
+          lastBk = bk;
+          if (brickMax(bk) + 1.0 <= m) {
+            t = pastBrick(ro, rd, bk, t);
+            continue;
+          }
+        }
         t += uStep;
         if (uSegOn == 1) {
           uint l = labAt(p);
@@ -434,46 +493,60 @@ void main() {
     bool covered = tCyl > tSurf + 0.05 || tS < tCyl - 0.05 || (uMode != 0 && acc.a > 0.3);
     if (covered) col = mix(col, shade(cCyl, nCyl, rd, L, 0.45), 0.8);
   }
+  // safety margins: a faint shell following each implant, stronger at its rim, over everything
+  if (uZoneOn == 1) {
+    vec4 zc = texture(uZoneCol, gl_FragCoord.xy / uRes);
+    if (zc.a > 0.0) col = mix(col, zc.rgb, zc.a);
+  }
   // prosthetic axes: always visible, over everything
   if (tGuide < 1e19) col = mix(col, shade(cGuide, nGuide, rd, L, 0.3), 0.42);
   outColor = vec4(col, 1.0);
 }`;
 
-let halfLut: Uint16Array | null = null;
-/** float16 bit patterns for every int16 value */
-function getHalfLut(): Uint16Array {
-  if (halfLut) return halfLut;
-  const f32 = new Float32Array(1);
-  const u32 = new Uint32Array(f32.buffer);
-  halfLut = new Uint16Array(65536);
-  for (let i = 0; i < 65536; i++) {
-    f32[0] = i - 32768;
-    const x = u32[0];
-    const sign = (x >>> 16) & 0x8000;
-    const e = ((x >>> 23) & 0xff) - 127 + 15;
-    const m = x & 0x7fffff;
-    if (f32[0] === 0) halfLut[i] = 0;
-    else if (e <= 0) halfLut[i] = sign;
-    else if (e >= 31) halfLut[i] = sign | 0x7c00;
-    else halfLut[i] = sign | (e << 10) | ((m + 0x1000) >> 13); // round
-  }
-  return halfLut;
-}
 
 type Preset = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+
+/** a full-quality 3D frame should take about this long (ms); a draft one an eighth of it */
+const FULL_FRAME_MS = 200;
+/** the fewest pixels a full-quality frame gets, however slow the computer */
+const MIN_BUDGET = 150_000;
+
+/** A CBCT on the graphics card. */
+interface VolTex {
+  volId: number;
+  tex: WebGLTexture;
+  brick: WebGLTexture;
+  bdims: [number, number, number];
+  dims: [number, number, number];
+  factor: number;
+}
 
 /** GPU ray-cast volume rendering with thresholds; implants are ray-traced cylinders. */
 export class View3D extends View {
   /** max voxels of the 3D texture (lower on phones) */
   static textureBudget = 48_000_000;
-  /** max rendered pixels per frame (lower on phones) */
-  static pixelBudget = 900_000;
+  /** the most pixels a frame may have (lower on phones; the browser tests lower it too) */
+  static pixelBudget = 2_500_000;
+  /**
+   * Pixels of a full-quality frame on this computer: adapted to how long frames take, so a full
+   * frame takes about FULL_FRAME_MS and a draft one (a quarter of the pixels, half the samples)
+   * about an eighth of that – a fast graphics card gets a sharper image, a slow one a smooth one.
+   */
+  private budget = 900_000;
+  /** the cost of a pixel at full quality (ms), measured; 0 until a frame was measured */
+  private costPerPixel = 0;
   private glCanvas: HTMLCanvasElement;
   private gl: WebGL2RenderingContext | null = null;
   private prog: WebGLProgram | null = null;
   private uni: Record<string, WebGLUniformLocation | null> = {};
   private tex: WebGLTexture | null = null;
   private texVolId = -1;
+  /** the textures kept (the timeline's CBCTs), last used first */
+  private textures: VolTex[] = [];
+  /** the volume whose texture is being made (in a worker) */
+  private texPending = -1;
+  private brickTex: WebGLTexture | null = null;
+  private brickDims: [number, number, number] = [1, 1, 1];
   private texDims: [number, number, number] = [1, 1, 1];
   private texFactor = 1;
   private error = '';
@@ -493,7 +566,14 @@ export class View3D extends View {
   private impColTex: WebGLTexture | null = null;
   private impDepthTex: WebGLTexture | null = null;
   private impFboSize = '';
+  /** the safety margins' zones, rasterised on their own (colour with opacity, the nearest surface) */
+  private zoneFbo: WebGLFramebuffer | null = null;
+  private zoneColTex: WebGLTexture | null = null;
+  private zoneDepthRb: WebGLRenderbuffer | null = null;
+  private zoneFboSize = '';
   private uploaded = new WeakMap<object, string>();
+  /** the world vertices a library abutment's GPU mesh was made from (new ones: uploaded again) */
+  private uploadedAb = new WeakMap<object, Float32Array>();
   /** tooth whose part highlight is in its vertex colours, and which part */
   private partColored = new WeakMap<WaxTooth, string>();
   private segTabTex: WebGLTexture | null = null;
@@ -520,7 +600,7 @@ export class View3D extends View {
     // any new input takes over from a flick at once
     for (const ev of ['pointerdown', 'wheel'] as const) this.el.addEventListener(ev, () => this.stopCoast(), { capture: true, passive: true });
     try {
-      this.gl = this.glCanvas.getContext('webgl2', { antialias: false, depth: false, alpha: false });
+      this.gl = this.glCanvas.getContext('webgl2', { antialias: false, depth: false, alpha: false, powerPreference: 'high-performance' });
     } catch {
       this.gl = null;
     }
@@ -556,7 +636,8 @@ export class View3D extends View {
         'uVol', 'uTexScale', 'uTexOffset', 'uTexel', 'uBoxMax', 'uCam', 'uRight', 'uUp', 'uFwd', 'uTanHalf', 'uRes',
         'uFrame', 'uOrigin', 'uCropMin', 'uCropMax', 'uLo', 'uHi', 'uStep', 'uOpac', 'uWC', 'uWW', 'uMode', 'uNumCyl', 'uCyl',
         'uLab', 'uSegTab', 'uLabInv', 'uLabMax', 'uSegOn', 'uShowUnseg', 'uMarg', 'uNerve', 'uNumNerve', 'uNerveMin', 'uNerveMax', 'uNerveCol',
-        'uScanCol', 'uScanDepth', 'uScanOn', 'uNear', 'uFar', 'uImpCol', 'uImpDepth', 'uImpOn',
+        'uScanCol', 'uScanDepth', 'uScanOn', 'uNear', 'uFar', 'uImpCol', 'uImpDepth', 'uImpOn', 'uZoneCol', 'uZoneOn',
+        'uBrick', 'uBrickSize', 'uBrickMax', 'uSkip', 'uSkipThr',
       ];
       for (const n of names) this.uni[n] = gl.getUniformLocation(p, n);
       gl.bindVertexArray(gl.createVertexArray());
@@ -577,6 +658,9 @@ export class View3D extends View {
         this.impFbo = gl.createFramebuffer();
         this.impColTex = this.makeTex(gl.TEXTURE_2D);
         this.impDepthTex = this.makeTex(gl.TEXTURE_2D);
+        this.zoneFbo = gl.createFramebuffer();
+        this.zoneColTex = this.makeTex(gl.TEXTURE_2D);
+        this.zoneDepthRb = gl.createRenderbuffer();
       } catch (e) {
         console.warn('Scan rendering unavailable', e);
         this.meshGl = null;
@@ -601,14 +685,27 @@ export class View3D extends View {
     return t;
   }
 
+  /**
+   * The CBCT's surface outside the segments is drawn: its eye in Objects (Bone surface / Rest of the
+   * scan), always when the segments are switched off for the whole scan; never while the guide
+   * workspace hides the CBCT.
+   */
+  private unsegmentedShown(segOn: boolean): boolean {
+    const app = this.app;
+    if (!app.cbct3dShown()) return false;
+    if (segOn && !app.show3dSegments) return true; // (Whole scan)
+    return app.showUnsegmented;
+  }
+
   /** Bind segmentation and nerve data; returns whether segments are rendered. */
-  private bindSegmentation(): boolean {
+  private bindSegmentation(P: (p: Vec3) => Vec3, followUp: boolean): boolean {
     const gl = this.gl!;
     const app = this.app;
     const u = this.uni;
     const seg = app.seg;
     this.segError = '';
-    let segOn = !!seg.labels && seg.segments.some((g) => g.voxels > 0);
+    // (segments are the open CBCT's: a follow-up is drawn by the threshold)
+    let segOn = !followUp && !!seg.labels && seg.segments.some((g) => g.voxels > 0);
     if (segOn) {
       const maxDim = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number;
       if (Math.max(seg.nx, seg.ny, seg.nz) > maxDim) {
@@ -637,9 +734,11 @@ export class View3D extends View {
     gl.uniform3f(u.uLabInv, 1 / seg.gs[0], 1 / seg.gs[1], 1 / seg.gs[2]);
     gl.uniform3i(u.uLabMax, Math.max(0, seg.nx - 1), Math.max(0, seg.ny - 1), Math.max(0, seg.nz - 1));
     // the whole scan instead of the segments: rendered as before segmenting, with the threshold
-    const segsIn3d = segOn && app.show3dSegments;
+    // (the guide workspace hides the CBCT's surface: neither segments nor the rest)
+    const cbct = app.cbct3dShown();
+    const segsIn3d = segOn && app.show3dSegments && cbct;
     gl.uniform1i(u.uSegOn, segsIn3d ? 1 : 0);
-    gl.uniform1i(u.uShowUnseg, !segsIn3d || app.showUnsegmented ? 1 : 0);
+    gl.uniform1i(u.uShowUnseg, this.unsegmentedShown(segOn) ? 1 : 0);
     // segment table: row 0 = colour + visible, row 1 = threshold
     const tab = new Float32Array(128 * 2 * 4);
     for (const g of seg.segments) {
@@ -661,7 +760,7 @@ export class View3D extends View {
     const total = nerves.reduce((a, n) => a + nervePath(n).length, 0);
     const every = Math.max(1, Math.ceil(total / MAX_NERVE_SEG));
     for (const n of nerves) {
-      const path = nervePath(n).filter((_, i, a) => i % every === 0 || i === a.length - 1);
+      const path = nervePath(n).filter((_, i, a) => i % every === 0 || i === a.length - 1).map(P);
       const r = n.diameter / 2;
       for (let i = 0; i + 1 < path.length && caps.length < MAX_NERVE_SEG * 8; i++) {
         caps.push(...path[i], r, ...path[i + 1], 0);
@@ -688,9 +787,44 @@ export class View3D extends View {
     return segOn;
   }
 
-  private uploadVolume(vol: Volume) {
+  /**
+   * The volume texture (half floats) and its brick maxima, made in a background worker – the page
+   * stays responsive while a scan opens – then uploaded. Without workers: made here.
+   */
+  /** A CBCT's texture, once made: those of the timeline stay for quick switching, as far as there is room. */
+  private keepTexture(t: VolTex) {
+    this.textures = [t, ...this.textures.filter((x) => x.volId !== t.volId)];
+    const wanted = new Set(this.app.times.points().map((p) => p.vol.id));
+    let voxels = 0;
+    this.textures = this.textures.filter((x, i) => {
+      const n = x.dims[0] * x.dims[1] * x.dims[2];
+      if (i === 0 || (wanted.has(x.volId) && voxels + n <= View3D.textureBudget * 2.2)) return (voxels += n), true;
+      this.gl!.deleteTexture(x.tex);
+      this.gl!.deleteTexture(x.brick);
+      return false;
+    });
+  }
+
+  /** Draw from this texture. */
+  private useTexture(t: VolTex) {
+    this.tex = t.tex;
+    this.brickTex = t.brick;
+    this.brickDims = t.bdims;
+    this.texDims = t.dims;
+    this.texFactor = t.factor;
+    this.texVolId = t.volId;
+  }
+
+  private prepareVolume(vol: Volume) {
+    const have = this.textures.find((t) => t.volId === vol.id);
+    if (have) {
+      this.texPending = -1;
+      this.keepTexture(have);
+      this.useTexture(have);
+      return;
+    }
     const gl = this.gl!;
-    if (this.tex) gl.deleteTexture(this.tex);
+    this.texPending = vol.id;
     const maxDim = gl.getParameter(gl.MAX_3D_TEXTURE_SIZE) as number;
     let f = 1;
     const dimsFor = (f: number): [number, number, number] => [Math.ceil(vol.nx / f), Math.ceil(vol.ny / f), Math.ceil(vol.nz / f)];
@@ -700,29 +834,63 @@ export class View3D extends View {
       f++;
     }
     const [tx, ty, tz] = dimsFor(f);
-    const lut = getHalfLut();
-    const out = new Uint16Array(tx * ty * tz);
-    const src = vol.data;
-    const nx = vol.nx;
-    const nxy = vol.nx * vol.ny;
-    let o = 0;
-    for (let k = 0; k < tz; k++) {
-      for (let j = 0; j < ty; j++) {
-        const row = k * f * nxy + j * f * nx;
-        for (let i = 0; i < tx; i++) out[o++] = lut[src[row + i * f] + 32768];
+    const done = (t: VolumeTexture) => {
+      if (this.texPending !== vol.id || !this.app.times.images().some((im) => im.vol === vol)) return; // another scan meanwhile
+      this.texPending = -1;
+      try {
+        this.uploadVolume(vol, t, f, [tx, ty, tz]);
+      } catch (e) {
+        this.error = '3D upload failed: ' + (e as Error).message;
       }
+      this.lastKey = '';
+      this.app.requestRender();
+    };
+    const here = () => done(makeVolumeTexture(vol.data, vol.nx, vol.ny, f, tx, ty, tz));
+    let w: Worker;
+    try {
+      w = new Worker(new URL('../volumeTexWorker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      here(); // no workers (e.g. opened from file://)
+      return;
     }
+    w.onmessage = (e: MessageEvent<VolumeTexture & { error?: string }>) => {
+      w.terminate();
+      if (e.data.error) {
+        console.warn('[3D] texture made here', e.data.error);
+        here();
+      } else done(e.data);
+    };
+    w.onerror = (e) => {
+      e.preventDefault();
+      w.terminate();
+      here();
+    };
+    // (a copy: the volume stays as it is here)
+    const copy = vol.data.slice();
+    w.postMessage({ data: copy, nx: vol.nx, ny: vol.ny, f, tx, ty, tz }, [copy.buffer]);
+  }
+
+  private uploadVolume(vol: Volume, t: VolumeTexture, f: number, dims: [number, number, number]) {
+    const gl = this.gl!;
+    const [tx, ty, tz] = dims;
     const tex = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_3D, tex);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, tx, ty, tz, 0, gl.RED, gl.HALF_FLOAT, out);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R16F, tx, ty, tz, 0, gl.RED, gl.HALF_FLOAT, t.half);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     for (const w of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T, gl.TEXTURE_WRAP_R]) gl.texParameteri(gl.TEXTURE_3D, w, gl.CLAMP_TO_EDGE);
-    this.tex = tex;
-    this.texVolId = vol.id;
-    this.texDims = [tx, ty, tz];
-    this.texFactor = f;
+    // brick maxima, read with texelFetch (no filtering)
+    const brick = this.makeTex(gl.TEXTURE_3D);
+    gl.texImage3D(gl.TEXTURE_3D, 0, gl.R32F, t.bdims[0], t.bdims[1], t.bdims[2], 0, gl.RED, gl.FLOAT, t.bricks);
+    const made = { volId: vol.id, tex, brick, bdims: t.bdims, dims: [tx, ty, tz] as [number, number, number], factor: f };
+    this.keepTexture(made);
+    if (this.app.times.image()?.vol === vol) this.useTexture(made);
+  }
+
+  /** The 3D image shows the current scan (its texture is not still being made). */
+  override get ready(): boolean {
+    return super.ready && (!this.gl || !this.prog || !!this.error || this.app.times.images().every((im, i) => (i ? this.textures.some((t) => t.volId === im.vol.id) : this.texVolId === im.vol.id)));
   }
 
   // ---- camera ---------------------------------------------------------------
@@ -770,6 +938,21 @@ export class View3D extends View {
     const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
     this.vs.scale = (diag * 0.7) / Math.max(1, Math.min(this.w, this.h));
     this.setPreset('front');
+  }
+
+  /** Frame a box (world) from the front, tilted 55° towards the occlusal side (from above for a lower jaw): the guide workspace's view of its model. */
+  fitBox(min: Vec3, max: Vec3, fromBelow = false) {
+    this.pivotFlashUntil = 0;
+    this.target = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+    const diag = Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+    this.vs.scale = (diag * 1.05) / Math.max(1, Math.min(this.w, this.h));
+    this.setPreset('front');
+    // tilted 55° towards occlusal, so both the occlusal surfaces and the buccal side show
+    const [, e2, e3] = this.app.frame;
+    const c = Math.cos((55 * Math.PI) / 180), s = (fromBelow ? -1 : 1) * Math.sin((55 * Math.PI) / 180);
+    this.fwd = normalize([c * e2[0] - s * e3[0], c * e2[1] - s * e3[1], c * e2[2] - s * e3[2]]);
+    this.up = normalize(cross(this.right, this.fwd));
+    this.app.requestRender();
   }
 
   // ---- rotation centre ----------------------------------------------------------
@@ -918,8 +1101,27 @@ export class View3D extends View {
   });
   private editingImplant = false;
 
+  /** where the mode label went (view pixels: left, right, baseline; tests) */
+  modeLabelBox: [number, number, number] | null = null;
+  private drawModeLabel(o: CanvasRenderingContext2D, options: string[]) {
+    const sp = this.headerSpace();
+    o.font = `12px ${UI_FONT}`;
+    this.modeLabelBox = null;
+    for (const t of options) {
+      const w = o.measureText(t).width;
+      if (this.shownHeader.right + 12 + w <= sp.end1 - 8) {
+        this.modeLabelBox = [sp.end1 - 8 - w, sp.end1 - 8, 16];
+        return drawLabel(o, t, sp.end1 - 8, 16, '#ababb2', 'right');
+      }
+      if (sp.start2 + w <= sp.end2 - 6) {
+        this.modeLabelBox = [sp.start2 + 3, sp.start2 + 3 + w, 33];
+        return drawLabel(o, t, sp.start2 + 3, 33, '#ababb2');
+      }
+    }
+  }
+
   // ---- waxup teeth --------------------------------------------------------------------------
-  protected override waxEditor: WaxupEditor | null = new WaxupEditor(this.app, {
+  protected override waxAdapter: WaxViewAdapter | null = {
     pick: (p) => this.toothAt(p),
     // the plane through the anchor, parallel to the screen
     planePoint: (p, anchor) => {
@@ -936,7 +1138,7 @@ export class View3D extends View {
       return (2 * z * Math.tan(FOV / 2)) / Math.max(1, this.h);
     },
     sculpt: true,
-  });
+  };
 
   /** Nearest waxup tooth along the ray through a screen point (or passing within a few pixels of it). */
   private toothAt(p: Pt): { fdi: number; w: Vec3 } | null {
@@ -1008,13 +1210,25 @@ export class View3D extends View {
   private reorient = new Reorient3d(this.app, { project: (w) => this.projectPoint(w), rayAt: (p) => this.rayAt(p), fwd: () => this.fwd });
   private reorienting = false;
 
-  protected onLeftDown(p: Pt): boolean {
+  private guiding = false;
+  private guideMoved = false;
+  protected onLeftDown(p: Pt, e?: PointerEvent): boolean {
+    const gt = this.app.guideTool;
+    if (gt && this.app.vol) {
+      const { o, d } = this.rayAt(p);
+      if (gt.down(o, d, e!)) {
+        this.guiding = true;
+        this.guideMoved = false;
+        return true;
+      }
+    }
     if (this.reorient.start(p)) {
       this.reorienting = true;
       return true;
     }
-    // implants (body = move, C/A handles = rotate, outline = resize) unless a segmentation tool is active
-    if (!this.app.segTool && this.editor.start(p)) {
+    // implants (body = move, C/A handles = rotate, outline = resize) unless a segmentation tool or a
+    // tool of the guide's is on
+    if (!this.app.segTool && !gt?.active() && this.editor.start(p)) {
       this.editingImplant = true;
       return true;
     }
@@ -1022,7 +1236,14 @@ export class View3D extends View {
     return true;
   }
 
-  protected onLeftDrag(p: Pt, last: Pt) {
+  protected onLeftDrag(p: Pt, last: Pt, e?: PointerEvent) {
+    if (this.guiding) {
+      const { o, d } = this.rayAt(p);
+      this.guideMoved = true;
+      this.app.guideTool?.move(o, d, e!);
+      this.app.requestRender();
+      return;
+    }
     if (this.reorienting) {
       this.reorient.move(p);
       return;
@@ -1155,6 +1376,13 @@ export class View3D extends View {
   /** A click (no drag) with the grow tool picks the surface under the cursor as a seed. */
   protected onLeftUp(p: Pt, _e: PointerEvent, moved: boolean) {
     const app = this.app;
+    if (this.guiding) {
+      this.guiding = false;
+      const { o, d } = this.rayAt(p);
+      app.guideTool?.up(o, d, moved || this.guideMoved);
+      app.requestRender();
+      return;
+    }
     if (this.reorienting) {
       this.reorienting = false;
       this.reorient.end();
@@ -1170,13 +1398,34 @@ export class View3D extends View {
     if (moved) this.startCoast();
     this.dragHist = [];
     this.app.requestRender();
+    if (!moved && app.guideTool && app.vol) {
+      const { o, d } = this.rayAt(p);
+      if (app.guideTool.click(o, d)) return;
+    }
     if (moved || app.segTool !== 'grow') return;
     const w = this.pickSurface(p);
     if (w) app.growAt(w);
     else app.onStatus('No surface under the cursor – click on the rendered bone.', true);
   }
 
+  protected override onRightClick(p: Pt) {
+    const gt = this.app.guideTool;
+    if (gt && this.app.vol) {
+      const { o, d } = this.rayAt(p);
+      gt.rightClick(o, d);
+    }
+  }
+
   protected onHover(p: Pt) {
+    const gt = this.app.guideTool;
+    if (gt && this.app.vol) {
+      const { o, d } = this.rayAt(p);
+      const c = gt.hover(o, d);
+      if (c) {
+        this.el.style.cursor = c;
+        return;
+      }
+    }
     const rc = this.reorient.cursor(p);
     if (rc) {
       this.el.style.cursor = rc;
@@ -1192,8 +1441,9 @@ export class View3D extends View {
   /** First rendered surface point under the screen point (CPU ray cast, same rules as the shader). */
   pickSurface(p: Pt): Vec3 | null {
     const app = this.app;
-    const vol = app.vol;
-    if (!vol || !this.w || !this.h) return null;
+    const im = app.times.image();
+    if (!im || !this.w || !this.h) return null;
+    const { vol, inv } = im;
     const cam = this.camera();
     const th = Math.tan(FOV / 2);
     const nx = (p[0] / this.w) * 2 - 1;
@@ -1201,17 +1451,19 @@ export class View3D extends View {
     const rd = normalize(add(add(this.fwd, scale(this.right, nx * th * (this.w / this.h))), scale(this.up, ny * th)));
     const ro = cam.pos;
     const F = app.frame;
-    const b1 = boxHit(ro, rd, [0, 0, 0], vol.extent);
+    const b1 = inv ? boxHit(applyV(inv, ro), rotV(inv, rd), [0, 0, 0], vol.extent) : boxHit(ro, rd, [0, 0, 0], vol.extent);
     const b2 = boxHit(toFrame(ro, app.O, F), [dot(rd, F[0]), dot(rd, F[1]), dot(rd, F[2])], app.crop.min, app.crop.max);
     const tn = Math.max(b1[0], b2[0], 0);
     const tf = Math.min(b1[1], b2[1]);
     const step = vol.minSpacing * 0.5;
     const seg = app.seg;
-    const segOn = !!seg.labels && seg.segments.some((g) => g.voxels > 0) && app.show3dSegments;
-    const { lo, hi } = app.vr;
+    const anySeg = !inv && !!seg.labels && seg.segments.some((g) => g.voxels > 0);
+    const segOn = anySeg && app.show3dSegments && app.cbct3dShown();
+    const unseg = this.unsegmentedShown(anySeg);
+    const lo = im.gain * app.vr.lo + im.offset, hi = im.gain * app.vr.hi + im.offset;
     for (let t = tn; t <= tf; t += step) {
       const q = add(ro, scale(rd, t));
-      const v = vol.sample(q);
+      const v = vol.sample(inv ? applyV(inv, q) : q);
       if (segOn) {
         const l = seg.rawLabelAt(q[0], q[1], q[2]);
         const g = l === 0 ? null : seg.segmentById(l);
@@ -1219,13 +1471,23 @@ export class View3D extends View {
           // the rest of the scan (hidden segments are part of it)
           if (app.showUnsegmented && v >= lo && v <= hi) return q;
         } else if (seg.segmentHit(g, q, v)) return q;
-      } else if (v >= lo && v <= hi) return q;
+      } else if (unseg && v >= lo && v <= hi) return q;
     }
     return null;
   }
 
   protected onDoubleClick() {
     this.fit();
+  }
+
+  /** The view's right direction on screen (world). */
+  screenRight(): Vec3 {
+    return [...this.right] as Vec3;
+  }
+
+  /** The direction the view looks along (world). */
+  viewDirection(): Vec3 {
+    return [...this.fwd] as Vec3;
   }
 
   protected geometryKey(): string | null {
@@ -1256,24 +1518,31 @@ export class View3D extends View {
   override render() {
     if (!this.visible) return;
     const app = this.app;
-    const vol = app.vol;
+    const im = app.times.image();
+    const vol = im?.vol;
     if (!this.vs.fitted && vol) {
       this.fit();
       this.vs.fitted = true;
     }
     const gl = this.gl;
-    if (vol && gl && this.prog && !this.error) {
-      if (this.texVolId !== vol.id) {
-        try {
-          this.uploadVolume(vol);
-        } catch (e) {
-          this.error = '3D upload failed: ' + (e as Error).message;
-        }
-      }
+    if (vol && gl && this.prog && !this.error && this.texVolId !== vol.id) {
+      // its texture is being made (a moment): nothing drawn meanwhile
+      if (this.texPending !== vol.id) this.prepareVolume(vol);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      this.lastKey = '';
+    }
+    if (vol && gl && this.prog && !this.error && this.texVolId === vol.id) {
       const cam = this.camera();
+      // transparency mode: the other CBCT is drawn first, once its texture is there
+      const below = app.times.images()[1];
+      const belowTex = below && this.textures.find((t) => t.volId === below.vol.id);
+      if (below && !belowTex && this.texPending !== below.vol.id) this.prepareVolume(below.vol);
       const base = JSON.stringify([
-        vol.id, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
-        app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.wax.key(),
+        vol.id, app.times.key(), below ? app.times.opacity : 1, !!belowTex, this.w, this.h, this.right, this.up, this.fwd, cam.pos, app.vr, app.crop, app.frame, app.O,
+        app.vr.mode === 'mip' ? app.wl : 0, app.implantsKey(), app.segKey(), app.scansKey(), app.waxKey(),
+        app.guideView.version, app.guideView.showPassive, app.guideView.showUndercuts, app.guideView.showGuide,
+        app.guideWorkspace, app.cbct3dShown(), app.guideView.showOthers, app.guideView.showBase,
       ]);
       if (base !== this.lastKey) {
         const now = performance.now();
@@ -1288,9 +1557,16 @@ export class View3D extends View {
         }
         this.lastChange = now;
         this.lastKey = base;
-        this.draw(vol, cam);
+        if (belowTex) {
+          const top = this.textures.find((t) => t.volId === vol.id)!;
+          this.useTexture(belowTex);
+          this.draw(below, cam);
+          this.useTexture(top);
+        }
+        this.draw(im!, cam, belowTex ? app.times.opacity : 1);
+        this.measureFrame();
       }
-    } else if (gl) {
+    } else if (gl && !vol) {
       gl.clearColor(0, 0, 0, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       this.lastKey = '';
@@ -1298,11 +1574,42 @@ export class View3D extends View {
     this.drawOverlay3d();
   }
 
-  private draw(vol: Volume, cam: { pos: Vec3 }) {
+  /**
+   * How long the frame just drawn took, roughly: the time until the next animation frame – the
+   * browser holds that back while the graphics card is busy. Adapts the budget.
+   */
+  private measureFrame() {
+    const t0 = performance.now();
+    const px = this.glCanvas.width * this.glCanvas.height;
+    const draft = this.draft;
+    requestAnimationFrame(() => {
+      const ms = performance.now() - t0;
+      const cap = View3D.pixelBudget;
+      if (ms < 24) {
+        // within a display frame or two: it could do more
+        this.budget = Math.min(cap, this.budget * 1.25);
+        return;
+      }
+      // a draft frame takes half the samples per pixel
+      const est = (ms / Math.max(1, px)) * (draft ? 2 : 1);
+      this.costPerPixel = this.costPerPixel ? 0.6 * this.costPerPixel + 0.4 * est : est;
+      this.budget = Math.max(Math.min(MIN_BUDGET, cap), Math.min(cap, FULL_FRAME_MS / this.costPerPixel));
+    });
+  }
+
+  /** `opacity` < 1: over what is drawn already. */
+  private draw(im: ShownImage, cam: { pos: Vec3 }, opacity = 1) {
+    const { vol, inv: M } = im;
+    // a follow-up is drawn in its own world: the camera and what the shader draws with it move there
+    // (distances along the rays stay the same, so meshes drawn apart still meet it correctly)
+    const P = (p: Vec3): Vec3 => (M ? applyV(M, p) : p);
+    const D = (d: Vec3): Vec3 => (M ? rotV(M, d) : d);
+    const grey = (v: number) => im.gain * v + im.offset;
     const gl = this.gl!;
     const app = this.app;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    let ratio = Math.min(dpr, Math.sqrt(View3D.pixelBudget / Math.max(1, this.w * this.h)));
+    const budget = Math.min(this.budget, View3D.pixelBudget);
+    let ratio = Math.min(dpr, Math.sqrt(budget / Math.max(1, this.w * this.h)));
     if (this.draft) ratio *= 0.5;
     const W = Math.max(1, Math.round(this.w * ratio));
     const H = Math.max(1, Math.round(this.h * ratio));
@@ -1323,50 +1630,45 @@ export class View3D extends View {
     gl.uniform3f(u.uTexOffset, 0.5 / tx, 0.5 / ty, 0.5 / tz);
     gl.uniform3f(u.uTexel, 1 / tx, 1 / ty, 1 / tz);
     gl.uniform3f(u.uBoxMax, (tx - 1) * f * sp[0], (ty - 1) * f * sp[1], (tz - 1) * f * sp[2]);
-    gl.uniform3fv(u.uCam, cam.pos);
-    gl.uniform3fv(u.uRight, this.right);
-    gl.uniform3fv(u.uUp, this.up);
-    gl.uniform3fv(u.uFwd, this.fwd);
+    gl.uniform3fv(u.uCam, P(cam.pos));
+    gl.uniform3fv(u.uRight, D(this.right));
+    gl.uniform3fv(u.uUp, D(this.up));
+    gl.uniform3fv(u.uFwd, D(this.fwd));
     gl.uniform1f(u.uTanHalf, Math.tan(FOV / 2));
     gl.uniform2f(u.uRes, W, H);
-    const F = app.frame;
+    const F = app.frame.map(D);
     gl.uniformMatrix3fv(u.uFrame, false, [...F[0], ...F[1], ...F[2]]);
-    gl.uniform3fv(u.uOrigin, app.O);
+    gl.uniform3fv(u.uOrigin, P(app.O));
     gl.uniform3fv(u.uCropMin, app.crop.min);
     gl.uniform3fv(u.uCropMax, app.crop.max);
-    gl.uniform1f(u.uLo, app.vr.lo);
-    gl.uniform1f(u.uHi, Math.max(app.vr.lo + 1, app.vr.hi));
+    gl.uniform1f(u.uLo, grey(app.vr.lo));
+    gl.uniform1f(u.uHi, grey(Math.max(app.vr.lo + 1, app.vr.hi)));
     const step = Math.min(sp[0], sp[1], sp[2]) * f * (this.draft ? 1.2 : 0.6);
     gl.uniform1f(u.uStep, step);
     gl.uniform1f(u.uOpac, Math.min(1, (0.12 * step) / 0.3));
-    gl.uniform1f(u.uWC, app.wl.center);
-    gl.uniform1f(u.uWW, Math.max(1, app.wl.width));
+    gl.uniform1f(u.uWC, grey(app.wl.center));
+    gl.uniform1f(u.uWW, Math.max(1, im.gain * app.wl.width));
     gl.uniform1i(u.uMode, app.vr.mode === 'surface' ? 0 : app.vr.mode === 'translucent' ? 1 : 2);
     const parts = app.allParts().slice(0, MAX_CYL);
     const cyl = new Float32Array(MAX_CYL * 12);
     parts.forEach((c, i) => {
-      const sel = c.implant.id === app.selectedId;
-      const col =
-        c.kind === 'implant'
-          ? sel
-            ? IMPLANT_SELECTED_COLOR
-            : IMPLANT_COLOR
-          : c.kind === 'prosthetic'
-            ? PROSTHETIC_COLOR
-            : sel
-              ? ABUTMENT_SELECTED_COLOR
-              : ABUTMENT_COLOR;
+      const col = partColor(app, c);
       const half = c.kind === 'prosthetic' ? -c.half : c.half; // sign marks translucent guides
       // a library implant whose mesh is drawn: its cone only for the view through what covers it
       // (also while its mesh loads: never a generic cylinder in its place)
-      const meshed = c.kind === 'implant' && !!c.implant.lib && libraryShape(c.implant.lib.id) !== 'none';
-      cyl.set([...c.center, c.r0, ...c.axis, half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
+      const meshed =
+        (c.kind === 'implant' && !!c.implant.lib && libraryShape(c.implant.lib.id) !== 'none') ||
+        (!!c.libAbutment && libraryShape(c.implant.abutment!.lib!.id) !== 'none') ||
+        c.kind === 'tube' ||
+        c.kind === 'sleeve';
+      cyl.set([...P(c.center), c.r0, ...D(c.axis), half, col[0] / 255, col[1] / 255, col[2] / 255, meshed ? -Math.max(c.r1, 1e-3) : c.r1], i * 12);
     });
     gl.uniform1i(u.uNumCyl, parts.length);
     gl.uniform4fv(u.uCyl, cyl);
-    this.bindSegmentation();
+    const segOn = this.bindSegmentation(P, !!M);
     const scansOn = this.drawScans(cam.pos, W, H);
     const impOn = this.drawImplantMeshes(cam.pos, W, H);
+    const zoneOn = this.drawZones(cam.pos, W, H);
     gl.useProgram(this.prog);
     gl.viewport(0, 0, W, H);
     gl.uniform1i(u.uScanOn, scansOn ? 1 : 0);
@@ -1383,10 +1685,79 @@ export class View3D extends View {
     gl.activeTexture(gl.TEXTURE9);
     gl.bindTexture(gl.TEXTURE_2D, this.impDepthTex);
     gl.uniform1i(u.uImpDepth, 9);
+    gl.uniform1i(u.uZoneOn, zoneOn ? 1 : 0);
+    gl.activeTexture(gl.TEXTURE11);
+    gl.bindTexture(gl.TEXTURE_2D, this.zoneColTex);
+    gl.uniform1i(u.uZoneCol, 11);
     gl.uniform1f(u.uNear, SCAN_NEAR);
     gl.uniform1f(u.uFar, SCAN_FAR);
+    // empty-space skipping: below the lowest threshold anything visible is drawn from, a brick is empty
+    // (a visible automatic segment's surface does not depend on the values: no skipping for surfaces)
+    let thr = grey(app.vr.lo);
+    let skip = !!this.brickTex;
+    if (segOn && app.show3dSegments)
+      for (const g of app.seg.segments) {
+        if (!g.visible || !g.voxels) continue;
+        if (g.ai) skip &&= app.vr.mode !== 'surface';
+        else thr = Math.min(thr, app.seg.segmentLo(g));
+      }
+    gl.activeTexture(gl.TEXTURE10);
+    gl.bindTexture(gl.TEXTURE_3D, this.brickTex);
+    gl.uniform1i(u.uBrick, 10);
+    gl.uniform3f(u.uBrickSize, BRICK * f * sp[0], BRICK * f * sp[1], BRICK * f * sp[2]);
+    gl.uniform3i(u.uBrickMax, this.brickDims[0] - 1, this.brickDims[1] - 1, this.brickDims[2] - 1);
+    gl.uniform1i(u.uSkip, skip ? 1 : 0);
+    gl.uniform1f(u.uSkipThr, thr);
     gl.activeTexture(gl.TEXTURE0);
+    if (opacity < 1) {
+      gl.enable(gl.BLEND);
+      gl.blendColor(0, 0, 0, opacity);
+      gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.disable(gl.BLEND);
+  }
+
+  /** Rasterise the safety margins' zones (their nearest surface, translucent) into their own target. */
+  private drawZones(camPos: Vec3, W: number, H: number): boolean {
+    const gl = this.gl!;
+    const mg = this.meshGl;
+    const app = this.app;
+    if (!mg || !this.zoneFbo) return false;
+    const zones = app.safetyZones();
+    if (!zones.length) return false;
+    const size = `${W}x${H}`;
+    if (size !== this.zoneFboSize) {
+      gl.bindTexture(gl.TEXTURE_2D, this.zoneColTex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, this.zoneDepthRb);
+      gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, W, H);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.zoneFbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.zoneColTex, 0);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.zoneDepthRb);
+      this.zoneFboSize = size;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.zoneFbo);
+    gl.viewport(0, 0, W, H);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clearDepth(1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    const mvp = viewProjection(camPos, this.right, this.up, this.fwd, FOV, W / Math.max(1, H), SCAN_NEAR, SCAN_FAR);
+    for (const z of zones) {
+      // keyed by the zone (a moved implant or a new margin makes a new one)
+      if (!mg.has(z)) {
+        const m = zoneMesh(z);
+        mg.upload(z, m.pos, vertexNormals(m.pos, m.idx), m.idx, null);
+      }
+      const imp = z.implant;
+      const col = app.safetyConflicts(imp).length ? COLLISION_COLOR : imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      mg.draw(z, mvp, camPos, { color: col, opacity: 0.1, rim: 0.4, vertexColors: false });
+    }
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return true;
   }
 
   /** Rasterise the library implants' meshes into their own colour / depth target. */
@@ -1396,7 +1767,9 @@ export class View3D extends View {
     const app = this.app;
     if (!mg || !this.impFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
-    if (!libImps.length) return false;
+    const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp));
+    const tubes = app.implants.filter((imp) => app.tubeMesh(imp) || app.sleeveMesh(imp));
+    if (!libImps.length && !libAbs.length && !tubes.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.impFboSize) {
       gl.bindTexture(gl.TEXTURE_2D, this.impColTex);
@@ -1428,6 +1801,31 @@ export class View3D extends View {
       const col = imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
       mg.draw(imp, mvp, camPos, { color: col, opacity: 1, vertexColors: false });
     }
+    // library abutments, in the abutments' colour (keyed by their abutment: a new one is uploaded)
+    for (const imp of libAbs) {
+      const ab = app.abutmentMesh(imp)!;
+      const owner = imp.abutment!;
+      if (this.uploadedAb.get(owner) !== ab.pos || !mg.has(owner)) {
+        mg.upload(owner, ab.pos, vertexNormals(ab.pos, ab.idx), ab.idx, null);
+        this.uploadedAb.set(owner, ab.pos);
+      }
+      mg.draw(owner, mvp, camPos, { color: imp.id === app.selectedId ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR, opacity: 1, vertexColors: false });
+    }
+    // guide tubes (keyed by their mesh: a changed tube is uploaded again)
+    for (const imp of tubes) {
+      const sel = imp.id === app.selectedId;
+      const draw = (t: { pos: Float32Array; idx: Uint32Array } | null, color: [number, number, number]) => {
+        if (!t) return;
+        if (this.uploadedAb.get(t) !== t.pos || !mg.has(t)) {
+          mg.upload(t, t.pos, vertexNormals(t.pos, t.idx), t.idx, null);
+          this.uploadedAb.set(t, t.pos);
+        }
+        mg.draw(t, mvp, camPos, { color, opacity: 1, vertexColors: false });
+      };
+      const hit = app.tubeCollisions(imp).length > 0;
+      draw(app.tubeMesh(imp), hit ? COLLISION_COLOR : sel ? TUBE_SELECTED_COLOR : TUBE_COLOR);
+      draw(app.sleeveMesh(imp), sel ? SLEEVE_SELECTED_COLOR : SLEEVE_COLOR);
+    }
     gl.disable(gl.DEPTH_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     return true;
@@ -1438,13 +1836,26 @@ export class View3D extends View {
     const gl = this.gl!;
     const mg = this.meshGl;
     const app = this.app;
-    const scans = app.scans.filter((s) => s.visible && s.transform);
+    const scans = app.scans.filter((s) => s.visible && s.transform && app.shownIn3d(s));
     const wax = app.wax;
-    const teeth = wax.shown();
+    const teeth = app.shownIn3d('waxup') ? wax.shown() : [];
     if (!mg || !this.scanFbo) return false;
     const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
-    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps]));
-    if (!scans.length && !teeth.length) return false;
+    const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp)).map((imp) => imp.abutment!);
+    const tubes = app.implants.flatMap((imp) => [app.tubeMesh(imp), app.sleeveMesh(imp)]).filter((t) => t);
+    // the surgical guide designer's meshes: passive model (translucent), undercuts, the guide
+    const gv = app.guideView;
+    // the "Model" switch hides everything that lies on the model: the passive model and its overlays
+    const onModel = !app.guideWorkspace || gv.showBase;
+    const guideMeshes = [
+      onModel && gv.showPassive && gv.passive ? { m: gv.passive, color: PASSIVE_COLOR, opacity: 0.35 } : null,
+      onModel && gv.showUndercuts && gv.undercuts ? { m: gv.undercuts, color: UNDERCUT_COLOR, opacity: 1 } : null,
+      onModel && gv.contact ? { m: gv.contact, color: CONTACT_COLOR, opacity: gv.showGuide && gv.guide ? 0.55 : 0.9 } : null,
+      onModel && gv.windows ? { m: gv.windows, color: WINDOW_COLOR, opacity: 0.9 } : null,
+      gv.showGuide && gv.guide ? { m: gv.guide, color: GUIDE_COLOR, opacity: 0.96 } : null,
+    ].filter((x) => x !== null);
+    mg.prune(new Set<unknown>([...app.scans, ...wax.model.teeth, ...libImps, ...libAbs, ...tubes, ...guideMeshes.map((g) => g.m), ...app.safetyZones()]));
+    if (!scans.length && !teeth.length && !guideMeshes.length) return false;
     const size = `${W}x${H}`;
     if (size !== this.scanFboSize) {
       gl.bindTexture(gl.TEXTURE_2D, this.scanColTex);
@@ -1508,6 +1919,17 @@ export class View3D extends View {
         },
       });
     }
+    for (const g of guideMeshes)
+      items.push({
+        opacity: g.opacity,
+        draw: () => {
+          if (this.uploadedAb.get(g.m) !== g.m.pos || !mg.has(g.m)) {
+            mg.upload(g.m, g.m.pos, vertexNormals(g.m.pos, g.m.idx), g.m.idx, null);
+            this.uploadedAb.set(g.m, g.m.pos);
+          }
+          mg.draw(g.m, mvp, camPos, { color: g.color, opacity: g.opacity, vertexColors: false });
+        },
+      });
     // opaque first, so translucent objects in front still win the depth test with their own colour
     for (const it of items.sort((a, b) => b.opacity - a.opacity)) it.draw();
     gl.disable(gl.DEPTH_TEST);
@@ -1538,22 +1960,26 @@ export class View3D extends View {
     o.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     this.drawTitle(o);
     const app = this.app;
-    if (this.error || !app.vol) {
+    const preparing = !!app.vol && !!this.gl && !!this.prog && this.texVolId !== app.times.image()?.vol.id;
+    if (this.error || !app.vol || preparing) {
       o.fillStyle = '#a1a1a8';
       o.font = '13px system-ui, sans-serif';
       o.textAlign = 'center';
-      o.fillText(this.error || 'No volume loaded', this.w / 2, this.h / 2);
+      o.fillText(this.error || (preparing ? 'Preparing the 3D view…' : 'No volume loaded'), this.w / 2, this.h / 2);
       o.textAlign = 'left';
       return;
     }
     const modeName = { surface: 'Surface', translucent: 'Translucent', mip: 'MIP' }[app.vr.mode];
     const thr = app.vr.mode === 'mip' ? `W ${Math.round(app.wl.width)} L ${Math.round(app.wl.center)}` : `${Math.round(app.vr.lo)} – ${Math.round(app.vr.hi)}`;
-    // the desktop layout shows mode and threshold in the view's own header buttons
-    if (!this.el.querySelector('.view-tools.in-view')) drawLabel(o, `${modeName} · ${thr}`, this.w - 62, 16, '#ababb2', 'right');
+    // the desktop layout shows mode and threshold in the view's own header buttons; elsewhere (the
+    // phone) a label: on the title's line where it fits before the buttons, else on the line below,
+    // else only the thresholds – never over the title or under a button
+    if (!this.el.querySelector('.view-tools.in-view')) this.drawModeLabel(o, [`${modeName} · ${thr}`, thr]);
     this.drawPivot(o);
     this.reorient.draw(o);
     this.editor.draw(o);
     this.waxEditor?.draw(o);
+    this.app.guideTool?.draw(o, (w) => this.projectPoint(w));
     if (this.texFactor > 1) drawLabel(o, `rendered at 1/${this.texFactor} resolution`, this.w - 8, this.h - 10, '#ababb2', 'right');
     if (this.segError) drawLabel(o, this.segError, this.w - 8, this.h - 28, '#ff8a8a', 'right');
     const tool = app.segTool;

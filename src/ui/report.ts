@@ -4,13 +4,14 @@
 
 import type { jsPDF as JsPdf } from 'jspdf';
 import { formatDicomDate, formatPatientName } from '../dicomMeta';
-import { Implant, apexOf, apicalDiameterOf, isTapered, platformOf } from '../implant';
+import { Implant, abutmentLabel, apexOf, apicalDiameterOf, isTapered, platformOf } from '../implant';
 import { addScaled } from '../math';
 import { findModel } from '../implantLibrary';
 import type { View } from '../views/View';
 import { deliverFile } from './save';
 import { setMode } from './layout';
-import { $, app, hideLoading, setStatus, showLoading } from './shell';
+import { app, hideLoading, setStatus, showLoading } from './shell';
+import { testingUnlocked } from './testingLock';
 
 const PAGE = { w: 297, h: 210, m: 7 };
 const BAND = { y: 34, h: 9 };
@@ -25,15 +26,70 @@ async function settle() {
   await nextFrame();
   await nextFrame();
   await new Promise((r) => setTimeout(r, 120));
+  // every view's image for what it shows now (the panoramic is computed in workers)
+  for (let t = 0; t < 100 && !app.views.every((v) => v.ready); t++) await nextFrame();
 }
 
 const mm = (v: number, d = 2) => `${v.toFixed(d)} mm`;
 
 /** What the report says about an implant: label / value rows in sections. */
+/** The surgical guide's part of the report: its design, and each export with its seat offsets. */
+export function guideSections(): { title: string; rows: [string, string][] }[] {
+  const g = app.guidePlan;
+  // (the guide module is locked while it is under development: its plan is not reported)
+  if (!g || !testingUnlocked()) return [];
+  const base = g.base ? (g.base.kind === 'scan' ? `Intraoral scan: ${app.scans.find((s) => s.id === g.base!.id)?.name ?? '(removed)'}` : `Segment ${g.base.id}`) : '–';
+  const tilt = g.path ? `${((Math.acos(Math.min(1, Math.abs(g.path[2]))) * 180) / Math.PI).toFixed(1)}° from the scan's z axis` : '–';
+  const design: [string, string][] = [
+    ['Type', g.type === 'shell' ? 'Shell guide' : g.type === 'frame' ? 'Frame guide' : 'Not chosen'],
+    ['Sits on', base],
+    ['Offset (clearance)', `${g.offset.toFixed(2)} mm`],
+    ['Path of insertion', tilt],
+  ];
+  // (a plan saved by an earlier version is brought up to date when the designer loads; until then, what it holds)
+  const n = <T,>(a: T[] | undefined) => (a ?? []).length;
+  if (g.type === 'frame')
+    design.push(
+      ['Contact surfaces', `${n(g.teeth)} teeth clicked (${(g.depth ?? 3).toFixed(1)} mm below the cusps), ${n(g.paint)} painted strokes, ${(g.contactThickness ?? 2).toFixed(1)} mm thick`],
+      ['Bars', g.bar && 'width' in g.bar ? `${g.bar.width.toFixed(1)} × ${g.bar.height.toFixed(1)} mm (width × height), along the arch` : '–'],
+    );
+  if (g.type === 'shell') design.push(['Margin', `${g.margin.length} points`], ['Thickness', `${g.thickness.toFixed(1)} mm`]);
+  design.push(['Housings', `wall ${(g.wall ?? 1.2).toFixed(1)} mm round each tube`]);
+  design.push(['Finishing', `${n(g.crossBars)} bars by hand, ${n(g.windows)} inspection windows, ${n(g.strokes)} freeform strokes`]);
+  const out = [{ title: 'Design', rows: design }];
+  const ex = g.exports ?? [];
+  if (!ex.length) out.push({ title: 'Exports', rows: [['', 'Not exported yet.']] });
+  for (const e of ex.slice(-3).reverse())
+    out.push({
+      title: `Exported ${new Date(e.date).toLocaleString()}`,
+      rows: [
+        ['File', e.file],
+        ['Coordinates', e.coords],
+        ['Mesh', `${e.triangles.toLocaleString()} triangles, ${e.watertight ? 'watertight' : 'NOT watertight'}`],
+        ...e.seats.map(
+          (s) =>
+            [`${s.name} (${s.kind === 'bore' ? 'bore' : `${s.kind} sleeve`})`, `nominal Ø${s.nominal.toFixed(2)}, offset ${s.offset >= 0 ? '+' : '-'}${Math.abs(s.offset).toFixed(2)} mm on the diameter, exported Ø${(s.nominal + s.offset).toFixed(2)} mm`] as [string, string],
+        ),
+      ],
+    });
+  return out;
+}
+
 export function implantSections(imp: Implant): { title: string; rows: [string, string][] }[] {
   const out: { title: string; rows: [string, string][] }[] = [];
   const model = imp.lib ? findModel(imp.lib.id) : null;
-  if (model) {
+  if (imp.pin) {
+    // an anchor pin: its size and depth, its tube, what it comes close to
+    out.push({
+      title: 'Anchor pin',
+      rows: [
+        ['Type', imp.pin.lib ? `${imp.pin.lib.name} (implant library)` : 'Custom'],
+        ['Diameter', mm(imp.diameter)],
+        ['Length', mm(imp.length)],
+        ['Depth in bone', mm(imp.pin.depth)],
+      ],
+    });
+  } else if (model) {
     out.push({
       title: 'Implant',
       rows: [
@@ -58,16 +114,48 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
     });
   }
   const ab = imp.abutment;
-  out.push({
+  if (!imp.pin) out.push({
     title: 'Abutment',
     rows: ab
       ? [
-          ['Type', `Generic MUA, ${ab.angle ? `angled ${ab.angle}°` : 'straight 0°'}`],
-          ['Gingival height', mm(ab.gingivalHeight, 1)],
-          ...(ab.angle ? ([['Rotation (0° = buccal)', `${ab.rotation}°`]] as [string, string][]) : []),
+          ...(ab.lib
+            ? ([
+                ['Type', `${ab.lib.name} (from the implant library)`],
+                ['Angulation', `${ab.angle}°`],
+                ['Gingival height', mm(ab.gingivalHeight, 1)],
+                ['Rotation (0° = buccal)', `${ab.rotation}°`],
+              ] as [string, string][])
+            : ([
+                ['Type', `Generic MUA, ${ab.angle ? `angled ${ab.angle}°` : 'straight 0°'}`],
+                ['Gingival height', mm(ab.gingivalHeight, 1)],
+                ...(ab.angle ? ([['Rotation (0° = buccal)', `${ab.rotation}°`]] as [string, string][]) : []),
+              ] as [string, string][])),
         ]
       : [['Type', 'None']],
   });
+  const t = imp.tube;
+  if (t) {
+    const hits = app.tubeCollisions(imp);
+    out.push({
+      title: 'Guide tube',
+      rows: [
+        ...(t.sleeve
+          ? ([
+              ['Type', `Built around the sleeve ${t.sleeve.name} (implant library)`],
+              ['Sleeve', `bore ${mm(t.sleeve.inner, 2)}, outer ${mm(t.sleeve.outer, 2)}, ${mm(t.sleeve.height, 1)} high`],
+              ['Seat diameter (nominal)', mm(t.inner, 2)],
+            ] as [string, string][])
+          : ([
+              ['Type', 'Custom (bore in the guide)'],
+              ['Bore diameter', mm(t.inner, 2)],
+            ] as [string, string][])),
+        ['Outer diameter', mm(t.outer, 2)],
+        ['Height', mm(t.height, 1)],
+        [imp.pin ? 'Pin entry (bone) to tube bottom' : 'Implant platform to tube bottom', mm(t.offset, 1)],
+        ...(hits.length ? ([['Collision', `runs into ${hits.map((h) => h.with).join(', ')}`]] as [string, string][]) : []),
+      ],
+    });
+  }
   const pos: [string, string][] = [
     ['Jaw', app.implantJaw(imp) === 'upper' ? 'Maxilla' : 'Mandible'],
     ['Inclination from vertical', `${app.implantTilt(imp).toFixed(1)}°`],
@@ -81,9 +169,29 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
   for (const r of app.angleTable()) {
     if (r.a !== imp && r.b !== imp) continue;
     const other = r.a === imp ? r.b : r.a;
-    pos.push([`Angle to ${other.name}`, `${r.implant.toFixed(1)}°${r.abutment !== null ? ` (MUA ${r.abutment.toFixed(1)}°)` : ''}`]);
+    pos.push([`Angle to ${other.name}`, `${r.implant.toFixed(1)}°${r.abutment !== null ? ` (abutments ${r.abutment.toFixed(1)}°)` : ''}`]);
   }
-  for (const { nerve, d } of app.nerveDistances(imp)) pos.push([`Distance to ${nerve.name}`, d <= 0 ? 'touches the nerve!' : `${mm(d, 1)}${d < 2 ? ' (< 2 mm)' : ''}`]);
+  const lim = imp.pin ? 2 : app.nerveLimit();
+  for (const { nerve, d } of app.nerveDistances(imp)) pos.push([`Distance to ${nerve.name}`, d <= 0 ? 'touches the nerve!' : `${mm(d, 1)}${d < lim ? ` (< ${lim} mm)` : ''}`]);
+  if (!imp.pin && app.safety.on) {
+    const hits = app.safetyConflicts(imp);
+    const m = app.safety.mm;
+    pos.push([
+      `Safety margin (${mm(m, 1)})`,
+      hits.length
+        ? hits
+            .map((h) =>
+              h.kind === 'root'
+                ? `${h.with} inside it`
+                : h.kind === 'nerve'
+                  ? `${h.d <= 0 ? 'touches' : mm(h.d, 1)} ${h.d <= 0 ? '' : 'from '}${h.with}: inside it`
+                  : `${mm(h.d, 1)} from ${h.with} (< ${mm(2 * m, 1)}: the margins overlap)`,
+            )
+            .join('; ')
+        : 'clear',
+    ]);
+  }
+  if (imp.pin) for (const w of app.pinWarnings(imp).filter((x) => x.kind !== 'nerve')) pos.push(['Close to', `${w.with}${w.d > 0 ? ` (${mm(w.d, 1)})` : ''} < 1 mm`]);
   out.push({ title: 'Position', rows: pos });
   return out;
 }
@@ -173,7 +281,11 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     s: app.s,
     focusC: app.focusC,
     tang: app.tangAngle,
+    time: app.times.shownId,
+    overlay: app.times.overlay,
   };
+  app.times.overlay = false;
+  app.times.shownId = 0; // (the report shows the CBCT the plan is made on)
   const shots: ImplantShots[] = [];
   let overview: HTMLCanvasElement | null = null;
   try {
@@ -206,6 +318,8 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     app.s = saved.s;
     app.focusC = saved.focusC;
     app.tangAngle = saved.tang;
+    app.times.shownId = saved.time;
+    app.times.overlay = saved.overlay;
     if (saved.maxed) app.toggleMaximize(saved.maxed, false);
     if (saved.mode !== 'plan') setMode(saved.mode);
     app.changed();
@@ -233,6 +347,13 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     frame(pdf, 'Implant list');
     implantTable(pdf);
   });
+  // the surgical guide: its design and the offsets it was exported with
+  const guide = guideSections();
+  if (guide.length)
+    pages.push((pdf) => {
+      frame(pdf, 'Surgical guide');
+      guidePage(pdf, guide);
+    });
   // one page per implant
   for (const s of shots)
     pages.push((pdf) => {
@@ -250,6 +371,37 @@ export async function makeReport(progress: (f: number, text: string) => void): P
 
   // ---- page parts -----------------------------------------------------------------
 
+  /**
+   * Text that may hold any script: the PDF's built-in Helvetica has Western characters only, so a
+   * name in Cyrillic, Arabic, Greek, Chinese … is drawn with the system's fonts (which also join
+   * Arabic letters and set right-to-left text in order) and placed as a sharp image.
+   */
+  function textAny(pdf: JsPdf, s: string, x: number, y: number, align: 'left' | 'right' | 'center' = 'left') {
+    if (/^[\x20-\x7e\xa0-\xff\u2013\u2014\u2018\u2019\u201c\u201d\u2022\u2026°·×]*$/.test(s)) {
+      pdf.text(s, x, y, align === 'left' ? undefined : { align });
+      return;
+    }
+    const pt = pdf.getFontSize();
+    const k = 10; // canvas px per pt (sharp when printed)
+    const bold = pdf.getFont().fontStyle === 'bold';
+    const font = `${bold ? '600 ' : ''}${pt * k}px Helvetica, Arial, 'Segoe UI', 'Noto Sans', 'Noto Sans Arabic', 'Noto Sans CJK SC', sans-serif`;
+    const c = document.createElement('canvas');
+    const g = c.getContext('2d')!;
+    g.font = font;
+    const m = g.measureText(s);
+    const asc = Math.ceil(m.actualBoundingBoxAscent || pt * k * 0.8) + 2;
+    const desc = Math.ceil(m.actualBoundingBoxDescent || pt * k * 0.25) + 2;
+    c.width = Math.max(1, Math.ceil(m.width) + 4);
+    c.height = asc + desc;
+    g.font = font;
+    g.fillStyle = pdf.getTextColor() || '#000';
+    g.fillText(s, 2, asc);
+    const mm = 25.4 / 72 / k; // mm per canvas px
+    const w = c.width * mm;
+    const x0 = align === 'right' ? x - w : align === 'center' ? x - w / 2 : x;
+    pdf.addImage(c.toDataURL('image/png'), 'PNG', x0 - 2 * mm, y - asc * mm, w, c.height * mm);
+  }
+
   function frame(pdf: JsPdf, title: string) {
     pdf.setDrawColor(...BAND_FILL);
     pdf.setLineWidth(0.3);
@@ -262,7 +414,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     pdf.setFontSize(9);
     pdf.setTextColor(...MUTED);
     pdf.text('Implant planning report', PAGE.m + 4, PAGE.m + 14);
-    pdf.text(`Scan: ${info.seriesDescription?.trim() || 'CBCT'}`, PAGE.m + 4, PAGE.m + 19);
+    textAny(pdf, `Scan: ${info.seriesDescription?.trim() || 'CBCT'}`, PAGE.m + 4, PAGE.m + 19);
     pdf.setTextColor(...INK);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(10);
@@ -270,11 +422,11 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     pdf.text('Patient data', px, PAGE.m + 8);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9);
-    pdf.text(`Name: ${patient.name}`, px, PAGE.m + 14);
+    textAny(pdf, `Name: ${patient.name}`, px, PAGE.m + 14);
     pdf.text(`Date of birth: ${patient.birth}`, px, PAGE.m + 19);
-    pdf.text(`Patient ID: ${patient.id}`, px, PAGE.m + 24);
+    textAny(pdf, `Patient ID: ${patient.id}`, px, PAGE.m + 24);
     pdf.setTextColor(...MUTED);
-    pdf.text(`Implants: ${app.implants.filter((i) => !i.hidden).map((i) => i.name).join(', ') || 'none'}`, 180, PAGE.m + 14);
+    textAny(pdf, `Implants: ${app.implants.filter((i) => !i.hidden).map((i) => i.name).join(', ') || 'none'}`, 180, PAGE.m + 14);
     pdf.setFillColor(...BAND_FILL);
     pdf.rect(PAGE.m, BAND.y, PAGE.w - 2 * PAGE.m, BAND.h, 'F');
     pdf.setFont('helvetica', 'bold');
@@ -318,6 +470,34 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     const k = Math.min(w / c.width, h / c.height);
     const iw = c.width * k, ih = c.height * k;
     pdf.addImage(c.toDataURL('image/jpeg', 0.9), 'JPEG', x + (w - iw) / 2, y + (h - ih) / 2, iw, ih);
+  }
+
+  function guidePage(pdf: JsPdf, sections: { title: string; rows: [string, string][] }[]) {
+    let y = BAND.y + BAND.h + 8;
+    const x0 = PAGE.m + 4;
+    for (const sec of sections) {
+      if (y > FOOT_Y - 14) break;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.setTextColor(...INK);
+      pdf.text(sec.title, x0, y);
+      y += 5.5;
+      pdf.setFontSize(9);
+      for (const [k, v] of sec.rows) {
+        if (y > FOOT_Y - 4) break;
+        pdf.setFont('helvetica', 'normal');
+        pdf.setTextColor(...MUTED);
+        textAny(pdf, k, x0 + 2, y);
+        pdf.setTextColor(...INK);
+        const lines = pdf.splitTextToSize(v, 175) as string[];
+        lines.forEach((l, i) => textAny(pdf, l, x0 + 95, y + i * 4.4));
+        y += 4.4 * Math.max(1, lines.length) + 0.8;
+      }
+      y += 4;
+    }
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(...MUTED);
+    pdf.text('Seat offsets are on the diameter and change only the exported guide; the plan keeps the nominal sleeves.', x0, Math.min(y + 2, FOOT_Y - 3));
   }
 
   function implantTable(pdf: JsPdf) {
@@ -367,13 +547,13 @@ export async function makeReport(progress: (f: number, text: string) => void): P
       row(
         [
           imp.name,
-          m ? m.brand.name : 'Generic',
-          m ? m.system.name : isTapered(imp) ? 'Tapered' : 'Cylindrical',
+          imp.pin ? 'Anchor pin' : m ? m.brand.name : 'Generic',
+          imp.pin ? (imp.pin.lib?.name ?? 'Custom') : m ? m.system.name : isTapered(imp) ? 'Tapered' : 'Cylindrical',
           m ? m.size.label : `${imp.diameter.toFixed(1)} × ${imp.length.toFixed(1)} mm`,
           mm(m ? m.size.L : imp.length),
           mm(m ? m.size.d : imp.diameter),
           mm(m ? imp.diameter : apicalDiameterOf(imp)),
-          ab ? `MUA ${ab.angle}°, GH ${ab.gingivalHeight} mm` : '–',
+          ab ? abutmentLabel(ab) : '–',
           `${app.implantTilt(imp).toFixed(1)}°`,
         ],
         false,
@@ -383,7 +563,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
     pdf.setTextColor(...MUTED);
     pdf.text(
       'Ø 1: nominal diameter (library implants) or platform diameter. Ø 2: widest measured diameter in bone (library implants) or apex diameter. ' +
-        'Abutments are generic multi-unit abutments (MUA).',
+        'Abutments: generic multi-unit abutments (MUA), or those of an imported implant library, by name.',
       x0 + 2,
       y + 6,
     );
@@ -413,7 +593,7 @@ export async function makeReport(progress: (f: number, text: string) => void): P
       for (const [k, v] of sec.rows) {
         pdf.setTextColor(...INK);
         pdf.text(k, lx, y);
-        const warn = /nerve|< 2 mm/.test(v);
+        const warn = /nerve|< \d+(\.\d+)? mm|runs into|inside it|margins overlap/.test(v);
         if (warn) pdf.setTextColor(200, 60, 40);
         const vv = pdf.splitTextToSize(v, lw - pdf.getTextWidth(k) - 4);
         pdf.text(vv, lx + lw, y, { align: 'right' });
@@ -444,12 +624,9 @@ export function reportName(): string {
 }
 
 let busy = false;
-$('btn-export-report').onclick = async () => {
+/** Make the PDF report and save it (Export → Planning report; this module loads on that click). */
+export async function exportReport() {
   if (busy) return;
-  if (!app.vol) {
-    setStatus('Open a CBCT first.', true);
-    return;
-  }
   busy = true;
   try {
     const bytes = await makeReport((f, text) => showLoading(text, f));
@@ -462,4 +639,4 @@ $('btn-export-report').onclick = async () => {
   } finally {
     busy = false;
   }
-};
+}

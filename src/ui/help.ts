@@ -1,5 +1,10 @@
 // "?" – every mouse and keyboard shortcut in one place (they used to fill the side panel).
 
+import { DESKTOP_MAC, IS_DESKTOP } from '../desktop';
+
+/** the program's tab shortcuts */
+const MOD = DESKTOP_MAC ? '⌘' : 'Ctrl+';
+
 const SECTIONS: { title: string; rows: [string, string][] }[] = [
   {
     title: 'Navigate (all slices)',
@@ -11,8 +16,9 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Alt / middle drag', 'Pan'],
       ['F', 'Fit all views'],
       ['M or ⤢', 'Maximize / restore the view'],
-      ['R', 'Ruler: click start, click end · drag an end to adjust'],
+      ['R', 'Ruler: click start, click end · drag an end to adjust it, drag its line to move the whole ruler'],
       ['Right-click a ruler', 'Delete it (or click it, then Backspace / Delete)'],
+      ['[ / ]', 'With several CBCTs of the patient (Timeline panel): the one before / after, at the same place – also between the two clicks of a ruler, to measure from T0 to T1'],
       ['1 / 2', '① Reorient / ② Plan'],
     ],
   },
@@ -47,8 +53,11 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
   {
     title: '② Plan · Waxup',
     rows: [
-      ['Tooth chart', 'Click a position to add the tooth (set up along the curve) · click again to select · once more to remove'],
-      ['Drag a tooth', 'Move it in the view plane – 3D view (from any panel), slices and panoramic (Waxup panel open)'],
+      ['Tooth chart', 'Click: add the tooth · again: select it · once more: remove it'],
+      ['Auto position', 'The ideal place by the scans of the jaw and the antagonist · Add missing teeth fills the spaces'],
+      ['Drag a tooth', 'Slides in the plane facing you and snaps to its ideal place and contacts (Alt: freely)'],
+      ['Handles', 'Arrow: that direction only · round knob: turn · square: size'],
+      ['Arrow keys', '0.1 mm steps · Shift: 0.5 mm · Ctrl + ←/→: turn · Ctrl + ↑/↓: size'],
       ['Ctrl / Shift + drag', 'Rotate (3D: the grabbed point follows the mouse) / scale · Ctrl + Shift: scale in the drag direction'],
       ['Simple', 'Move / Rotate / Scale for a plain drag · limit to mesial-distal, buccal-lingual or occlusal · move all teeth of the jaw'],
       ['Advanced', 'Axis scaling (drag a coloured handle) · Cusps (drag a blue dot) · Freeform (3D: drag = add, Ctrl = remove, Shift = smooth)'],
@@ -83,6 +92,21 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
       ['Drop', 'DICOM files / folder / ZIP / project, or STL / PLY / OBJ scans'],
     ],
   },
+  // the Windows app: a scan or project in each tab
+  ...(IS_DESKTOP
+    ? [
+        {
+          title: `Tabs (${DESKTOP_MAC ? 'Mac' : 'Windows'} app)`,
+          rows: [
+            [`${MOD}T`, 'New tab (another scan or project, the open ones stay)'],
+            [`${MOD}W`, 'Close the tab (asks first when it has changes not saved)'],
+            ['Ctrl+Tab / Ctrl+Shift+Tab', DESKTOP_MAC ? 'Next / previous tab' : 'Next / previous tab (also Ctrl+PgDn / PgUp)'],
+            [`${MOD}1 … 8, ${MOD}9`, 'That tab, the last tab'],
+            [`Double-click in ${DESKTOP_MAC ? 'Finder' : 'Explorer'}`, 'Opens in a new tab when a scan is open'],
+          ] as [string, string][],
+        },
+      ]
+    : []),
 ];
 
 let el: HTMLDivElement | null = null;

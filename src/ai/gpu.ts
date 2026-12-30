@@ -2,6 +2,8 @@
 // NVIDIA / AMD one, and Chrome on Windows picks the GPU set for the browser in Windows, not the
 // one a page asks for).
 
+import { IS_DESKTOP } from '../desktop';
+
 interface GpuAdapterLike {
   limits: Record<string, number>;
   info?: { vendor?: string; architecture?: string; description?: string; device?: string };
@@ -37,10 +39,14 @@ export async function findGpu(): Promise<GpuInfo | string> {
   }
 }
 
-/** Largest activation of the network: 64 × 130 × 160 × 112 floats (≈ 600 MB). */
-export function gpuBuffersTooSmall(g: GpuInfo): boolean {
+/**
+ * Largest activation of a network: its last 64 maps, one slice more on either side
+ * (DentalSegmentator: 64 × 130 × 160 × 112 floats ≈ 600 MB; the teeth: 64 × 66 × 160 × 160 ≈ 433 MB).
+ */
+export function gpuBuffersTooSmall(g: GpuInfo, patch: [number, number, number] = [128, 160, 112]): boolean {
   const l = (g.adapter as GpuAdapterLike).limits;
-  return (l.maxStorageBufferBindingSize ?? 0) < 600e6 || (l.maxBufferSize ?? 0) < 600e6;
+  const need = 64 * (patch[0] + 2) * patch[1] * patch[2] * 4;
+  return (l.maxStorageBufferBindingSize ?? 0) < need || (l.maxBufferSize ?? 0) < need;
 }
 
 /** Running in Microsoft Edge (rather than Chrome)? */
@@ -48,6 +54,9 @@ export function inEdge(): boolean {
   const brands = (navigator as unknown as { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands;
   return brands ? brands.some((b) => /Edge/i.test(b.brand)) : /\bEdg\//.test(navigator.userAgent);
 }
+
+/** Where the Windows app is published (its latest installer). */
+export const WINDOWS_APP_URL = 'https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/latest';
 
 const EDGE_EXE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const WIN_GRAPHICS = '<b>Settings → System → Display → Graphics</b>';
@@ -58,15 +67,26 @@ const WIN_GRAPHICS = '<b>Settings → System → Display → Graphics</b>';
  * NVIDIA card on its own by living in Microsoft Edge (a separate program) while Chrome stays as is.
  */
 export function dedicatedGpuHelp(appUrl: string): string {
-  if (inEdge())
+  if (IS_DESKTOP)
     return `
+  <ol>
+    <li>Windows ${WIN_GRAPHICS} → <b>Quick DICOM Planning</b> (missing? <i>Add desktop app → Browse</i>: the program in
+      <code>%LOCALAPPDATA%\\Programs\\QuickDICOMPlanning\\QuickDICOMPlanning.exe</code>) → <b>High performance</b> (your NVIDIA card) → Save.
+      The installer sets this when it first installs the app.</li>
+    <li>Close Quick DICOM Planning and open it again.</li>
+  </ol>
+  <p>Other programs are not affected. Keep the laptop plugged in – on battery the NVIDIA card is slowed down.</p>`;
+  const winApp = `<p><b>Simplest:</b> the <a href="${WINDOWS_APP_URL}" target="_blank" rel="noopener">Windows app</a> is a
+    program of its own: its installer gives it the NVIDIA card, and nothing needs setting up in Windows. Otherwise:</p>`;
+  if (inEdge())
+    return `${winApp}
   <ol>
     <li>Windows ${WIN_GRAPHICS} → <b>Microsoft Edge</b> (missing? <i>Add desktop app → Browse</i>: <code>${EDGE_EXE}</code>)
       → <b>High performance</b> (your NVIDIA card) → Save.</li>
     <li>Close Edge completely (also its icon next to the clock, if any) and open Quick DICOM Planning again.</li>
   </ol>
   <p>Chrome is not affected. Keep the laptop plugged in – on battery the NVIDIA card is slowed down.</p>`;
-  return `
+  return `${winApp}
   <p>Windows chooses the graphics card per program, and the installed app runs inside Chrome – so it cannot get the
     NVIDIA card without Chrome getting it too. Run the app in <b>Microsoft Edge</b> instead (a separate program,
     everything works the same) and give only Edge the NVIDIA card:</p>

@@ -1,6 +1,7 @@
 // The desktop AI service, as the app sees it: a stand-in service on 127.0.0.1:47423 (the real one
 // runs nnU-Net; here every voxel above 500 HU becomes "mandible") – found or not in the dialog,
-// the scan sent in SimpleITK order, the labels back as AI segments.
+// the scan sent in SimpleITK order, the labels back as AI segments. It is not offered in the app any
+// more (the web version of the model everywhere); kept working behind ?ai=service.
 import { createServer, type Server } from 'node:http';
 import { dicomFiles, expect, test } from './fixtures';
 
@@ -61,6 +62,22 @@ test.afterEach(async () => {
   server = null;
 });
 
+test('the desktop AI service is not offered: the segmentation runs in the browser, also when it was chosen before', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('qdp.aiEngine', 'desktop'));
+  await page.goto('./');
+  await page.setInputFiles('#file-input', dicomFiles());
+  await page.waitForFunction(() => !!window.app.vol);
+  await page.evaluate(() => document.getElementById('btn-ai-seg')!.click());
+  const dlg = page.locator('.ai-seg');
+  await expect(dlg).toBeVisible();
+  await expect(dlg.locator('input[name="ai-engine"]')).toHaveCount(0);
+  await expect(dlg).not.toContainText('Desktop AI service');
+  await expect(dlg).not.toContainText('desktop AI service');
+  await expect(dlg.locator('#ai-desktop')).toBeHidden();
+  await expect(dlg.locator('#ai-gpu')).toBeVisible(); // (the browser's graphics card, as for the browser engine)
+  await expect(dlg.locator('#ai-est')).toContainText('with a graphics card');
+});
+
 test('desktop AI service: not running – Start starts it (Windows, through its link), and it segments', async ({ page }) => {
   test.setTimeout(120_000);
   // what Windows does when the app opens the qdp-ai: link: the service starts (a few seconds later)
@@ -69,7 +86,7 @@ test('desktop AI service: not running – Start starts it (Windows, through its 
     launches++;
     setTimeout(() => void startService({}, 2), 1500);
   });
-  await page.goto('./');
+  await page.goto('./?ai=service');
   await page.setInputFiles('#file-input', dicomFiles());
   await page.waitForFunction(() => !!window.app.vol);
   await page.evaluate(() => document.getElementById('btn-ai-seg')!.click());
@@ -103,7 +120,7 @@ test('desktop AI service: not running – Start starts it (Windows, through its 
 
 test('desktop AI service: a graphics card PyTorch cannot run on is reported, with the fix', async ({ page }) => {
   await startService({ device: 'cpu', gpu: 'NVIDIA GeForce RTX 5070', gpuError: 'AcceleratorError: CUDA error: no kernel image is available for execution on the device' });
-  await page.goto('./');
+  await page.goto('./?ai=service');
   await page.setInputFiles('#file-input', dicomFiles());
   await page.waitForFunction(() => !!window.app.vol);
   await page.evaluate(() => document.getElementById('btn-ai-seg')!.click());
@@ -119,7 +136,7 @@ test('desktop AI service: a graphics card PyTorch cannot run on is reported, wit
 
 test('desktop AI service: just started (after logging in), the dialog waits for it', async ({ page }) => {
   await startService({}, 2); // the first two answers: still loading PyTorch
-  await page.goto('./');
+  await page.goto('./?ai=service');
   await page.setInputFiles('#file-input', dicomFiles());
   await page.waitForFunction(() => !!window.app.vol);
   await page.evaluate(() => document.getElementById('btn-ai-seg')!.click());

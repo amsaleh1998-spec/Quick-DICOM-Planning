@@ -3,6 +3,7 @@
 
 import { cross, normalize, rotate, Vec3 } from './math';
 import { MeshGL, drawPick, pixelRay, rayMesh, viewProjection } from './meshgl';
+import { meshViewers } from './viewerRegistry';
 
 const FOV = (30 * Math.PI) / 180;
 
@@ -56,10 +57,6 @@ export interface Marker {
 }
 
 export class MeshViewer {
-  /** viewers currently on screen (the SpaceMouse drives the one under the pointer) */
-  static active = new Set<MeshViewer>();
-  /** the 3Dconnexion driver also sends wheel events while the cap moves: ignore them meanwhile */
-  static wheelBlockedUntil = 0;
   /** wheel over the viewer: return true when handled (otherwise it zooms); dir > 0 = scroll down */
   onWheel: ((dir: number, e: WheelEvent) => boolean) | null = null;
   /** left press on the surface: return true to drag something (e.g. a patch) instead of rotating */
@@ -117,12 +114,12 @@ export class MeshViewer {
       }
     this.bind();
     new ResizeObserver(() => this.request()).observe(this.el);
-    MeshViewer.active.add(this);
+    meshViewers.active.add(this);
   }
 
   /** Free the GPU resources and stop receiving SpaceMouse input. */
   dispose() {
-    MeshViewer.active.delete(this);
+    meshViewers.active.delete(this);
     if (this.mg) this.mg.prune(new Set());
     this.gl?.getExtension('WEBGL_lose_context')?.loseContext();
   }
@@ -601,7 +598,7 @@ export class MeshViewer {
       'wheel',
       (e) => {
         e.preventDefault();
-        if (performance.now() < MeshViewer.wheelBlockedUntil) return;
+        if (performance.now() < meshViewers.wheelBlockedUntil) return;
         // Ctrl / Cmd + wheel (and trackpad pinch) always zooms
         if (!e.ctrlKey && !e.metaKey && this.onWheel?.(Math.sign(e.deltaY), e)) return;
         this.dist *= Math.exp(Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 100) * 0.12);

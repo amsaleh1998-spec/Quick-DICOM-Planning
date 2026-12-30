@@ -1,6 +1,7 @@
 // Opening scans and projects: Open menu and pickers, Recent, the start screen, drag & drop,
 // files double-clicked in Explorer / Finder (installed app), and saving projects.
 
+import { desktop, writeByPath, type OpenedFiles } from '../desktop';
 import { applyProjectState, buildProject, projectFileName, projectHasWaxup, readProject } from '../project';
 import { volumeToDicom } from '../dicomWrite';
 import { ensureLibrary } from '../waxup/library';
@@ -9,19 +10,21 @@ import { findScanFolder, parentOf, rememberScanFolder, type FolderHit, type Scan
 import { formatDicomDate, formatPatientName } from '../dicomMeta';
 import { filesFromDataTransfer, loadDicomFiles } from '../dicom';
 import { choosePatient } from './patientChooser';
-import { createPhantom } from '../volume';
+import { loadPhantom } from '../phantom';
 import { closePopovers } from './popover';
 import { addRecent, ago, clearRecent, handlesFromDrop, listRecent, readRecent, RecentEntry, recentFromHandles, RecentSource, removeRecent } from './recent';
 import { DirLike, folderFiles, withLimit } from '../folderFiles';
 import { showFileCheck } from './fileCheck';
+import { exportTimeline } from './timelinePanel';
 import { $, app, cancellableWait, escapeHtml, hideLoading, setStatus, showLoading, timed } from './shell';
-import { rail, setMode } from './layout';
-import type { PanelId } from './rail';
+import { rail, restorePanel, setMode } from './layout';
 import { HELPER_LOG, OS_MAC, showHelperHelp } from './install';
 import { PROJECT_MIME, canWrite, deliverFile, exportHooks, writeFile } from './save';
 import { showExportStl } from '../exportStl';
+import { loadGuideDesigner } from './guideLoad';
 import { importScans } from './scansPanel';
 import { launchingService } from '../ai/desktopAi';
+import { importLibraryFile } from './libraryPanel';
 
 /** Load DICOM files, a ZIP of them or a project. Resolves to an error message, or null on success. */
 export async function loadFiles(files: File[]): Promise<string | null> {
@@ -29,7 +32,6 @@ export async function loadFiles(files: File[]): Promise<string | null> {
   // an implant library file: imported, the open scan and plan stay
   if (files.length === 1 && /\.qdplib$/i.test(files[0].name)) {
     pendingRecent = null;
-    const { importLibraryFile } = await import('./libraryPanel');
     return (await importLibraryFile(files[0])) ? null : 'The implant library was not imported.';
   }
   if (!(await askToSave())) return ((pendingRecent = null), null);
@@ -99,6 +101,8 @@ function filesFromDirectory(dir: DirHandle, maxDepth = 4): Promise<File[]> {
   return folderFiles(dir as unknown as DirLike, maxDepth, showLoading);
 }
 
+/** What is being opened, to list under Recent once it has opened (and, for a project, Save's file). */
+let pendingRecent: RecentSource | null = null;
 let launchHandle: FileSystemFileHandle | null = null;
 let launchFile: File | null = null;
 let pendingHit: FolderHit | null = null;
@@ -203,7 +207,61 @@ const launchQueue = (window as unknown as { launchQueue?: LaunchQueue }).launchQ
 /** Counts the openings (double-click, Recent): one that was cancelled or overtaken is dropped. */
 let openGen = 0;
 
-launchQueue?.setConsumer(async (params) => {
+// Registered once the whole app has loaded: the browser hands a double-clicked file over at once
+// when the consumer is set (during loading) – state set up further down must not be initialised
+// after that (it would forget the opened file: no Recent entry, Save not knowing its file).
+queueMicrotask(() => launchQueue?.setConsumer(onLaunch));
+// the Windows app hands over a double-clicked project, or a DICOM file with the files of its folder
+queueMicrotask(() =>
+  desktop?.onOpenFiles((msg) => {
+    if (!msg.files.length) return;
+    hideLaunchBanner();
+    void openHanded(msg).then((err) => err && showLaunchBanner('error', err));
+  }),
+);
+
+/** Read the files the Windows app hands over (from the program, a few at a time), then open them. */
+async function openHanded(msg: OpenedFiles): Promise<string | null> {
+  const what = msg.folder ? `the folder “${msg.folder}” (${msg.files.length} files)` : `“${msg.clicked}”`;
+  setStatus(`Opening ${what}…`);
+  const total = msg.files.reduce((a, f) => a + f.size, 0) || 1;
+  let done = 0;
+  showLoading(`Reading ${what}…`, 0);
+  const out: File[] = new Array(msg.files.length);
+  let next = 0;
+  try {
+    await Promise.all(
+      Array.from({ length: Math.min(8, msg.files.length) }, async () => {
+        while (next < msg.files.length) {
+          const i = next++;
+          const f = msg.files[i];
+          const res = await fetch(f.url);
+          if (!res.ok) throw new Error(`could not read ${f.name}`);
+          out[i] = new File([await res.blob()], f.name);
+          done += f.size;
+          showLoading(`Reading ${what}…`, done / total);
+        }
+      }),
+    );
+  } catch (e) {
+    hideLoading();
+    const m = `Could not open ${what}: ${(e as Error).message}`;
+    setStatus(m, true);
+    return m;
+  }
+  handedPath = msg.path ?? null;
+  // listed under Recent by its path (a scan by its folder), opened again from there through the program
+  pendingRecent = msg.source ? { kind: msg.kind ?? 'files', handles: [], depth: 0, paths: [msg.source] } : null;
+  try {
+    return await loadFiles(out);
+  } finally {
+    handedPath = null;
+  }
+}
+/** the path of the project being opened from the Windows app (Save writes to it again) */
+let handedPath: string | null = null;
+
+async function onLaunch(params: { files?: FileSystemFileHandle[] }) {
   const handles = params.files ?? [];
   if (!handles.length) return; // ordinary start, no file
   hideLaunchBanner();
@@ -273,16 +331,14 @@ launchQueue?.setConsumer(async (params) => {
   } finally {
     if (!stale()) hideLoading();
   }
-});
+}
 
 // ---- projects ----------------------------------------------------------------------
 export async function openProject(file: File): Promise<string | null> {
   if (!(await askToSave())) return ((pendingRecent = null), null);
   try {
     showLoading('Opening project…', 0.2);
-    const buf = await file.arrayBuffer();
-    showLoading('Unpacking project…', 0.5);
-    const { volume, file: pf, entries } = await readProject(buf);
+    const { volume, file: pf, entries } = await readProject(file);
     if (projectHasWaxup(pf)) {
       showLoading('Loading the tooth library…', 0.8);
       await ensureLibrary();
@@ -293,8 +349,8 @@ export async function openProject(file: File): Promise<string | null> {
     applyProjectState(app, pf, entries);
     // the plan as it was left: the panel that was open (with its implant still selected) – or, in an
     // older project, the implants when one is selected; a plan without a curve starts drawing one
-    const panel = pf.state.panel as PanelId | undefined;
-    if (panel) rail.select(panel);
+    const panel = pf.state.panel;
+    if (panel) restorePanel(panel);
     else if (app.mode === 'plan' && app.selectedImplant()) rail.select('implants');
     if (app.mode === 'plan' && !app.curves.length) {
       rail.prefer('curve');
@@ -304,6 +360,8 @@ export async function openProject(file: File): Promise<string | null> {
     // opened from a .qdp file (double-click, Open, Recent): Save writes to it again
     const h = pendingRecent?.kind === 'project' ? pendingRecent.handles[0] : null;
     if (h?.kind === 'file' && /\.qdp$/i.test(h.name)) app.projectFile = h as FileSystemFileHandle;
+    // handed over by the Windows app (double-clicked in Explorer): its path
+    if (handedPath) app.projectPath = handedPath;
     noteRecent();
     return null;
   } catch (e) {
@@ -325,12 +383,26 @@ export async function saveProject(saveAs = false): Promise<boolean> {
     return false;
   }
   try {
-    // permission first, while the click still counts (the browser may ask once for an opened file)
-    const file = !saveAs && app.projectFile && (await canWrite(app.projectFile)) ? app.projectFile : null;
+    // permission first, while the click still counts (the browser may ask once for an opened file):
+    // requested before anything is awaited
+    const own = saveAs ? null : app.projectFile;
+    const allowed = own ? canWrite(own) : null;
+    const file = own && (await allowed) ? own : null;
     showLoading('Packing project…', 0);
     const blob = await buildProject(app, (f) => showLoading('Compressing volume…', f));
     hideLoading();
     const size = `${(blob.size / 1e6).toFixed(1)} MB`;
+    // the Windows app: a project it opened by its path is written there again; Save as… (or a project
+    // whose file cannot be written by the browser) asks with the program's own save dialog
+    if (desktop && app.projectPath && !own) {
+      if (!saveAs && (await savedByPath(app.projectPath, blob, size))) return true;
+      const target = await desktop.saveDialog(app.projectPath);
+      if (!target) {
+        setStatus('Save cancelled');
+        return false;
+      }
+      return savedByPath(target, blob, size);
+    }
     if (file) {
       try {
         await writeFile(file, blob);
@@ -341,20 +413,49 @@ export async function saveProject(saveAs = false): Promise<boolean> {
         console.warn('[save] could not write the project file again – asking where to save', e);
       }
     }
-    const name = projectFileName(app);
+    // its own file could not be written (permission not given): the save dialog opens on it – the same
+    // name in its folder, so Save replaces it
+    if (own && !file) setStatus(`No permission to change ${own.name} – choose where to save (Save replaces it)`);
+    const name = own && !file ? own.name : projectFileName(app);
     // saved through the browser's save dialog: Save writes there again; listed under Recent right away
     let saved: FileSystemFileHandle | null = null;
-    const ok = await deliverFile(blob, name, undefined, (h) => {
-      saved = h;
-      app.projectFile = h;
-      void addRecent({ kind: 'project', handles: [h], depth: 0 }, ...recentLabel('project', h.name)).then(() => renderRecent());
-    });
+    const ok = await deliverFile(
+      blob,
+      name,
+      undefined,
+      (h) => {
+        saved = h;
+        app.projectFile = h;
+        app.projectPath = null;
+        void addRecent({ kind: 'project', handles: [h], depth: 0 }, ...recentLabel('project', h.name)).then(() => renderRecent());
+      },
+      own && !file ? own : undefined,
+    );
     if (ok) app.markSaved();
     setStatus(ok ? `Project saved as ${(saved as FileSystemFileHandle | null)?.name ?? name} (${size})` : 'Save cancelled');
     return ok;
   } catch (e) {
     console.error(e);
     setStatus((e as Error).message, true);
+    return false;
+  } finally {
+    hideLoading();
+  }
+}
+
+/** Write the project to a path through the Windows app; false when that failed. */
+async function savedByPath(path: string, blob: Blob, size: string): Promise<boolean> {
+  try {
+    showLoading('Saving…', 0);
+    await writeByPath(path, blob, (f) => showLoading('Saving…', f));
+    app.projectPath = path;
+    app.projectFile = null;
+    app.markSaved();
+    setStatus(`Project saved to ${path.split(/[\\/]/).pop()} (${size})`);
+    return true;
+  } catch (e) {
+    console.warn('[save] could not write', path, e);
+    setStatus(`Could not write ${path.split(/[\\/]/).pop()}: ${(e as Error).message} – choose where to save`, true);
     return false;
   } finally {
     hideLoading();
@@ -368,9 +469,18 @@ $('btn-export-save-as').onclick = () => {
   void saveProject(true);
 };
 $('btn-export-stl').onclick = () => showExportStl(app, exportHooks);
+$('btn-export-guide').onclick = () => {
+  closePopovers();
+  if (!app.guidePlan) return setStatus('Design a surgical guide first (Testing → Surgical guide).', true);
+  loadGuideDesigner()
+    .then((m) => m.exportGuide())
+    .catch(() => {});
+};
 $('btn-export-dicom').onclick = () => {
   closePopovers();
-  void exportDicom();
+  // several CBCTs: which of them, and how, is asked
+  if (app.times.active) exportTimeline();
+  else void exportDicom();
 };
 
 /** The volume as a DICOM series, one file per slice, in a ZIP. */
@@ -433,14 +543,13 @@ setOpenPlan.onchange = () => {
 type OpenPicker = (o: unknown) => Promise<FileSystemFileHandle[]>;
 type DirPicker = (o: unknown) => Promise<FileSystemDirectoryHandle>;
 const pickers = window as unknown as { showOpenFilePicker?: OpenPicker; showDirectoryPicker?: DirPicker };
-let pendingRecent: RecentSource | null = null;
 
 /** The load that just succeeded becomes the first Recent entry. */
 function noteRecent() {
   const src = pendingRecent;
   pendingRecent = null;
   if (!src || !app.vol) return;
-  void addRecent(src, ...recentLabel(src.kind, src.handles[0]?.name)).then(() => renderRecent());
+  void addRecent(src, ...recentLabel(src.kind, src.handles[0]?.name ?? src.paths?.[0]?.split(/[\\/]/).pop())).then(() => renderRecent());
 }
 
 /** Name and second line of a Recent entry for the open scan: patient, scan date and kind. */
@@ -503,6 +612,20 @@ async function openRecentEntry(e: RecentEntry) {
       // a picker grants it straight away
       { label: e.kind === 'folder' ? 'Choose the folder…' : 'Choose the file…', run: () => void pickAndOpen(e.kind === 'folder' ? 'folder' : e.kind) },
     );
+    // listed by the Windows app (by path): the program reads it again
+    if (e.paths?.length) {
+      const msg = desktop ? await desktop.reopen(e.paths[0]) : null;
+      if (my !== openGen) return;
+      cancellableWait(null);
+      if (!msg?.files.length) {
+        const gone = new Error(`“${e.label}”`);
+        gone.name = 'NotFoundError';
+        throw gone;
+      }
+      const err = await openHanded(msg);
+      if (err) setStatus(err, true);
+      return;
+    }
     const files = await readRecent(e, (text, f) => {
       console.info('[recent]', text);
       if (my === openGen) showLoading(text, f);
@@ -636,12 +759,17 @@ folderInput.onchange = () => {
 };
 $('btn-demo').onclick = async () => {
   if (!(await askToSave())) return;
-  showLoading('Generating demo volume…', 0.3);
-  await new Promise((r) => setTimeout(r, 30));
+  showLoading('Generating demo volume…', 0);
   try {
-    app.setVolume(createPhantom());
-    if (app.mode === 'plan') setMode('plan'); // ready to draw the curve
-    setStatus('Demo phantom loaded (mandible + maxilla in occlusion) – the occlusal plane is tilted a few degrees; try Ctrl+Alt+drag in the sagittal view.');
+    app.setVolume(await loadPhantom((f) => showLoading('Generating demo volume…', f)));
+    // like a scan: in ② Plan (ready to draw the curve) unless "Open scans directly in ② Plan" is off
+    const plan = openInPlan();
+    setMode(plan ? 'plan' : 'mpr');
+    setStatus(
+      plan
+        ? 'Demo phantom loaded (mandible + maxilla in occlusion) – draw the panoramic curve in the axial view. Its occlusal plane is tilted a few degrees: ① Reorient straightens it.'
+        : 'Demo phantom loaded (mandible + maxilla in occlusion) – the occlusal plane is tilted a few degrees; try Ctrl+Alt+drag in the sagittal view.',
+    );
   } finally {
     hideLoading();
   }
@@ -661,11 +789,15 @@ window.addEventListener('dragleave', () => {
     drop.classList.add('hidden');
   }
 });
+const dropDone = () => {
+  dragDepth = 0;
+  drop.classList.add('hidden');
+};
+window.addEventListener('qdp-drop-taken', dropDone); // (dropped on the Timeline panel)
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
-  dragDepth = 0;
-  drop.classList.add('hidden');
+  dropDone();
   if (!e.dataTransfer) return;
   // both read the items synchronously (they are gone after the first await)
   const handles = handlesFromDrop(e.dataTransfer);
@@ -690,29 +822,64 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = ''; // older browsers
 });
 
+// The Windows app: closing its window with unsaved changes asks the same question (Electron shows no
+// "leave?" question of its own – the window would just stay open). Then the window closes.
+let askingToClose = false;
+desktop?.onCloseRequested(async () => {
+  if (askingToClose) return;
+  askingToClose = true;
+  try {
+    if (!(await askToSave(true)) || (creatorDirty() && !confirm('The library creator has changes that are not saved. Close anyway?'))) {
+      await desktop!.closeCancelled();
+      return;
+    }
+    await desktop!.closeNow();
+  } finally {
+    askingToClose = false;
+  }
+});
+const creatorDirty = () => {
+  const creator = (window as unknown as { libraryCreator?: { dirty?: boolean; m?: HTMLElement } }).libraryCreator;
+  return !!(creator?.dirty && creator.m?.isConnected);
+};
+// what the program asks a tab: whether it has a scan (a double-clicked file then opens in a new tab),
+// changes not saved (closing the window asks there), or is opening something
+(window as unknown as { qdpTabState?: () => unknown }).qdpTabState = () => ({
+  scan: !!app.vol && app.vol.info.source !== 'Demo phantom',
+  unsaved: app.unsaved || creatorDirty(),
+  busy: !$('loading').classList.contains('hidden'),
+});
+// (another tab may have added to Recent meanwhile)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void renderRecent();
+});
+
 // Opening another scan replaces the plan: ask first when it has unsaved changes.
 let mayReplace: number | null = null; // volume whose plan the user chose to save or leave
 
-/** Resolves to true when the current plan may be replaced (saved, not wanted, or nothing to save). */
-function askToSave(): Promise<boolean> {
+/**
+ * Resolves to true when the current plan may be replaced (saved, not wanted, or nothing to save) –
+ * or, `closing`, when the Windows app may close.
+ */
+function askToSave(closing = false): Promise<boolean> {
   const vol = app.vol;
-  if (!vol || !app.unsaved || mayReplace === vol.id) return Promise.resolve(true);
+  if (!vol || !app.unsaved || (!closing && mayReplace === vol.id)) return Promise.resolve(true);
   hideLoading();
   return new Promise((resolve) => {
     const m = document.createElement('div');
     m.className = 'modal-backdrop';
     m.innerHTML = `
       <div class="modal ask-save" role="alertdialog" aria-modal="true" aria-labelledby="as-title">
-        <header><h2 id="as-title">Save the plan first?</h2><button class="modal-close" title="Cancel (Esc)">×</button></header>
+        <header><h2 id="as-title">${closing ? 'Save the plan before closing?' : 'Save the plan first?'}</h2><button class="modal-close" title="Cancel (Esc)">×</button></header>
         <p>The plan of <b>${escapeHtml(formatPatientName(vol.info.patientName) || vol.info.seriesDescription || 'this scan')}</b> has changes that are not saved.
-          Opening another scan replaces it.</p>
+          ${closing ? 'Closing loses them.' : 'Opening another scan replaces it.'}</p>
         <footer><button class="as-cancel">Cancel</button><span class="grow"></span><button class="as-discard danger">Don't save</button><button class="as-save primary">Save…</button></footer>
       </div>`;
     const done = (ok: boolean) => {
       window.removeEventListener('keydown', onKey, true);
       m.remove();
-      if (ok) mayReplace = vol.id;
-      else setStatus('Kept the current plan.');
+      if (ok && !closing) mayReplace = vol.id;
+      else if (!ok) setStatus(closing ? 'Not closed.' : 'Kept the current plan.');
       resolve(ok);
     };
     const onKey = (e: KeyboardEvent) => {

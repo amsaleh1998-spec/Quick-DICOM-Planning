@@ -1,0 +1,56 @@
+{
+ "name": "TotalSegmentator teeth",
+ "version": "1.0.0",
+ "graph": {
+  "file": "model.onnx",
+  "bytes": 35641,
+  "sha256": "976c97a396a8168a318182eb43624481860a45be187eb9aeb5b01e1220cc51bd"
+ },
+ "weights": {
+  "externalPath": "weights.bin",
+  "fp16Bytes": 61568768,
+  "chunks": [
+   {
+    "file": "weights16.00.bin",
+    "bytes": 16777216,
+    "sha256": "a7122e06b9004a567dcbd1dc8cc8ae246b3a19cce84b320eb22ec240f8f850a6"
+   },
+   {
+    "file": "weights16.01.bin",
+    "bytes": 16777216,
+    "sha256": "3bf4f3ad7d45ae57b032bcdf25826be44ac229ddd507eabdeadd1e73e9db5555"
+   },
+   {
+    "file": "weights16.02.bin",
+    "bytes": 16777216,
+    "sha256": "d72b8eb36f280471d03418927e4d9bc7c009064023554323819bbeded55b8eb7"
+   },
+   {
+    "file": "weights16.03.bin",
+    "bytes": 11237120,
+    "sha256": "390097a2c9f705e3ddfdeddcbf58f84943b620cf14bd5f44d40bafa42a86fe43"
+   }
+  ]
+ },
+ "graph2d": {
+  "file": "model2d.onnx",
+  "bytes": 79371,
+  "sha256": "1a0b17f32827cfe3d18be15d8303216c47714fb9ea940f6c8c09dceb0eb4767f"
+ },
+ "head": {
+  "file": "head.bin",
+  "bytes": 10424,
+  "sha256": "e9f3d85862e73ba137b280e25a22d47dd8d8905175ab895b859b04736afb6a3d"
+ },
+ "source": {
+  "title": "TotalSegmentator, task \"teeth\" (Dataset113_ToothFairy3)",
+  "url": "https://github.com/wasserth/TotalSegmentator",
+  "release": "v2.5.0-weights",
+  "file": "Dataset113_ToothFairy3.zip",
+  "fold": 0,
+  "checkpoint": "checkpoint_final.pth",
+  "license": "Apache-2.0",
+  "trainingData": "ToothFairy3 (University of Modena and Reggio Emilia), reported as CC BY-NC-SA"
+ },
+ "changes": "Converted from PyTorch to ONNX (opset 17), weights stored as float16; the last layer (32 features to 78 classes) is kept apart in head.bin and applied after the tiles are blended; model2d.onnx runs the same network as 2D convolutions over depth slices (same weights)."
+}

@@ -2,15 +2,17 @@
 // and nerve canals as STL files (one per object in a ZIP, or all in one STL).
 
 import type { App } from './app';
+import { isToothClass, jawOfClass } from './ai/aiClasses';
 import { formatPatientName } from './dicomMeta';
-import { Implant, implantParts, platformOf } from './implant';
-import { meshOf, meshWorld } from './implantLibrary';
+import { Implant, implantParts, platformOf, tubeEnds } from './implant';
+import { hollowCylinder } from './guide/tubeMesh';
+import { meshInFrame, meshOf, meshWorld } from './implantLibrary';
 import { addScaled, fromFrame, Vec3 } from './math';
 import { nervePath } from './nerve';
 import type { CropSpec } from './render';
-import { cropTester } from './segment';
+import { Segment, cropTester } from './segment';
 import { scanWorld } from './scans';
-import { invert } from './register';
+import { invert } from './affine';
 import { ScalarGrid, Tris, concatTris, coneMesh, fillCavities, isoSurface, meshToTris, smoothMesh, stlBytes, transformTris, tubeMesh } from './stl';
 import type { Volume } from './volume';
 import { LIBRARY_LICENSE_URL } from './waxup/library';
@@ -123,6 +125,15 @@ function implantSolid(app: App, imp: Implant, kind: 'implant' | 'abutment'): Tri
     for (let i = 0; i < m.idx.length; i++) out.set(pos.subarray(m.idx[i] * 3, m.idx[i] * 3 + 3), i * 3);
     return out;
   }
+  // a library abutment: its own mesh
+  const fr = kind === 'abutment' ? app.abutmentFrame(imp) : null;
+  const am = fr ? meshOf(fr.id) : null;
+  if (fr && am) {
+    const pos = meshInFrame(imp.abutment!, am, fr);
+    const out = new Float32Array(am.idx.length * 3);
+    for (let i = 0; i < am.idx.length; i++) out.set(pos.subarray(am.idx[i] * 3, am.idx[i] * 3 + 3), i * 3);
+    return out;
+  }
   const shown = { ...imp, hidden: false, abutmentHidden: false };
   const parts = implantParts(shown, app.abutmentDir(shown)).filter((p) => p.kind === kind);
   return concatTris(
@@ -168,17 +179,21 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
       },
     ],
   });
-  if (segs.length)
-    groups.push({
-      title: 'Segments',
-      items: segs.map((sg) => ({
-        key: `seg${sg.id}`,
-        label: sg.name,
-        name: sg.name,
-        checked: true,
-        build: (o, pr) => surface(app.seg.segmentField(sg, o.step, MAX_SAMPLES), o, pr),
-      })),
-    });
+  const segItem = (sg: Segment, checked = true): Item => ({
+    key: `seg${sg.id}`,
+    label: sg.group ? `${sg.name} in one piece` : sg.name,
+    name: sg.name,
+    checked,
+    build: (o, pr) => surface(app.seg.segmentField(sg, o.step, MAX_SAMPLES), o, pr),
+  });
+  const single = (sg: Segment) => !!sg.ai && isToothClass(sg.ai.cls);
+  if (segs.some((s) => !single(s))) groups.push({ title: 'Segments', items: segs.filter((s) => !single(s)).map((s) => segItem(s)) });
+  // each tooth a segment of its own: per jaw, also all of them in one file
+  for (const jaw of ['upper', 'lower'] as const) {
+    const teeth = segs.filter((s) => single(s) && jawOfClass(s.ai!.cls) === jaw);
+    const all = teeth.length ? app.seg.jawTeeth(jaw) : null;
+    if (teeth.length) groups.push({ title: jaw === 'upper' ? 'Upper teeth' : 'Lower teeth', items: [...(all?.group ? [segItem(all, false)] : []), ...teeth.map((s) => segItem(s))] });
+  }
   if (app.implants.length) {
     const items: Item[] = [];
     for (const imp of app.implants) {
@@ -186,21 +201,52 @@ function collectItems(app: App): { groups: { title: string; items: Item[] }[]; b
       const dims = `Ø${imp.diameter.toFixed(1)}${imp.apicalDiameter != null ? `/${imp.apicalDiameter.toFixed(1)}` : ''} × ${imp.length.toFixed(1)} mm`;
       items.push({
         key: `imp${imp.id}`,
-        label: `${nm} (${dims})`,
-        name: nm,
+        label: imp.pin ? `Anchor pin ${nm} (${imp.pin.lib ? `${imp.pin.lib.name}, ` : ''}${dims}, ${imp.pin.depth} mm in bone)` : `${nm} (${dims})`,
+        name: imp.pin ? `${nm}_anchor_pin` : nm,
         checked: !imp.hidden,
         build: async () => implantSolid(app, imp, 'implant'),
       });
       if (imp.abutment)
         items.push({
           key: `ab${imp.id}`,
-          label: `MUA on ${nm} (GH ${imp.abutment.gingivalHeight} mm${imp.abutment.angle ? `, ${imp.abutment.angle}°` : ''})`,
-          name: `${nm}_MUA`,
+          label: imp.abutment.lib
+            ? `${imp.abutment.lib.name} on ${nm}`
+            : `MUA on ${nm} (GH ${imp.abutment.gingivalHeight} mm${imp.abutment.angle ? `, ${imp.abutment.angle}°` : ''})`,
+          name: imp.abutment.lib ? `${nm}_abutment` : `${nm}_MUA`,
           checked: !imp.hidden && !imp.abutmentHidden,
           build: async () => implantSolid(app, imp, 'abutment'),
         });
+      const t = imp.tube;
+      const e = tubeEnds(imp);
+      if (t && e)
+        items.push({
+          key: `tube${imp.id}`,
+          label: `Guide tube on ${nm} (bore Ø${t.inner}, outer Ø${t.outer}, ${t.height} mm high, ${t.offset} mm above the platform)`,
+          name: `${nm}_guide_tube`,
+          checked: !imp.hidden && !imp.tubeHidden,
+          build: async () => {
+            const m = hollowCylinder(e.bottom, e.up, t.height, t.inner / 2, t.outer / 2, 128);
+            const out = new Float32Array(m.idx.length * 3);
+            for (let i = 0; i < m.idx.length; i++) out.set(m.pos.subarray(m.idx[i] * 3, m.idx[i] * 3 + 3), i * 3);
+            return out;
+          },
+        });
+      const sl = t?.sleeve;
+      if (t && sl)
+        items.push({
+          key: `sleeve${imp.id}`,
+          label: `Sleeve ${sl.name} on ${nm} (Ø${sl.inner}/${sl.outer} × ${sl.height} mm)`,
+          name: `${nm}_sleeve`,
+          checked: !imp.hidden && !imp.sleeveHidden,
+          build: async () => {
+            const m = app.sleeveMesh({ ...imp, hidden: false, sleeveHidden: false })!;
+            const out = new Float32Array(m.idx.length * 3);
+            for (let i = 0; i < m.idx.length; i++) out.set(m.pos.subarray(m.idx[i] * 3, m.idx[i] * 3 + 3), i * 3);
+            return out;
+          },
+        });
     }
-    groups.push({ title: 'Implants & abutments', items });
+    groups.push({ title: app.implants.some((i) => i.tube || i.pin) ? 'Implants, abutments, anchor pins & guide tubes' : 'Implants & abutments', items });
   }
   const placedScans = app.scans.filter((sc) => sc.transform);
   if (placedScans.length)

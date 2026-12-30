@@ -2,7 +2,7 @@
 // and its silhouette in the panoramic. Generic implants keep their exact cone (View.ts / PlanViews.ts).
 
 import type { App } from '../app';
-import { IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, COLLISION_COLOR, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
 import { LibMesh, libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Vec3, addScaled, cross, dot, normalize } from '../math';
 import { meshPlaneSegments } from './scanContours';
@@ -72,26 +72,63 @@ export function segmentLoops(seg: Float32Array): number[][] {
 
 const css = (c: [number, number, number], a: number) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
-/** Library implants cut by a planar slice: filled section with its outline. */
+/** Library implants and abutments, and guide tubes, cut by a planar slice: filled section with its outline. */
 export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center: Vec3, u: Vec3, v: Vec3, scale: number, w: number, h: number) {
-  for (const { imp, m } of meshedImplants(app)) {
-    const pos = meshWorld(imp, m, platformOf(imp), imp.axis);
-    const seg = meshPlaneSegments(pos, m.idx, box(pos), center, u, v, scale, w, h);
+  type Item = { imp: Implant; pos: Float32Array; idx: Uint32Array; kind: 'implant' | 'abutment' | 'tube' | 'sleeve' };
+  const items: Item[] = meshedImplants(app).map(({ imp, m }) => ({ imp, pos: meshWorld(imp, m, platformOf(imp), imp.axis), idx: m.idx, kind: 'implant' }));
+  for (const imp of app.implants) {
+    const ab = app.abutmentMesh(imp);
+    if (ab) items.push({ imp, pos: ab.pos, idx: ab.idx, kind: 'abutment' });
+    const tube = app.tubeMesh(imp);
+    if (tube) items.push({ imp, pos: tube.pos, idx: tube.idx, kind: 'tube' });
+    const sleeve = app.sleeveMesh(imp);
+    if (sleeve) items.push({ imp, pos: sleeve.pos, idx: sleeve.idx, kind: 'sleeve' });
+  }
+  for (const { imp, pos, idx, kind } of items) {
+    const seg = meshPlaneSegments(pos, idx, box(pos), center, u, v, scale, w, h);
     if (!seg.length) continue;
-    const col = imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+    const sel = imp.id === app.selectedId;
+    const abutment = kind === 'abutment';
+    const col =
+      kind === 'tube' ? (sel ? TUBE_SELECTED_COLOR : TUBE_COLOR) : kind === 'sleeve' ? (sel ? SLEEVE_SELECTED_COLOR : SLEEVE_COLOR) : abutment ? (sel ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR) : sel ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+    const collides = kind === 'tube' && app.tubeCollisions(imp).length > 0;
     o.beginPath();
     for (const l of segmentLoops(seg)) {
       o.moveTo(l[0], l[1]);
       for (let i = 2; i < l.length; i += 2) o.lineTo(l[i], l[i + 1]);
       o.closePath();
     }
-    o.fillStyle = css(col, 0.32);
+    o.fillStyle = css(col, kind === 'sleeve' ? 0.6 : abutment || kind === 'tube' ? 0.45 : 0.32);
     o.fill('evenodd');
-    o.lineWidth = 1.5;
+    o.lineWidth = collides ? 2.5 : 1.5;
     o.lineJoin = 'round';
-    o.strokeStyle = css(col, 0.95);
+    o.strokeStyle = css(collides ? COLLISION_COLOR : col, 0.95);
     o.stroke();
   }
+}
+
+/** The surgical guide designer's meshes cut by a planar slice: the passive model as a line, the guide filled. */
+export function drawPlaneGuide(app: App, o: CanvasRenderingContext2D, center: Vec3, u: Vec3, v: Vec3, scale: number, w: number, h: number) {
+  const gv = app.guideView;
+  const draw = (m: { pos: Float32Array; idx: Uint32Array }, col: [number, number, number], fill: number, width: number) => {
+    const seg = meshPlaneSegments(m.pos, m.idx, box(m.pos), center, u, v, scale, w, h);
+    if (!seg.length) return;
+    o.beginPath();
+    if (fill > 0) {
+      for (const l of segmentLoops(seg)) {
+        o.moveTo(l[0], l[1]);
+        for (let i = 2; i < l.length; i += 2) o.lineTo(l[i], l[i + 1]);
+        o.closePath();
+      }
+      o.fillStyle = css(col, fill);
+      o.fill('evenodd');
+    } else for (let i = 0; i < seg.length; i += 4) (o.moveTo(seg[i], seg[i + 1]), o.lineTo(seg[i + 2], seg[i + 3]));
+    o.lineWidth = width;
+    o.strokeStyle = css(col, 0.95);
+    o.stroke();
+  };
+  if (gv.showPassive && gv.passive) draw(gv.passive, [120, 196, 255], 0, 1.2);
+  if (gv.showGuide && gv.guide) draw(gv.guide, [246, 230, 180], 0.35, 1.5);
 }
 
 /**
@@ -99,8 +136,12 @@ export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center:
  * extent to either side (`side`: the direction across the axis in the panoramic). World points.
  */
 export function silhouette(imp: Implant, m: LibMesh, side: Vec3): Vec3[] {
+  return silhouetteOf(meshWorld(imp, m, platformOf(imp), imp.axis), imp, side);
+}
+
+/** The same outline for any mesh at an implant (world vertices) – its library abutment. */
+export function silhouetteOf(pos: Float32Array, imp: Implant, side: Vec3): Vec3[] {
   const P = platformOf(imp);
-  const pos = meshWorld(imp, m, P, imp.axis);
   const up: Vec3 = [-imp.axis[0], -imp.axis[1], -imp.axis[2]];
   const s = normalize(side);
   let h0 = Infinity, h1 = -Infinity;

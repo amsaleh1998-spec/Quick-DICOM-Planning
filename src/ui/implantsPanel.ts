@@ -3,15 +3,19 @@
 
 import type { Jaw } from '../app';
 import type { Implant } from '../implant';
-import { TOOTH_WIDTH, jawTeeth, toothOfName } from '../teeth';
+import { toothOfName } from '../teeth';
+import { archTeeth } from './archChart';
 import { MAX_IMPLANT_LENGTH, MUA_HEIGHTS, apicalDiameterOf, isTapered, setApicalDiameter, setCoronalDiameter } from '../implant';
-import { NERVE_SAFETY_MM } from '../nerve';
+import { safetyText } from '../safety';
 import { LibSystem, findModel, implantIndex, loadImplantIndex, modelId, nearestSize, preloadSystems, setOnMeshesLoaded } from '../implantLibrary';
 import { $, EYE, EYE_OFF, app, clampNum, escapeHtml } from './shell';
+import { chooseLibraryFile } from './libraryPanel';
+import { refreshTubeSection } from './tubePanel';
+import { refreshPinSection } from './pinPanel';
 
 const placeButton = (jaw: Jaw) => () => {
   if (!app.vol) return;
-  if (app.placing === jaw) {
+  if (app.placing === jaw && !app.placingPin) {
     app.placing = null;
     app.changed();
   } else app.startPlacing(jaw);
@@ -57,49 +61,18 @@ function renderTeeth(sel: Implant) {
   if (key === teethKey) return;
   teethKey = key;
   $('imp-jaw').textContent = jaw === 'upper' ? 'Maxilla' : 'Mandible';
-  // teeth along an elliptical arch, spaced by their widths; patient right on the left (as in the
-  // panoramic), front of the arch down for the mandible and up for the maxilla
-  const order = jawTeeth(jaw);
-  // (drawn widths: halfway between the real ones and an even spacing, so the incisors' numbers have room)
-  const w = order.map((t) => (TOOTH_WIDTH[jaw][(t % 10) - 1] + 8) / 2);
-  const W = 240, H = 172, cx = W / 2, rx = 88, ry = 112;
-  const up = jaw === 'upper';
-  const cy = up ? H - 28 : 28;
-  // the arch: half an ellipse, the teeth set along its length (not its angle) so that they sit
-  // as close at the front as at the sides
-  const span = Math.PI * 0.52;
-  const N = 240;
-  const at = (phi: number) => ({ x: cx + rx * Math.sin(phi), y: cy + (up ? -1 : 1) * ry * Math.cos(phi), phi });
-  const len = [0];
-  for (let k = 1; k <= N; k++) {
-    const a = at(-span + (2 * span * (k - 1)) / N), b = at(-span + (2 * span * k) / N);
-    len.push(len[k - 1] + Math.hypot(b.x - a.x, b.y - a.y));
-  }
-  const total = w.reduce((a, b) => a + b, 0);
-  let acc = 0;
-  const pos = order.map((_, i) => {
-    const target = ((acc + w[i] / 2) / total) * len[N];
-    acc += w[i];
-    let k = 1;
-    while (k < N && len[k] < target) k++;
-    const f = (target - len[k - 1]) / Math.max(1e-6, len[k] - len[k - 1]);
-    return at(-span + (2 * span * (k - 1 + f)) / N);
-  });
-  const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
-  const parts = order.map((t, i) => {
-    const p = pos[i];
-    const near = Math.min(i > 0 ? dist(p, pos[i - 1]) : Infinity, i < 15 ? dist(p, pos[i + 1]) : Infinity);
-    const r = Math.max(4.5, near * 0.45);
-    // number outside the arch
-    const ox = Math.sin(p.phi), oy = (up ? -1 : 1) * Math.cos(p.phi);
-    const lx = p.x + ox * (r + 9), ly = p.y + oy * (r + 9) + 3.5;
+  // the arch seen from occlusal, front down for the mandible and up for the maxilla (src/ui/archChart.ts)
+  const W = 240, H = 172;
+  const parts = archTeeth(jaw, { x: 0, y: 0, w: W, h: H, rx: 88, ry: 112 }, (t) => {
     const state = t === current ? 'cur' : taken.has(t) ? 'taken' : 'free';
-    const title = state === 'taken' ? `${taken.get(t)} is already at tooth ${t}` : state === 'cur' ? `Tooth ${t}` : `Tooth ${t}: name the implant ${t}`;
-    return `<g class="tooth ${state}" data-tooth="${t}" role="button" tabindex="${state === 'taken' ? -1 : 0}" aria-label="Tooth ${t}" aria-pressed="${state === 'cur'}"><title>${title}</title>
-      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${r.toFixed(1)}"/>
-      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle">${t}</text></g>`;
+    return {
+      cls: state,
+      title: state === 'taken' ? `${taken.get(t)} is already at tooth ${t}` : state === 'cur' ? `Tooth ${t}` : `Tooth ${t}: name the implant ${t}`,
+      focusable: state !== 'taken',
+      pressed: state === 'cur',
+    };
   });
-  teethEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="false">${parts.join('')}</svg>`;
+  teethEl.innerHTML = `<svg viewBox="0 0 ${W} ${H}" aria-hidden="false">${parts}</svg>`;
 }
 const pickTooth = (g: Element | null) => {
   const sel = app.selectedImplant();
@@ -180,7 +153,7 @@ function modelPicker(prefix: 'imp' | 'def', dims: () => { d: number; L: number }
       // no library yet: the option leads to importing one
       brandSel.value = '';
       shown = '\u0000';
-      return void import('./libraryPanel').then((m) => m.chooseLibraryFile());
+      return void chooseLibraryFile();
     }
     if (!brandSel.value) return apply(null);
     const brand = implantIndex()?.brands.find((x) => x.name === brandSel.value);
@@ -277,6 +250,15 @@ loadImplantIndex()
   });
 
 // parallel placement
+// the safety margin round the implants (a preference of this browser)
+const safetyOn = $<HTMLInputElement>('safety-on');
+const safetyMm = $<HTMLInputElement>('safety-mm');
+safetyOn.onchange = () => app.setSafety({ on: safetyOn.checked });
+safetyMm.onchange = () => {
+  const v = parseFloat(safetyMm.value);
+  if (Number.isFinite(v)) app.setSafety({ mm: v });
+  safetyMm.value = String(app.safety.mm);
+};
 const placeParallel = $<HTMLInputElement>('place-parallel');
 placeParallel.onchange = () => (app.placeParallel = placeParallel.checked);
 const parallelTo = $<HTMLSelectElement>('parallel-to');
@@ -298,22 +280,46 @@ const abHeight = $<HTMLSelectElement>('ab-height');
 const abRot = $<HTMLInputElement>('ab-rot');
 abHeight.innerHTML = MUA_HEIGHTS.map((h) => `<option value="${h}">${h}</option>`).join('');
 abHeight.value = '2';
+// the choice: none, a generic MUA (by its angulation), or a library abutment of the implant's model
+// ("lib:" + its id) – the library ones under their system's name, rebuilt for the selected implant
+const genericOptions = abType.innerHTML;
+let abOptionsKey = '';
+function abutmentOptions(imp: Implant) {
+  const choices = app.abutmentChoices(imp);
+  // (a library abutment kept from a plan whose library is not here: still listed, by its name)
+  const kept = imp.abutment?.lib && !choices.some((c) => c.id === imp.abutment!.lib!.id) ? imp.abutment.lib : null;
+  const key = JSON.stringify([choices.map((c) => c.id), kept]);
+  if (key === abOptionsKey) return;
+  abOptionsKey = key;
+  const system = imp.lib ? findModel(imp.lib.id)?.system.name : '';
+  const opt = (id: string, name: string) => `<option value="lib:${escapeHtml(id)}">${escapeHtml(name)}</option>`;
+  abType.innerHTML =
+    genericOptions +
+    (choices.length ? `<optgroup label="${escapeHtml(`Library: ${system}`)}">${choices.map((c) => opt(c.id, c.abutment.name)).join('')}</optgroup>` : '') +
+    (kept ? `<optgroup label="Library (not imported)">${opt(kept.id, kept.name)}</optgroup>` : '');
+}
 abType.onchange = () => {
   const imp = app.selectedImplant();
   if (!imp) return;
-  if (abType.value === 'none') imp.abutment = null;
+  if (abType.value === 'none') app.setAbutment(imp, 'none');
   else {
-    if (!imp.abutment) imp.showProstheticAxis = true; // adding an MUA shows its axis (can be switched off)
-    const angle = Number(abType.value);
-    imp.abutment = { angle, gingivalHeight: imp.abutment?.gingivalHeight ?? Number(abHeight.value), rotation: imp.abutment?.rotation ?? 0 };
+    if (!imp.abutment) imp.showProstheticAxis = true; // adding an abutment shows its axis (can be switched off)
+    if (abType.value.startsWith('lib:')) app.setAbutment(imp, { id: abType.value.slice(4) });
+    else {
+      const angle = Number(abType.value);
+      imp.abutment = { angle, gingivalHeight: imp.abutment && !imp.abutment.lib ? imp.abutment.gingivalHeight : Number(abHeight.value), rotation: imp.abutment?.rotation ?? 0, lib: null };
+    }
   }
   app.changed();
+  // a choice is one step of its own (not merged with a change right after it)
+  app.commitHistory();
 };
 abHeight.onchange = () => {
   const imp = app.selectedImplant();
-  if (imp?.abutment) {
+  if (imp?.abutment && !imp.abutment.lib) {
     imp.abutment.gingivalHeight = Number(abHeight.value);
     app.changed();
+    app.commitHistory();
   }
 };
 abRot.oninput = () => {
@@ -354,9 +360,13 @@ const listItems = new Map<number, HTMLLIElement>();
 export function refreshImplantsPanel() {
   for (const jaw of ['upper', 'lower'] as Jaw[]) {
     const b = $(`btn-add-${jaw}`);
-    b.textContent = app.placing === jaw ? 'Click in a view… (Esc)' : `+ ${jaw === 'upper' ? 'Upper' : 'Lower'} implant`;
-    b.classList.toggle('active', app.placing === jaw);
+    const on = app.placing === jaw && !app.placingPin;
+    b.textContent = on ? 'Click in a view… (Esc)' : `+ ${jaw === 'upper' ? 'Upper' : 'Lower'} implant`;
+    b.classList.toggle('active', on);
   }
+  const pinBtn = $('btn-add-pin');
+  pinBtn.textContent = app.placing && app.placingPin ? 'Click where it enters the bone… (Esc)' : '+ Anchor pin';
+  pinBtn.classList.toggle('active', !!app.placing && app.placingPin);
   if (document.activeElement !== defD) defD.value = String(app.defaultDiameter);
   defTapered.checked = app.defaultTapered;
   if (document.activeElement !== defL) defL.value = String(app.defaultLength);
@@ -387,16 +397,31 @@ export function refreshImplantsPanel() {
       };
       listItems.set(id, li);
     }
-    const ab = imp.abutment ? ` · MUA ${imp.abutment.angle}°/${imp.abutment.gingivalHeight}` : '';
+    const ab = imp.abutment ? (imp.abutment.lib ? ` · ${imp.abutment.lib.name}` : ` · MUA ${imp.abutment.angle}°/${imp.abutment.gingivalHeight}`) : '';
     const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
-    const near = app.nerveDistances(imp).some((x) => x.d < NERVE_SAFETY_MM);
-    const warn = near ? ' <span class="warn" title="Closer than 2 mm to the nerve">⚠</span>' : '';
+    const lim = app.nerveLimit();
+    const near = app.nerveDistances(imp).some((x) => x.d < lim);
+    const tubeHit = app.tubeCollisions(imp).length > 0;
+    const pinWarn = imp.pin ? app.pinWarnings(imp) : [];
+    const safe = app.safetyConflicts(imp);
+    // a nerve inside the safety margin is told there (one ⚠, not two)
+    const nerveInMargin = safe.some((w) => w.kind === 'nerve');
+    const warn =
+      (near && !nerveInMargin ? ` <span class="warn" title="Closer than ${lim} mm to the nerve">⚠</span>` : '') +
+      (tubeHit ? ' <span class="warn" title="Its guide tube runs into something (see Guide tube)">⚠</span>' : '') +
+      (pinWarn.length ? ` <span class="warn" title="${escapeHtml(pinWarn.map((w) => w.with).join(', '))}">⚠</span>` : '') +
+      (safe.length ? ` <span class="warn safety-warn" title="${escapeHtml(`Inside the safety margin: ${safe.map((w) => w.with).join(', ')}`)}">⚠</span>` : '');
     const eye = `<button class="vis-btn${imp.hidden ? ' off' : ''}" data-id="${imp.id}" data-kind="imp" title="${imp.hidden ? 'Show' : 'Hide'} this implant">${imp.hidden ? EYE_OFF : EYE}</button>`;
     const muaBtn = imp.abutment
-      ? `<button class="vis-btn mua${imp.abutmentHidden ? ' off' : ''}" data-id="${imp.id}" data-kind="ab" title="${imp.abutmentHidden ? 'Show' : 'Hide'} the abutment (MUA)">MUA</button>`
+      ? `<button class="vis-btn mua${imp.abutmentHidden ? ' off' : ''}" data-id="${imp.id}" data-kind="ab" title="${imp.abutmentHidden ? 'Show' : 'Hide'} the abutment">${imp.abutment.lib ? 'AB' : 'MUA'}</button>`
       : '';
-    const size = imp.lib ? imp.lib.id.split(' / ').slice(1).join(' ') : `${dia} × ${imp.length.toFixed(1)}`;
-    const html = `<span class="vis">${eye}${muaBtn}</span><span class="nm">${escapeHtml(imp.name)}${warn}</span><span class="dim">${escapeHtml(size)} · ${app.implantTilt(imp).toFixed(0)}°${ab}</span>`;
+    const size = imp.pin
+      ? `Ø${imp.diameter.toFixed(1)} × ${imp.length.toFixed(0)}, ${imp.pin.depth.toFixed(0)} in bone`
+      : imp.lib
+        ? imp.lib.id.split(' / ').slice(1).join(' ')
+        : `${dia} × ${imp.length.toFixed(1)}`;
+    const tag = imp.pin ? '<span class="pin-tag" title="Anchor pin">PIN</span>' : '';
+    const html = `<span class="vis">${eye}${muaBtn}</span><span class="nm">${tag}${escapeHtml(imp.name)}${warn}</span><span class="dim">${escapeHtml(size)} · ${app.implantTilt(imp).toFixed(0)}°${imp.pin ? '' : ab}</span>`;
     if (li.innerHTML !== html) li.innerHTML = html;
     li.className = (imp.id === app.selectedId ? 'sel' : '') + (imp.hidden ? ' hidden-imp' : '');
     if (implantList.children[idx] !== li) implantList.insertBefore(li, implantList.children[idx] ?? null);
@@ -436,13 +461,14 @@ export function refreshImplantsPanel() {
       const t = (Math.acos(Math.min(1, Math.abs(d[0] * app.frame[2][0] + d[1] * app.frame[2][1] + d[2] * app.frame[2][2]))) * 180) / Math.PI;
       lines.push(`Abutment axis ${t.toFixed(1)}° from vertical`);
     }
+    const lim = app.nerveLimit();
     const nerveLines = app.nerveDistances(sel).map(
       ({ nerve, d }) =>
-        `<div class="${d < NERVE_SAFETY_MM ? 'warn' : ''}">${escapeHtml(nerve.name)}: ${d <= 0 ? 'touches the nerve!' : `${d.toFixed(1)} mm`}${
-          d > 0 && d < NERVE_SAFETY_MM ? ` (&lt; ${NERVE_SAFETY_MM} mm)` : ''
-        }</div>`,
+        `<div class="${d < lim ? 'warn' : ''}">${escapeHtml(nerve.name)}: ${d <= 0 ? 'touches the nerve!' : `${d.toFixed(1)} mm`}${d > 0 && d < lim ? ` (&lt; ${lim} mm)` : ''}</div>`,
     );
-    $('imp-info').innerHTML = lines.map((l) => `<div>${escapeHtml(l)}</div>`).join('') + nerveLines.join('');
+    const safeText = safetyText(app.safetyConflicts(sel), app.safety.mm);
+    $('imp-info').innerHTML =
+      lines.map((l) => `<div>${escapeHtml(l)}</div>`).join('') + nerveLines.join('') + (safeText ? `<div class="warn" id="imp-safety">${escapeHtml(safeText)}</div>` : '');
     // parallel-to options
     const prev = parallelTo.value;
     parallelTo.innerHTML = others.map((o) => `<option value="${o.id}">${escapeHtml(o.name)}</option>`).join('');
@@ -450,14 +476,28 @@ export function refreshImplantsPanel() {
     $('parallel-row').classList.toggle('hidden', !others.length);
     // abutment
     impAxis.checked = sel.showProstheticAxis;
-    abType.value = sel.abutment ? String(sel.abutment.angle) : 'none';
-    abHeight.disabled = !sel.abutment;
-    if (sel.abutment) abHeight.value = String(sel.abutment.gingivalHeight);
+    abutmentOptions(sel);
+    const libAb = sel.abutment?.lib ?? null;
+    abType.value = !sel.abutment ? 'none' : libAb ? `lib:${libAb.id}` : String(sel.abutment.angle);
+    abHeight.disabled = !sel.abutment || !!libAb;
+    $('ab-height-row').classList.toggle('hidden', !!libAb);
+    if (sel.abutment && !libAb) abHeight.value = String(sel.abutment.gingivalHeight);
+    const libInfo = $('ab-lib-info');
+    libInfo.classList.toggle('hidden', !libAb);
+    if (libAb)
+      libInfo.textContent = app.abutmentFrame(sel)
+        ? `${sel.abutment!.angle}° · GH ${sel.abutment!.gingivalHeight} mm · from the implant library`
+        : 'Its implant library is not imported here: drawn as a generic MUA of the same angulation and height.';
     $('ab-rot-row').classList.toggle('hidden', !sel.abutment);
     if (sel.abutment && document.activeElement !== abRot) abRot.value = String(sel.abutment.rotation);
     $('ab-rot-val').textContent = sel.abutment ? `${sel.abutment.rotation}°` : '';
+    refreshPinSection(sel);
+    refreshTubeSection(sel);
   }
   placeParallel.checked = app.placeParallel;
+  safetyOn.checked = app.safety.on;
+  safetyMm.disabled = !app.safety.on;
+  if (document.activeElement !== safetyMm) safetyMm.value = String(app.safety.mm);
 
   // angle table
   const rows = app.angleTable();

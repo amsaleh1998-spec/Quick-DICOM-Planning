@@ -72,7 +72,7 @@ test('objects list: every surface with an eye, group eyes, collapse, resize', as
   expect(wide).toBeGreaterThan(box.width + 60);
   await page.click('#obj-toggle');
   expect((await page.locator('#objects').boundingBox())!.width).toBeLessThan(40);
-  await page.reload();
+  await openDemo(page); // (reloaded: the list shows once a scan is open)
   expect((await page.locator('#objects').boundingBox())!.width).toBeLessThan(40);
   await page.click('#obj-toggle');
   expect(Math.round((await page.locator('#objects').boundingBox())!.width)).toBe(Math.round(wide));

@@ -5,11 +5,11 @@
 import { App } from './app';
 import { loadDicomFiles, setMaxVoxels } from './dicom';
 import { apicalDiameterOf, isTapered } from './implant';
-import { NERVE_SAFETY_MM } from './nerve';
 import { applyProjectState, readProject } from './project';
+import { mountTimelineBar } from './timelineBar';
 import { setLabelGridBudget } from './segment';
 import { setUiPreference } from './uiMode';
-import { createPhantom } from './volume';
+import { loadPhantom } from './phantom';
 import { View3D } from './views/View3D';
 
 // Phones have far less memory and GPU power than desktops.
@@ -174,9 +174,7 @@ function afterLoad() {
 async function openProject(file: File) {
   try {
     showLoading('Opening project…', 0.2);
-    const buf = await file.arrayBuffer();
-    showLoading('Unpacking project…', 0.5);
-    const { volume, file: pf, entries } = await readProject(buf);
+    const { volume, file: pf, entries } = await readProject(file);
     app.setVolume(volume);
     applyProjectState(app, pf, entries);
     // the desktop layout (maximized view, zoom per view) does not apply on a phone
@@ -212,10 +210,9 @@ async function loadFiles(files: File[]) {
 }
 
 async function loadDemo() {
-  showLoading('Generating demo scan…', 0.3);
-  await new Promise((r) => setTimeout(r, 40));
+  showLoading('Generating demo scan…', 0);
   try {
-    app.setVolume(createPhantom());
+    app.setVolume(await loadPhantom((f) => showLoading('Generating demo scan…', f)));
     afterLoad();
   } finally {
     hideLoading();
@@ -338,7 +335,9 @@ function toggleRow(label: string, swatch: string, sub: string, on: boolean, onCh
 
 const rgb = (c: [number, number, number]) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
+const refreshTimes = mountTimelineBar(app, $('m-stage'), null);
 function refresh() {
+  refreshTimes();
   const vol = app.vol;
   const info = vol?.info;
   $('m-title').textContent = info ? (info.patientName ?? '').replace(/\^/g, ' ').trim() || info.seriesDescription || '' : '';
@@ -383,12 +382,12 @@ function refresh() {
   // implants
   const imps = app.implants;
   $('m-implants-box').classList.toggle('hidden', !imps.length);
-  setList($('m-implants'), JSON.stringify([imps, app.selectedId, app.nerves.map((n) => n.pts)]), () =>
+  setList($('m-implants'), JSON.stringify([imps, app.selectedId, app.nerves.map((n) => n.pts), app.safety]), () =>
     imps.map((imp) => {
       const dia = isTapered(imp) ? `Ø${imp.diameter.toFixed(1)}→${apicalDiameterOf(imp).toFixed(1)}` : `Ø${imp.diameter.toFixed(1)}`;
-      const near = app.nerveDistances(imp).filter((x) => x.d < NERVE_SAFETY_MM);
+      const near = app.nerveDistances(imp).filter((x) => x.d < app.nerveLimit());
       const warn = near.length ? `<span class="m-warn">⚠ ${near.map((x) => `${Math.max(0, x.d).toFixed(1)} mm to ${esc(x.nerve.name)}`).join(', ')}</span>` : '';
-      const ab = imp.abutment ? ` · MUA ${imp.abutment.angle}°` : '';
+      const ab = imp.abutment ? ` · ${imp.abutment.lib ? esc(imp.abutment.lib.name) : `MUA ${imp.abutment.angle}°`}` : '';
       const e = li(
         `<span class="m-swatch m-imp"></span><span class="m-name">${esc(imp.name)}</span><span class="m-sub">${dia} × ${imp.length.toFixed(1)} mm · ${app.implantTilt(imp).toFixed(0)}°${ab}</span>${warn}<span class="m-chev">›</span>`,
         () => focusImplant(imp.id),

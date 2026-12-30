@@ -1,19 +1,23 @@
 import type { App, SegTool } from '../app';
 import type { NewCut } from '../segment';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PROSTHETIC_COLOR, platformOf } from '../implant';
+import { COLLISION_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, platformOf } from '../implant';
 import { Vec2, Vec3, add, addScaled, clamp, cross, distToSegment2, dot, fromFrame, neg, normalize, scale, sub, toFrame } from '../math';
 import { CropSpec, SlabSpec, sampleLine } from '../render';
-import { Plane, PlaneView, Pt, ScrollInfo, View, ViewState, drawLabel } from './View';
+import { rotV } from '../affine';
+import { ShownImage, columnsThrough, cropThrough, toBaseGrey } from '../timeline';
+import { PanoJob, PanoSampler } from '../panoSampler';
+import { Plane, PlaneView, Pt, ScrollInfo, View, ViewState, drawLabel, intoScreen } from './View';
 import { ImplantEditor, projectedRadialAxial } from './implantEdit';
 import { composeSegmentation, drawNervesProjected } from './overlays';
 import { drawPanoScans } from './scanContours';
 import { drawPanoWax, waxAt } from './waxContours';
-import { silhouette, sideOf } from './implantSections';
-import { drawPanoCuts, drawPanoSolids } from './panoImplants';
+import { silhouette, sideOf, silhouetteOf } from './implantSections';
+import { drawPanoCuts, drawPanoSolids, partColor } from './panoImplants';
 import { libraryShape, meshOf } from '../implantLibrary';
-import { WaxupEditor, intoScreen } from './waxupEdit';
+import { profileAt, profileEnd } from '../safety';
+import type { WaxViewAdapter } from './waxupEdit';
+import { CURVE_COLOR } from '../colors';
 
-const CURVE_COLOR = '#4fb3ff';
 const CROSS_COLOR = '#c38cff';
 const TANG_COLOR = '#ff7ab6';
 
@@ -451,9 +455,11 @@ export class PlanAxialView extends PlaneView {
         8,
         this.h - 10,
         '#ffd34f',
+        'left',
+        this.w - 24,
       );
     } else if (!curve) {
-      drawLabel(o, app.touchUi ? 'Tap “Draw curve”, then tap along the arch' : 'Use “Draw panoramic curve” and click along the arch.', 8, this.h - 10, '#ffd34f');
+      drawLabel(o, app.touchUi ? 'Tap “Draw curve”, then tap along the arch' : 'Use “Draw panoramic curve” and click along the arch.', 8, this.h - 10, '#ffd34f', 'left', this.w - 24);
     }
   }
 }
@@ -485,6 +491,9 @@ function syncCurveToggle(b: HTMLButtonElement | undefined, app: App, on: boolean
 // ---------------------------------------------------------------------------
 
 export class CrossView extends PlaneView {
+  protected shortTitle() {
+    return `Cross ${this.index + 1}`;
+  }
   protected subtitle() {
     return this.app.curve ? `${this.app.crossS(this.index).toFixed(1)} mm` : null;
   }
@@ -621,6 +630,9 @@ export class CrossView extends PlaneView {
 // ---------------------------------------------------------------------------
 
 export class TangView extends PlaneView {
+  protected shortTitle() {
+    return 'Tang.';
+  }
   protected subtitle() {
     if (!this.plane()) return null;
     const sel = this.app.selectedImplant();
@@ -730,7 +742,13 @@ export class TangView extends PlaneView {
 // Panoramic reconstruction along the curve
 // ---------------------------------------------------------------------------
 
+/** The workers that sample the panoramic image (shared by every panoramic view). */
+const panoSampler = new PanoSampler();
+
 export class PanoView extends View {
+  protected shortTitle() {
+    return 'Pano';
+  }
   protected subtitle() {
     const app = this.app;
     const curve = app.curve;
@@ -754,7 +772,7 @@ export class PanoView extends View {
     container: this.el,
   });
 
-  protected override waxEditor: WaxupEditor | null = new WaxupEditor(this.app, {
+  protected override waxAdapter: WaxViewAdapter | null = {
     pick: (p) => {
       const fdi = waxAt(this, p);
       const w = fdi !== null ? this.worldAt(p) : null;
@@ -777,7 +795,7 @@ export class PanoView extends View {
     near: (w) => !!this.app.curve && Math.abs(this.project(w).off - this.app.panoOffset) < 3,
     mmPerPx: () => this.vs.scale,
     sculpt: false,
-  });
+  };
 
   private modeSeg: HTMLDivElement;
 
@@ -933,32 +951,66 @@ export class PanoView extends View {
     return base + (this.draft ? '|draft' : '');
   }
 
-  protected computeValues(out: Float32Array, w: number, h: number) {
+  /**
+   * The image's columns: where each starts (top, at the slice position) and the curve normal across
+   * the slab – a line down the developed surface each. Cheap; the sampling is the heavy part.
+   */
+  private columns(w: number, h: number, draft: boolean, im: ShownImage): PanoJob {
     const app = this.app;
     const vol = app.vol!;
     const curve = app.curve!;
     const F = app.frame;
     const k = 1 / this.imgScale;
-    const crop = app.cropSpec();
     const thick = app.panoThickness();
     let samples = thick > 0.2 ? Math.min(40, Math.max(2, Math.ceil(thick / Math.max(0.25, vol.minSpacing)))) : 1;
-    if (this.draft) samples = Math.min(samples, 3);
+    if (draft) samples = Math.min(samples, 3);
     const c0 = this.cAt(0.5 * k);
-    const dc = -this.vs.scale * k;
-    const dp = scale(F[2], dc);
+    const dp = scale(F[2], -this.vs.scale * k);
+    const cols = new Float32Array(w * 7);
+    const off = app.panoOffset;
     for (let i = 0; i < w; i++) {
       const s = this.sAt((i + 0.5) * k);
-      if (s < 0 || s > curve.length) {
-        for (let j = 0; j < h; j++) out[j * w + i] = vol.min;
-        continue;
-      }
+      if (s < 0 || s > curve.length) continue;
       const cp = curve.at(s);
-      const off = app.panoOffset;
       const p0 = fromFrame([cp.p[0] + cp.n[0] * off, cp.p[1] + cp.n[1] * off, c0], app.O, F);
       const nW = add(scale(F[0], cp.n[0]), scale(F[1], cp.n[1]));
-      const slab: SlabSpec | null = samples > 1 ? { dir: nW, thickness: thick, samples, mode: 'avg' } : null;
-      sampleLine(vol, out, i, w, h, p0, dp, crop, slab, vol.min);
+      cols.set([1, p0[0], p0[1], p0[2], nW[0], nW[1], nW[2]], i * 7);
     }
+    const M = im.inv;
+    // (a follow-up: the same surface in its own world)
+    if (M) return { w, h, cols: columnsThrough(M, cols), dp: rotV(M, dp), crop: cropThrough(M, app.cropSpec()), thickness: thick, samples, bg: im.vol.min };
+    return { w, h, cols, dp: [dp[0], dp[1], dp[2]], crop: app.cropSpec(), thickness: thick, samples, bg: vol.min };
+  }
+
+  /** Sample the columns here, on the main thread. */
+  private sampleHere(out: Float32Array, job: PanoJob, im: ShownImage) {
+    const vol = im.vol;
+    const { w, h, cols: c } = job;
+    for (let i = 0; i < w; i++) {
+      const k = i * 7;
+      if (!c[k]) {
+        for (let j = 0; j < h; j++) out[j * w + i] = job.bg;
+        continue;
+      }
+      const slab: SlabSpec | null = job.samples > 1 ? { dir: [c[k + 4], c[k + 5], c[k + 6]], thickness: job.thickness, samples: job.samples, mode: 'avg' } : null;
+      sampleLine(vol, out, i, w, h, [c[k + 1], c[k + 2], c[k + 3]], job.dp, job.crop, slab, job.bg);
+    }
+    toBaseGrey(im, out);
+  }
+
+  protected computeValues(out: Float32Array, w: number, h: number, im: ShownImage) {
+    this.sampleHere(out, this.columns(w, h, this.draft, im), im);
+  }
+
+  /** In workers, so dragging a curve point or the slab slider does not hold up the page. */
+  protected computeValuesAsync(w: number, h: number, im: ShownImage): Promise<Float32Array> | null {
+    if (!panoSampler.usable(im.vol)) return null;
+    return panoSampler.sample(im.vol, this.columns(w, h, this.draft, im)).then((v) => (toBaseGrey(im, v), v));
+  }
+
+  /** A first image of a new size (draft quality, here) until the workers have the full one. */
+  protected computeValuesQuick(out: Float32Array, w: number, h: number, im: ShownImage) {
+    this.sampleHere(out, this.columns(w, h, true, im), im);
   }
 
   protected composeExtraKey() {
@@ -1008,6 +1060,40 @@ export class PanoView extends View {
     const u = normalize(add(scale(F[0], cp.t[0]), scale(F[1], cp.t[1])));
     const v = neg(F[2]);
     return { u, v, n: cross(u, v) };
+  }
+
+  /** The safety margin: each implant's zone projected across the panoramic, outlined (dashed) round it. */
+  private drawSafety(o: CanvasRenderingContext2D) {
+    const app = this.app;
+    for (const z of app.safetyZones()) {
+      const imp = z.implant;
+      const col = app.safetyConflicts(imp).length ? COLLISION_COLOR : imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
+      // the outline: the zone's radius each side of the projected axis, every 0.2 mm along it
+      const Z = z.zone;
+      const lo = Z.h0, hi = profileEnd(Z);
+      const n = Math.max(2, Math.ceil((hi - lo) / 0.2));
+      const a = this.project(addScaled(z.origin, z.axis, lo));
+      const b = this.project(addScaled(z.origin, z.axis, hi));
+      const l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      const nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
+      const side: [number, number, number][] = [];
+      for (let i = 0; i <= n; i++) {
+        const hh = lo + ((hi - lo) * i) / n;
+        const q = this.project(addScaled(z.origin, z.axis, hh));
+        side.push([q.x, q.y, Math.max(0, profileAt(Z, hh)) / this.vs.scale]);
+      }
+      o.beginPath();
+      side.forEach(([x, y, r], i) => (i ? o.lineTo(x + nx * r, y + ny * r) : o.moveTo(x + nx * r, y + ny * r)));
+      for (let i = side.length - 1; i >= 0; i--) o.lineTo(side[i][0] - nx * side[i][2], side[i][1] - ny * side[i][2]);
+      o.closePath();
+      o.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.08)`;
+      o.fill();
+      o.setLineDash([4, 3]);
+      o.lineWidth = 1;
+      o.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},0.75)`;
+      o.stroke();
+      o.setLineDash([]);
+    }
   }
 
   private partEnds(c: Cylinder) {
@@ -1131,6 +1217,7 @@ export class PanoView extends View {
     // cross-sections); in a slab, each one whole as a shaded 3D model. The prosthetic axis guides
     // are outlined (projected along the curve normal) in both.
     const slab = app.panoMode === 'slab';
+    this.drawSafety(o);
     const solid = slab ? drawPanoSolids(app, o, (w) => this.project(w), this.vs.scale, this.dpr) : false;
     if (!slab) drawPanoCuts(app, o, (sv) => this.xOf(sv), (c) => this.yOf(c));
     const tops = new Map<number, { x: number; y: number }>();
@@ -1140,15 +1227,8 @@ export class PanoView extends View {
       const sel = imp.id === app.selectedId;
       const isImp = part.kind === 'implant';
       const isGuide = part.kind === 'prosthetic';
-      const col = isImp
-        ? sel
-          ? IMPLANT_SELECTED_COLOR
-          : IMPLANT_COLOR
-        : isGuide
-          ? PROSTHETIC_COLOR
-          : sel
-            ? ABUTMENT_SELECTED_COLOR
-            : ABUTMENT_COLOR;
+      const col = partColor(app, part);
+      void sel;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const l = Math.hypot(dx, dy) || 1;
@@ -1168,10 +1248,23 @@ export class PanoView extends View {
       if (!isGuide && (!slab || solid)) continue;
       o.beginPath();
       const mesh = isImp && imp.lib && app.curve ? meshOf(imp.lib.id) : null;
-      // a library implant whose mesh is still on its way: no generic outline in its place
-      const pending = isImp && !mesh && !!imp.lib && libraryShape(imp.lib.id) === 'pending';
+      const abMesh = part.libAbutment && app.curve ? app.abutmentMesh(imp) : null;
+      // a library implant / abutment whose mesh is still on its way: no generic outline in its place
+      const pending =
+        (isImp && !mesh && !!imp.lib && libraryShape(imp.lib.id) === 'pending') ||
+        (!!part.libAbutment && !abMesh && libraryShape(imp.abutment!.lib!.id) === 'pending');
       if (pending) {
         /* drawn when the mesh arrives */
+      } else if (abMesh) {
+        // library abutment: its silhouette across the panoramic
+        const cp = app.curve!.at(this.project(imp.center).s);
+        const F = app.frame;
+        const into: Vec3 = [F[0][0] * cp.n[0] + F[1][0] * cp.n[1], F[0][1] * cp.n[0] + F[1][1] * cp.n[1], F[0][2] * cp.n[0] + F[1][2] * cp.n[1]];
+        silhouetteOf(abMesh.pos, imp, sideOf(imp.axis, into)).forEach((w, i) => {
+          const q = this.project(w);
+          if (i) o.lineTo(q.x, q.y);
+          else o.moveTo(q.x, q.y);
+        });
       } else if (mesh) {
         // library implant: its silhouette across the panoramic (threads and all)
         const cp = app.curve!.at(this.project(imp.center).s);
@@ -1230,7 +1323,8 @@ export class PanoView extends View {
         const tb = tops.get(B.id)!;
         const ang = app.implantAngle(A, B);
         const ab = A.abutment || B.abutment ? app.angleTable().find((r) => (r.a === A && r.b === B) || (r.a === B && r.b === A)) : null;
-        const text = `${ang.toFixed(1)}°` + (ab && ab.abutment !== null ? ` (MUA ${ab.abutment.toFixed(1)}°)` : '');
+        const abName = A.abutment?.lib || B.abutment?.lib ? 'abutments' : 'MUA';
+        const text = `${ang.toFixed(1)}°` + (ab && ab.abutment !== null ? ` (${abName} ${ab.abutment.toFixed(1)}°)` : '');
         drawLabel(o, text, (ta.x + tb.x) / 2, Math.min(ta.y, tb.y) - 26, '#ffe08a', 'center');
       }
     }

@@ -1,0 +1,132 @@
+{
+  "name": "quick-dicom-planning-desktop",
+  "productName": "Quick DICOM Planning",
+  "version": "0.1.0",
+  "description": "Quick DICOM Planning for Windows and Mac: the planning app on this computer, offline, on the graphics card",
+  "author": "Quick DICOM Planning",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "stage": "node stage.cjs",
+    "start": "npm run stage && electron .",
+    "dist": "npm run stage && electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "npm run stage && electron-builder --mac dmg --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "app.quickdicom.planning",
+    "productName": "Quick DICOM Planning",
+    "executableName": "QuickDICOMPlanning",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.cjs",
+      "mac.cjs",
+      "preload.cjs",
+      "tabs-preload.cjs",
+      "tabs.html",
+      "package.json",
+      "app/**/*"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "app/icons/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Quick DICOM Planning",
+      "include": "build/installer.nsh",
+      "artifactName": "Quick-DICOM-Planning-Setup-${version}.exe",
+      "deleteAppDataOnUninstall": false
+    },
+    "fileAssociations": [
+      {
+        "ext": "qdp",
+        "name": "QDP project",
+        "description": "Quick DICOM Planning project",
+        "role": "Editor"
+      }
+    ],
+    "publish": null,
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "executableName": "Quick DICOM Planning",
+      "category": "public.app-category.medical",
+      "icon": "build/icon-mac.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "minimumSystemVersion": "13.0",
+      "artifactName": "Quick-DICOM-Planning-${version}-mac-${arch}.dmg",
+      "extendInfo": {
+        "NSDocumentsFolderUsageDescription": "To open the scans and projects you keep in Documents.",
+        "NSDesktopFolderUsageDescription": "To open the scans and projects you keep on the Desktop.",
+        "NSDownloadsFolderUsageDescription": "To open the scans and projects in your Downloads.",
+        "NSRemovableVolumesUsageDescription": "To open scans on a disc or USB drive.",
+        "NSNetworkVolumesUsageDescription": "To open scans on a network drive."
+      },
+      "fileAssociations": [
+        {
+          "ext": [
+            "dcm",
+            "dicom",
+            "dic"
+          ],
+          "name": "DICOM image",
+          "role": "Viewer",
+          "rank": "Alternate"
+        },
+        {
+          "ext": "qdplib",
+          "name": "Quick DICOM Planning implant library",
+          "role": "Viewer",
+          "rank": "Owner"
+        }
+      ]
+    },
+    "dmg": {
+      "title": "Quick DICOM Planning ${version}",
+      "contents": [
+        {
+          "x": 140,
+          "y": 180
+        },
+        {
+          "x": 400,
+          "y": 180,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ],
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "writeUpdateInfo": false
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/amsaleh1998-spec/quick-dicom-planning.git"
+  }
+}
