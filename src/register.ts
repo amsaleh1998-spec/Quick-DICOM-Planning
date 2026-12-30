@@ -539,6 +539,8 @@ export interface GlobalOpts {
   /** try the opposite scan orientation too */
   allowFlip: boolean;
   onProgress?: (f: number) => void;
+  /** every distinct place that was refined, best start first (to rank them by something better than the distance) */
+  onCandidate?: (T: Affine) => void;
   /** testing: inspect the coarse candidates */
   debug?: (cands: { T: Affine; score: number }[]) => void;
   /** testing: inspect each refined candidate (start, result, fit) */
@@ -717,6 +719,7 @@ export async function globalMatch(sel: Float32Array, selN: Float32Array, target:
     const T = icp(medium, null, top[i].T, target, { gate0: 4, gate1: 1, iterations: 10 });
     const st = fitStats(medium, T, target, 2);
     o.debugRefine?.(top[i].T, T, st);
+    o.onCandidate?.(T);
     if (!bestStats || better(st, bestStats)) {
       bestStats = st;
       bestT = T;

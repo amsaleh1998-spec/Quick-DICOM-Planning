@@ -1,10 +1,10 @@
 // The two layouts (① Reorient, ② Plan), the mode tabs and the panel rail.
 
 import { loadGuideDesigner } from './guideLoad';
-import { guideUnlocked } from './guideLock';
+import { testing, testingUnlocked } from './testingLock';
 import type { Mode } from '../app';
 import { flipFrom } from './motion';
-import { Rail } from './rail';
+import { Rail, panelNamed } from './rail';
 import { mountViewTools } from './viewTools';
 import { $, app } from './shell';
 import { desktop } from '../desktop';
@@ -46,7 +46,13 @@ const tabButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('.tab
 // pulse the "Implant planning" tab once after the first volume loads, until it has been opened
 let planOpened = false;
 let planNudged = false;
-app.currentPanel = () => rail.current;
+// (saved in the project: names that earlier versions know too – they cannot open one with an unknown panel)
+app.currentPanel = () => (rail.current !== 'testing' ? rail.current : testing.tool === 'guide' ? 'guide' : 'scans');
+/** Shows the panel a project was saved with. */
+export function restorePanel(name: string) {
+  if (name === 'guide') testing.tool = 'guide';
+  rail.select(panelNamed(name));
+}
 
 /** `restoring`: a project is being opened – its curves and panel come from the project. */
 export function setMode(m: Mode, { restoring = false } = {}) {
@@ -82,7 +88,8 @@ app.onCurveDrawn = () => rail.select('implants');
 let grabbing = false;
 let guideWasOn = false;
 let guideEnlarged = false;
-/** the Guide panel is open (its tools work in 3D) */
+let lockShown = false;
+/** the surgical guide is open in the Testing panel (its tools work in 3D) */
 export const guidePanelOpen = () => guideWasOn;
 let enlarged = false;
 app.wax.openPanel = (grabbed = false) => {
@@ -96,7 +103,9 @@ app.openImplantsPanel = () => {
   if (app.mode === 'plan' && (rail.current !== 'implants' || !rail.open)) rail.select('implants');
 };
 app.openGuidePanel = () => {
-  if (app.mode === 'plan' && (rail.current !== 'guide' || !rail.open)) rail.select('guide');
+  if (app.mode !== 'plan' || guideWasOn) return;
+  testing.tool = 'guide';
+  rail.select('testing');
 };
 rail.onChange = () => {
   // a panel's tools stop when another panel is shown: left on, they would keep taking the clicks
@@ -106,12 +115,15 @@ rail.onChange = () => {
   if ((app.segTool === 'grow' || app.segTool === 'cut') && rail.current !== 'segments') app.setSegTool(null);
   if (app.placing && rail.current !== 'implants') app.placing = null;
   // the guide designer works mainly in 3D too: its panel loads it, and enlarges the 3D view
-  const guideOn = app.mode === 'plan' && rail.current === 'guide' && rail.open;
+  const testingOn = rail.current === 'testing' && rail.open;
+  // (locked while under development: the lock screen's password field takes the keys)
+  const lock = testingOn && !testingUnlocked();
+  if (lock && !lockShown) setTimeout(() => $('testing-lock-pw').focus(), 0);
+  lockShown = lock;
+  const guideOn = app.mode === 'plan' && testingOn && !lock && testing.tool === 'guide';
   if (guideOn !== guideWasOn) {
     guideWasOn = guideOn;
     if (guideOn) {
-      // (locked while under development: the lock screen's password field takes the keys)
-      if (!guideUnlocked()) setTimeout(() => $('guide-lock-pw').focus(), 0);
       loadGuideDesigner().catch(() => {});
       if (app.segTool) app.setSegTool(null);
       if (app.ruler) app.setRuler(false);
@@ -146,6 +158,8 @@ rail.onChange = () => {
   }
   app.changed();
 };
+
+testing.onChange = () => rail.onChange();
 
 // ---- drawing a panoramic curve: the axial view grows ---------------------------------------
 // While a curve is tapped out (the first one when ② Plan opens, an added one, or a redrawn one)

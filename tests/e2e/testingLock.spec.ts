@@ -1,4 +1,5 @@
-// The surgical guide module is locked while it is under development: its panel shows a lock screen,
+// The Testing module (the surgical guide, aligning without teeth) is locked while it is under
+// development: its panel shows a lock screen,
 // a wrong password keeps it locked, 2255 opens it for the rest of the tab's life. While locked, the
 // guide export and the calibration pieces are hidden and the designer is not loaded; a project with
 // a saved guide still opens, and its guide is kept in the file untouched, neither shown nor built.
@@ -20,22 +21,26 @@ async function saveProject(page: Page, name: string) {
   return { file, guide: JSON.parse(new TextDecoder().decode(entries.get('project.json')!)).state.guide };
 }
 
-/** The Guide panel shown (a rail button toggles its panel: not clicked when it is open already). */
-async function showGuidePanel(page: Page) {
-  if (!(await page.locator('#panel-guide').isVisible())) await page.click('button[data-panel="guide"]');
-  await expect(page.locator('#panel-guide')).toBeVisible();
+/** The Testing panel shown (a rail button toggles its panel: not clicked when it is open already). */
+async function showTestingPanel(page: Page) {
+  if (!(await page.locator('#panel-testing').isVisible())) await page.click('button[data-panel="testing"]');
+  await expect(page.locator('#panel-testing')).toBeVisible();
 }
 
-test('guide lock: lock screen, wrong and right password, nothing reachable while locked, saved guide kept', async ({ page, context }) => {
+test('testing lock: lock screen, wrong and right password, nothing reachable while locked, saved guide kept', async ({ page, context }) => {
   test.setTimeout(120_000);
   await openDemo(page);
   await page.keyboard.press('2');
 
   // locked: the lock screen, nothing of the designer
-  await page.click('button[data-panel="guide"]');
-  await expect(page.locator('#guide-lock')).toBeVisible();
-  await expect(page.locator('#guide-lock')).toContainText('This module is under development');
+  await page.click('button[data-panel="testing"]');
+  await expect(page.locator('#testing-lock')).toBeVisible();
+  await expect(page.locator('#testing-lock')).toContainText('This module is under development');
   await expect(page.locator('#guide-main')).toBeHidden();
+  await expect(page.locator('#testing-main')).toBeHidden();
+  await expect(page.locator('#btn-testing-guide')).toBeHidden();
+  await expect(page.locator('#btn-testing-gingiva')).toBeHidden();
+  await expect(page.locator('#gingiva-main')).toBeHidden();
   await expect(page.locator('#btn-guide-start-frame')).toBeHidden();
   await expect(page.locator('#btn-export-guide')).toBeHidden();
   await expect(page.locator('#btn-lib-calibration')).toBeHidden();
@@ -43,10 +48,10 @@ test('guide lock: lock screen, wrong and right password, nothing reachable while
   expect(await page.evaluate(() => window.app.guideDesigner)).toBeNull();
 
   // a wrong password says so and stays locked
-  await page.fill('#guide-lock-pw', '1234');
-  await page.press('#guide-lock-pw', 'Enter');
-  await expect(page.locator('#guide-lock-error')).toBeVisible();
-  await expect(page.locator('#guide-lock-error')).toContainText('Wrong password');
+  await page.fill('#testing-lock-pw', '1234');
+  await page.press('#testing-lock-pw', 'Enter');
+  await expect(page.locator('#testing-lock-error')).toBeVisible();
+  await expect(page.locator('#testing-lock-error')).toContainText('Wrong password');
   await expect(page.locator('#guide-main')).toBeHidden();
   expect(await page.evaluate(() => window.app.guideDesigner)).toBeNull();
 
@@ -73,16 +78,18 @@ test('guide lock: lock screen, wrong and right password, nothing reachable while
   await tab.waitForTimeout(1500);
   const state = await tab.evaluate(() => ({ designer: !!window.app.guideDesigner, guide: !!window.app.guideView.guide, passive: !!window.app.guideView.passive }));
   expect(state).toEqual({ designer: false, guide: false, passive: false });
-  await showGuidePanel(tab);
-  await expect(tab.locator('#guide-lock')).toBeVisible();
+  await showTestingPanel(tab);
+  await expect(tab.locator('#testing-lock')).toBeVisible();
   await expect(tab.locator('#guide-body')).toBeHidden();
   const again = await saveProject(tab, 'locked-again.qdp');
   expect(again.guide).toEqual(saved.guide);
 
-  // the right password opens it: the designer loads with the project's guide
-  await tab.fill('#guide-lock-pw', '2255');
-  await tab.press('#guide-lock-pw', 'Enter');
-  await expect(tab.locator('#guide-lock')).toBeHidden();
+  // the right password opens it: the tools inside; the designer loads with the project's guide
+  await tab.fill('#testing-lock-pw', '2255');
+  await tab.press('#testing-lock-pw', 'Enter');
+  await expect(tab.locator('#testing-lock')).toBeHidden();
+  await expect(tab.locator('#btn-testing-gingiva')).toBeVisible();
+  await tab.click('#btn-testing-guide');
   await expect(tab.locator('#guide-main')).toBeVisible();
   await expect(tab.locator('#guide-body')).toBeVisible();
   await expect.poll(() => tab.evaluate(() => !!window.app.guideDesigner)).toBe(true);
@@ -95,9 +102,9 @@ test('guide lock: lock screen, wrong and right password, nothing reachable while
   await tab.click('[data-act="demo"]');
   await tab.waitForFunction(() => !!window.app.vol);
   await tab.keyboard.press('2');
-  await showGuidePanel(tab);
-  await expect(tab.locator('#guide-main')).toBeVisible();
-  await expect(tab.locator('#guide-lock')).toBeHidden();
-  await expect(page.locator('#guide-lock')).toBeVisible();
-  await expect(page.locator('#guide-main')).toBeHidden();
+  await showTestingPanel(tab);
+  await expect(tab.locator('#testing-main')).toBeVisible();
+  await expect(tab.locator('#testing-lock')).toBeHidden();
+  await expect(page.locator('#testing-lock')).toBeVisible();
+  await expect(page.locator('#testing-main')).toBeHidden();
 });

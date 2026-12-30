@@ -1,4 +1,4 @@
-// The demo's lower-jaw scan, and the guide workspace: with the Guide panel open on a guide, the 3D
+// The demo's lower-jaw scan, and the guide workspace: with the guide designer open on a guide, the 3D
 // view shows the model the guide sits on (the CBCT surface, the other scans and the waxup hidden,
 // each with a switch). And "Bone surface (3D)" hides the CBCT surface also when there are no segments.
 import { type Page } from '@playwright/test';
@@ -105,7 +105,7 @@ test('guide workspace: the demo scan; CBCT surface, other scans and waxup hidden
   expect((await state()).cbct).toBe(true);
   await expect(page.locator('#guide-show-cbct')).toBeChecked();
 
-  // leaving the Guide panel leaves the workspace: everything shows again
+  // leaving the guide designer leaves the workspace: everything shows again
   await page.click('button[data-panel="implants"]');
   await expect.poll(() => page.evaluate(() => window.app.guideWorkspace)).toBe(false);
   expect(await state()).toEqual({ cbct: true, base: true, other: true, waxup: true });

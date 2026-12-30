@@ -17,8 +17,7 @@ import { DirLike, folderFiles, withLimit } from '../folderFiles';
 import { showFileCheck } from './fileCheck';
 import { exportTimeline } from './timelinePanel';
 import { $, app, cancellableWait, escapeHtml, hideLoading, setStatus, showLoading, timed } from './shell';
-import { rail, setMode } from './layout';
-import type { PanelId } from './rail';
+import { rail, restorePanel, setMode } from './layout';
 import { HELPER_LOG, OS_MAC, showHelperHelp } from './install';
 import { PROJECT_MIME, canWrite, deliverFile, exportHooks, writeFile } from './save';
 import { showExportStl } from '../exportStl';
@@ -350,8 +349,8 @@ export async function openProject(file: File): Promise<string | null> {
     applyProjectState(app, pf, entries);
     // the plan as it was left: the panel that was open (with its implant still selected) – or, in an
     // older project, the implants when one is selected; a plan without a curve starts drawing one
-    const panel = pf.state.panel as PanelId | undefined;
-    if (panel) rail.select(panel);
+    const panel = pf.state.panel;
+    if (panel) restorePanel(panel);
     else if (app.mode === 'plan' && app.selectedImplant()) rail.select('implants');
     if (app.mode === 'plan' && !app.curves.length) {
       rail.prefer('curve');
@@ -472,7 +471,7 @@ $('btn-export-save-as').onclick = () => {
 $('btn-export-stl').onclick = () => showExportStl(app, exportHooks);
 $('btn-export-guide').onclick = () => {
   closePopovers();
-  if (!app.guidePlan) return setStatus('Design a surgical guide first (② Plan → Guide panel).', true);
+  if (!app.guidePlan) return setStatus('Design a surgical guide first (Testing → Surgical guide).', true);
   loadGuideDesigner()
     .then((m) => m.exportGuide())
     .catch(() => {});

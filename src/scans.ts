@@ -29,6 +29,8 @@ export interface Placement {
   target?: string;
   /** markers: how many radiopaque markers were matched */
   markers?: number;
+  /** moved by hand afterwards */
+  adjusted?: boolean;
 }
 
 export interface Scan {
@@ -173,7 +175,7 @@ export function placementLabel(s: Scan): string {
     case 'points':
       return `matched by points${fit}`;
     case 'auto':
-      return `aligned automatically${fit}`;
+      return `aligned automatically${p.adjusted ? ', adjusted by hand' : fit}`;
     case 'markers':
       return `placed by ${p.markers ?? '?'} radiopaque markers${p.rms != null ? ` · fit ${p.rms.toFixed(2)} mm` : ''}`;
     default:

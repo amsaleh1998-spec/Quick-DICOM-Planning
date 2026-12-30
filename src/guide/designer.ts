@@ -1,4 +1,4 @@
-// The surgical guide designer (loaded with the Guide panel), in steps with Back and Next:
+// The surgical guide designer (loaded when first opened: Testing → Surgical guide), in steps with Back and Next:
 //   1 Model – what the guide sits on, the offset, the path of insertion (the passive model; the
 //     undercuts follow the path's arrow live as it is dragged);
 //   2 Tubes – the tubes and pins in the guide, the wall of the housing round each;
@@ -1184,7 +1184,7 @@ function bindPanel() {
   $('guide-window-info').onclick = (e) => {
     if ((e.target as HTMLElement).closest('button[data-clear]')) designChange((p) => (p.windows = []));
   };
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#panel-guide button[data-ftool]')) b.onclick = () => setMode(mode === b.dataset.ftool ? null : (b.dataset.ftool as Mode));
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#guide-main button[data-ftool]')) b.onclick = () => setMode(mode === b.dataset.ftool ? null : (b.dataset.ftool as Mode));
   $<HTMLInputElement>('guide-brush').onchange = (e) => {
     const v = Number((e.target as HTMLInputElement).value);
     if (Number.isFinite(v) && v > 0) brush = Math.max(0.5, Math.min(4, v));
@@ -1377,7 +1377,7 @@ function refreshSupports(plan: GuidePlan, d: Design | null) {
   $('guide-frame-supports').classList.toggle('hidden', !frame);
   $('guide-shell-supports').classList.toggle('hidden', frame);
   for (const [id, m] of [['btn-guide-teeth', 'teeth'], ['btn-guide-paint', 'paint'], ['btn-guide-erase', 'erase'], ['btn-guide-margin', 'margin'], ['btn-guide-crossbar', 'crossbar'], ['btn-guide-windows', 'windows']] as const) $(id).classList.toggle('active', mode === m);
-  for (const b of document.querySelectorAll<HTMLButtonElement>('#panel-guide button[data-ftool]')) b.classList.toggle('active', mode === b.dataset.ftool);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#guide-main button[data-ftool]')) b.classList.toggle('active', mode === b.dataset.ftool);
   field('guide-depth', plan.depth);
   field('guide-contact-t', plan.contactThickness);
   field('guide-below', plan.suggest.below);

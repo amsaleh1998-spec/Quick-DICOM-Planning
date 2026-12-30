@@ -4,7 +4,7 @@
 
 import type { Mode } from '../app';
 
-export type PanelId = 'reorient' | 'curve' | 'waxup' | 'implants' | 'segments' | 'nerves' | 'scans' | 'timeline' | 'guide';
+export type PanelId = 'reorient' | 'curve' | 'waxup' | 'implants' | 'segments' | 'nerves' | 'scans' | 'timeline' | 'testing';
 
 const PANELS: Record<PanelId, { modes: Mode[]; hint: string }> = {
   reorient: { modes: ['mpr'], hint: '<b>Reorient</b>: Ctrl+Alt+drag (or the Rotate tool) turns the other planes · Crop tool: drag the blue box edges' },
@@ -15,8 +15,11 @@ const PANELS: Record<PanelId, { modes: Mode[]; hint: string }> = {
   nerves: { modes: ['plan'], hint: '<b>Nerve</b>: click the canal centre on cross-sections or the panoramic, in any order' },
   scans: { modes: ['mpr', 'plan'], hint: '<b>Scans</b>: drop STL / PLY / OBJ files on the viewer to import them' },
   timeline: { modes: ['mpr', 'plan'], hint: '<b>Timeline</b>: add further CBCTs of the patient – then <b>[</b> and <b>]</b> switch between them while you scroll' },
-  guide: { modes: ['plan'], hint: '<b>Surgical guide</b>: choose what it sits on, the offset and the path of insertion (drag the arrow in 3D), then a frame or a shell guide' },
+  testing: { modes: ['mpr', 'plan'], hint: '<b>Testing</b>: tools still under development – the surgical guide, aligning a jaw without teeth' },
 };
+
+/** (the surgical guide had a panel of its own before it moved into Testing) */
+export const panelNamed = (id: string): PanelId => (id === 'guide' ? 'testing' : (id as PanelId));
 
 const KEY = 'qdp.rail';
 interface Saved {
@@ -27,6 +30,7 @@ interface Saved {
 function load(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Saved | null;
+    if (s) (s.mpr = panelNamed(s.mpr)), (s.plan = panelNamed(s.plan));
     if (s && PANELS[s.mpr] && PANELS[s.plan]) return s;
   } catch {
     /* defaults */
@@ -84,7 +88,7 @@ export class Rail {
 
   /** Show a panel (switching from the rail toggles it when it is already open). */
   select(id: PanelId, fromRail = false) {
-    if (!PANELS[id].modes.includes(this.mode)) return;
+    if (!PANELS[id]?.modes.includes(this.mode)) return;
     if (fromRail && id === this.current && !this.state.collapsed) {
       this.setCollapsed(true);
       return;

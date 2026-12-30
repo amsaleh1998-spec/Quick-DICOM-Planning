@@ -110,7 +110,7 @@ function baseName(app: App): string {
 export function showGuideExport(app: App, hooks: ExportHooks, src: ExportSource) {
   const cur = src.current();
   if (!cur) {
-    hooks.setStatus(src.busy() ? 'The guide is still being built – export it when it is done.' : 'Design a guide first (Guide panel): there is nothing to export yet.', true);
+    hooks.setStatus(src.busy() ? 'The guide is still being built – export it when it is done.' : 'Design a guide first (Testing → Surgical guide): there is nothing to export yet.', true);
     return;
   }
   const seats = src.seats();

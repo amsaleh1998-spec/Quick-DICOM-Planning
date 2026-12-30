@@ -327,7 +327,7 @@ function collect(): Group[] {
 
 /**
  * In the guide workspace the 3D view hides the CBCT's surface, the other scans and the waxup (the
- * Guide panel's switches): their eyes show that, and switching one on switches its kind on there.
+ * guide designer's switches): their eyes show that, and switching one on switches its kind on there.
  */
 function inGuideWorkspace(groups: Group[]): Group[] {
   const gv = app.guideView;

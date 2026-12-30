@@ -165,7 +165,7 @@ export class App {
   implantPressed = false;
   /** Show the Implants panel (set by the interface; after a click on an implant). */
   openImplantsPanel: () => void = () => {};
-  /** shows the Guide panel (set by the layout) */
+  /** shows the surgical guide in the Testing panel (set by the layout) */
   openGuidePanel: () => void = () => {};
   /** ruler tool active */
   ruler = false;
@@ -211,10 +211,10 @@ export class App {
   /** the guide plan changed from outside the designer (undo, a project): it computes again */
   onGuideRestored: () => void = () => {};
   /**
-   * The guide workspace: the Guide panel is open on a guide. The 3D view then shows what the guide
+   * The guide workspace: the guide designer is open on a guide. The 3D view then shows what the guide
    * is designed on – the model it sits on, the guide, tubes, sleeves and pins: the CBCT's surface, the
    * other scans (an opposing jaw) and the waxup are hidden unless switched on (guideView.showCbct,
-   * showOthers). Set by the Guide panel.
+   * showOthers). Set by the guide designer.
    */
   guideWorkspace = false;
   /** The CBCT's surface (bone, segments) in 3D. */

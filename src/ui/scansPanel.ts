@@ -36,6 +36,12 @@ scanInput.onchange = async () => {
   await importScans(files);
 };
 
+/**
+ * Set by a tool that places scans itself (Testing → Align gingiva): it takes a new scan in, and
+ * the question how to place it is not asked. False: not open.
+ */
+export const scanTaker: { take: (s: Scan) => boolean } = { take: () => false };
+
 /** Read STL / PLY / OBJ files and ask how to place each one. */
 export async function importScans(files: File[]) {
   for (const f of files) {
@@ -44,12 +50,13 @@ export async function importScans(files: File[]) {
       await new Promise((r) => setTimeout(r, 0));
       const mesh = await readMeshFile(f);
       const scan = createScan(f.name, mesh);
+      const taken = scanTaker.take(scan);
       app.scans.push(scan);
       app.activeScanId = scan.id;
       hideLoading();
       app.changed();
       setStatus(`${f.name}: ${(mesh.idx.length / 3).toLocaleString()} triangles${mesh.col ? ', with colours' : ''}`);
-      withFeature('scan alignment', alignment, (m) => m.showPlacement(app, scan, alignHooks));
+      if (!taken) withFeature('scan alignment', alignment, (m) => m.showPlacement(app, scan, alignHooks));
     } catch (e) {
       console.error(e);
       setStatus(`${f.name}: ${(e as Error).message}`, true);

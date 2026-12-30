@@ -4558,7 +4558,7 @@ details.sub[open] > summary::before {
   display: none;
 }
 
-/* ---- surgical guide (Guide panel; src/guide/designer.ts) ---- */
+/* ---- surgical guide (guide designer; src/guide/designer.ts) ---- */
 .guide-path {
   margin: 6px 0;
 }
@@ -4626,6 +4626,7 @@ details.sub[open] > summary::before {
   text-align: left;
 }
 .guide-type-btn span {
+  white-space: normal;
   color: var(--muted);
   font-size: var(--fs-sm);
 }
@@ -4819,20 +4820,85 @@ details.sub[open] > summary::before {
   margin-top: 8px;
 }
 
-/* the guide module's lock screen (under development) */
-.guide-lock {
+/* the Testing module: its lock screen and its tools */
+.testing-lock {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 18px 4px;
 }
-.guide-lock-title {
+.testing-lock-title {
   margin: 0;
   font-weight: 600;
 }
-.guide-lock form input {
+.testing-lock form input {
   flex: 1;
   min-width: 0;
+}
+
+.testing-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 10px;
+}
+.testing-head button {
+  padding: 3px 9px;
+  min-height: 26px;
+}
+#gingiva-main .wide {
+  width: 100%;
+  margin: 4px 0;
+}
+.gingiva-row {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.gingiva-row select {
+  min-width: 0;
+  width: 100%;
+}
+#gingiva-follow-box {
+  align-items: start;
+}
+#gingiva-follow .check {
+  display: flex;
+  margin: 1px 0;
+  overflow-wrap: anywhere;
+}
+#gingiva-busy {
+  margin: 6px 0;
+}
+.gingiva-fits {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.gingiva-fits b {
+  display: block;
+}
+.gingiva-fits .poor {
+  color: var(--warn, #f0b35a);
+}
+.gingiva-pad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 6px 0;
+}
+.gingiva-pad button {
+  min-width: 0;
+  padding: 5px 0;
+  font-size: var(--fs-xs);
+}
+.gingiva-note {
+  margin: 10px 0 0;
+  color: var(--muted);
 }
 
 /* the safety margin round the implants (Implants panel) */

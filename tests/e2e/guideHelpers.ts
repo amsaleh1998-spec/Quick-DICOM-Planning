@@ -77,7 +77,7 @@ export async function planImplant(page: Page) {
   await addDemoScan(page);
 }
 
-/** Go to a step of the Guide panel (0 model … 5 export). */
+/** Go to a step of the guide designer (0 model … 5 export). */
 export async function goStep(page: Page, n: number) {
   await page.click(`#guide-steps button[data-step="${n}"]`);
   await expect(page.locator(`.guide-step[data-step="${n}"]`)).toBeVisible();

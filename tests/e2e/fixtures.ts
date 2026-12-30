@@ -137,16 +137,23 @@ export async function openDemo(page: Page) {
 }
 
 /**
- * Open the Guide panel, unlocked: the module is behind a password while it is under development
+ * Open the Testing panel, unlocked: the module is behind a password while it is under development
  * (unlocked, it stays so until the tab is closed – also across reloads).
  */
-export async function openGuide(page: Page) {
-  await page.click('button[data-panel="guide"]');
-  await expect(page.locator('#panel-guide')).toBeVisible();
-  if (await page.locator('#guide-lock').isVisible()) {
-    await page.fill('#guide-lock-pw', '2255');
-    await page.press('#guide-lock-pw', 'Enter');
+export async function openTesting(page: Page) {
+  if (!(await page.locator('#panel-testing').isVisible())) await page.click('button[data-panel="testing"]');
+  await expect(page.locator('#panel-testing')).toBeVisible();
+  if (await page.locator('#testing-lock').isVisible()) {
+    await page.fill('#testing-lock-pw', '2255');
+    await page.press('#testing-lock-pw', 'Enter');
   }
+  await expect(page.locator('#testing-main')).toBeVisible();
+}
+
+/** Open the surgical guide in the Testing panel. */
+export async function openGuide(page: Page) {
+  await openTesting(page);
+  if (!(await page.locator('#guide-main').isVisible())) await page.click('#btn-testing-guide');
   await expect(page.locator('#guide-main')).toBeVisible();
 }
 

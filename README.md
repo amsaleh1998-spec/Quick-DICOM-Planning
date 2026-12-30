@@ -602,21 +602,53 @@ your own responsibility: you need the right to use them.
 - The tests use a small made-up library (*Testco*, `scripts/make-test-implant-library.mjs`), and made-up STL files for
   the creator.
 
+## Testing
+
+The **Testing** panel holds the tools that are still under development. Opening it shows a lock screen (*This module is
+under development*) with a password field; the password is `2255`. A wrong password says so and the panel stays locked;
+once unlocked it stays unlocked until the browser tab is closed. This is a simple gate for unfinished tools, not
+security. Inside:
+
+- **Surgical guide** – see [Surgical guide](#surgical-guide).
+- **Align gingiva** – for planning an upper jaw without teeth, below.
+
+### Align gingiva: an upper jaw without teeth
+
+In a CBCT taken with the mouth open or with cotton rolls, the palate is easy to see but can hardly be segmented. What it
+does have is a sharp edge where the gum meets air, and that is what the scan of the gingiva is laid on:
+
+1. *Add scan files…* (or drop them on the viewer): the scan of the gingiva, the denture (scanned all round, its inside too),
+   the lower jaw and the bite scans. Each gets its place in the list from its file name (`UpperJawScan`,
+   `UpperJawDentureScan`, `LowerJawScan`, `BiteScan` …); change it when the guess is wrong.
+2. *Align*:
+   - the **gingiva** is searched on the gum–air edge beneath the maxilla, from any starting position, then fine-tuned on the
+     grey values. Where the lip or the cheek touches the gum there is no edge, and those parts take no part;
+   - the **denture** is laid on the gingiva by its fitting surface (the intaglio);
+   - the scans ticked under **Follow it** (the lower jaw, the bites) take the denture's position. They must come from the
+     same scanner session as the denture.
+3. The result says how much of each scan lies within 0.5 mm, and *Check in the slices* shows the outlines through the
+   palate. A place that fits only loosely is said so; where nothing fits, nothing is moved.
+
+*Adjust by hand* moves everything together in steps of 0.25 mm and 0.5°, and *Fine-tune on the CBCT* fits the gingiva again
+from where it is – also after placing it roughly with matching points (Scans → *Align…*). *Keep the gingiva where it is*
+places only the denture and what follows it. The alignment is one undo step and is saved in the project.
+
+It is an estimate for planning, **not for a surgical guide**: gums give way, a denture settles in the bite, and the edge of
+the gum in a CBCT is only as sharp as its voxels. It needs air against the palate and the ridge.
+
 ## Surgical guide
 
 A surgical guide is designed in the app: guide tubes on the implants, the sleeves and anchor pins of an
-implant library, then – step by step in the Guide panel – the passive model the guide sits on, its
+implant library, then – step by step in Testing → Surgical guide – the passive model the guide sits on, its
 supports (contact surfaces on the teeth or a margin), the guide itself (a frame or a shell), finishing,
 and a print-ready export.
 
-> **The guide designer is locked while it is under development.** Opening the Guide panel shows a lock
-> screen (*This module is under development*) with a password field; the password is `2255`. A wrong
-> password says so and the panel stays locked; once unlocked it stays unlocked until the browser tab is
-> closed. While locked, nothing of the designer is reachable – not the panel, not the guide export
+> **The guide designer is part of the Testing module** (see [Testing](#testing)): it is locked while it is under
+> development. While locked, nothing of the designer is reachable – not its panel, not the guide export
 > (Export menu), not the calibration pieces (Implant library, Guide tube) – and its code is not loaded. A
 > project holding a saved guide still opens: its guide is kept in the file untouched and is neither shown
 > nor built until the module is unlocked. Guide tubes, sleeves and anchor pins (Implants panel, the
-> library) are not locked. This is a simple gate for an unfinished module, not security.
+> library) are not locked.
 
 ### Guide tubes (② Plan → Implants panel → Guide tube)
 
@@ -663,7 +695,7 @@ and a print-ready export.
   nerve, within 1 mm of an implant, or within 1 mm of a tooth root (a teeth segment).
 - Saved with the project and part of undo / redo, as implants are.
 
-### The guide workspace and its steps (② Plan → Guide panel)
+### The guide workspace and its steps (Testing → Surgical guide)
 
 The **Guide** panel loads the guide designer when it is first opened (it is part of the offline
 download) and enlarges the 3D view; its tools work there. With the panel open on a guide the 3D view is the
@@ -775,7 +807,7 @@ Everything – the steps' settings, contact surfaces, paint, margin, bars, windo
 the project and part of undo / redo. Guides saved by earlier versions open with their contacts, areas and
 bars carried over (contact points become tooth contact surfaces, areas painted surface, bars bars by hand).
 
-### Export for printing (Export → Surgical guide (STL), or Guide panel → step 6)
+### Export for printing (Export → Surgical guide (STL), or Testing → Surgical guide → step 6)
 
 - The guide as one **watertight STL** (every edge between exactly two triangles, all facing out – checked
   on the file as another program reads it), in the CBCT's DICOM patient coordinates (LPS) or an aligned
@@ -793,7 +825,7 @@ bars carried over (contact points become tooth contact surfaces, areas painted s
   in the note in the ZIP, in the plan (saved with the project) and in the planning report's *Surgical
   guide* page. The STL's header and the note carry the demonstration-only notice.
 
-### Calibration piece (sleeve export dialog, Guide panel, Implants → Implant library, or a tube's panel)
+### Calibration piece (sleeve export dialog, Testing → Surgical guide, Implants → Implant library, or a tube's panel)
 
 - A plate of seats with **the same geometry as the guide's** – the tube's height and wall, the bore through
   it, the tube's top as the sleeve's stop – one seat per offset, **from −0.10 to +0.20 mm in 0.05 steps**
@@ -1355,7 +1387,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/ui/viewSettings.ts`, `settings.ts`, `patient.ts` | Settings inside the 3D / panoramic views, the ⚙ Settings popover (input, SpaceMouse), the patient chip |
 | `src/implantLibrary.ts`, `src/libraryFormat.ts`, `src/ui/libraryPanel.ts`, `src/views/implantSections.ts`, `src/views/panoImplants.ts` | Implant library: file format (shared by the three writers), catalogue, system meshes, sizes, abutments, import into the browser and versions; library implants and abutments in the slices and the panoramic |
 | `src/creator/`, `src/libraryMesh.ts` | Library creator: its library model (open, merge, write), UI, and mesh work in workers (STL, reduction, axis detection, corrections, units) |
-| `src/guide/`, `src/ui/guideLoad.ts`, `src/ui/tubePanel.ts`, `src/ui/pinPanel.ts` | Surgical guide: tubes and their collisions, anchor pins and their warnings, the guide's plan, the designer (loaded with the Guide panel), its worker and the geometry engine (`engine/`: terrain of the passive model along the path, distance field of the guide, meshing, frame bars, shell supports, export with seat offsets, the calibration piece and its stroke font), the export dialog and the offsets kept in the browser |
+| `src/guide/`, `src/ui/guideLoad.ts`, `src/ui/tubePanel.ts`, `src/ui/pinPanel.ts` | Surgical guide: tubes and their collisions, anchor pins and their warnings, the guide's plan, the designer (loaded when it is first opened), its worker and the geometry engine (`engine/`: terrain of the passive model along the path, distance field of the guide, meshing, frame bars, shell supports, export with seat offsets, the calibration piece and its stroke font), the export dialog and the offsets kept in the browser |
 | `src/waxup/` | Waxup: tooth library loader (BodyParts3D crowns, CC BY-SA 2.1 JP), model (arch placement, mirror), chain (contacts, tube, chain / single / tube, pins, setup in contact), sculpting, panel state and setup |
 | `src/waxup/archScan.ts`, `src/waxup/idealPose.ts`, `src/waxup/autoPosition.ts` | Ideal tooth position: the arch read from the jaw scans, the pose of a missing tooth in it, and both in the app |
 | `src/ui/waxNudge.ts` | Arrow keys and step buttons of the waxup |
@@ -1380,6 +1412,8 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/meshio.ts`, `src/scans.ts` | STL / PLY / OBJ readers, scan model (placement, appearance, world-space cache) |
 | `src/colors.ts` | Colours shared by the views and the CSS (the panoramic curve) |
 | `src/affine.ts` | Rigid / affine transforms (always loaded: projects, scans, the waxup) |
+| `src/ui/testingLock.ts`, `src/ui/testingPanel.ts` | The Testing panel: its lock, the list of its tools |
+| `src/gingivaAlign.ts`, `src/gingivaWorker.ts`, `src/ui/gingivaPanel.ts` | Aligning an upper jaw without teeth: the gum–air edge in the CBCT, the gingiva scan on it, the denture by its fitting surface (in a worker), and the panel |
 | `src/autoAlign.ts`, `src/alignTargets.ts`, `src/alignWorker.ts`, `src/autoAlignApp.ts` | Automatic scan alignment: the scan's crowns, the search over both jaws (in a worker), the crowns and enamel edges in the CBCT, the matched teeth |
 | `src/timeline.ts`, `src/timelineBar.ts`, `src/ui/timelinePanel.ts`, `src/ui/followUpUi.ts` | Timeline: the patient's CBCTs, which one is shown and how it is sampled; the bar above the views; the panel; adding a CBCT and its alignment window (loaded when first used) |
 | `src/cbctAlign.ts`, `src/cbctJaw.ts`, `src/cbctAlignWorker.ts`, `src/demoFollowUp.ts` | Automatic alignment of a follow-up CBCT: the search and fit on the grey values, the region of one jaw, its worker; the demo's made-up follow-ups |
