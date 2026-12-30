@@ -190,17 +190,12 @@ jobs:
           compression-level: 0
           retention-days: 3
 
-  # a disk image each for Apple silicon and Intel, built and tested on a Mac with that processor
+  # the disk images for Intel and for Apple silicon, both built on an Intel Mac (GitHub often has no
+  # Apple silicon machine free), and the Intel one tested there
   mac:
     needs: app
     if: needs.app.outputs.new == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, runner: macos-26 }
-          - { arch: x64, runner: macos-15-intel }
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -222,16 +217,18 @@ jobs:
         working-directory: desktop
 
       # (signed "ad hoc": Apple silicon runs nothing unsigned; a certificate of Apple's is not used)
-      - name: Build the disk image
+      - name: Build the disk images
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           npm run stage
-          for i in 1 2 3; do
-            npx electron-builder --mac dmg --${{ matrix.arch }} --publish never -c.extraMetadata.version=${{ needs.app.outputs.version }} && break
-            [ $i = 3 ] && exit 1
-            echo "trying again (hdiutil is busy at times)"; sleep 10
+          for arch in x64 arm64; do
+            for i in 1 2 3; do
+              npx electron-builder --mac dmg --$arch --publish never -c.extraMetadata.version=${{ needs.app.outputs.version }} && break
+              [ $i = 3 ] && exit 1
+              echo "trying again (hdiutil is busy at times)"; sleep 10
+            done
           done
           ls -la release
 
@@ -244,7 +241,7 @@ jobs:
       # there; scans and projects opened with "open", as Finder does
       - name: Install from the disk image and start
         run: |
-          dmg=$(ls desktop/release/*-mac-${{ matrix.arch }}.dmg)
+          dmg=$(ls desktop/release/*-mac-x64.dmg)
           hdiutil attach "$dmg" -nobrowse -mountpoint /tmp/qdp-dmg
           ls -la /tmp/qdp-dmg
           test -L /tmp/qdp-dmg/Applications
@@ -253,7 +250,7 @@ jobs:
           app="/Applications/Quick DICOM Planning.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dv "$app" 2>&1 | grep -i 'signature\|identifier'
-          lipo -archs "$app/Contents/MacOS/Quick DICOM Planning" | grep -q "${{ matrix.arch == 'x64' && 'x86_64' || 'arm64' }}"
+          lipo -archs "$app/Contents/MacOS/Quick DICOM Planning" | grep -qx "x86_64"
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
           node desktop/tests/smoke.mjs "$app/Contents/MacOS/Quick DICOM Planning"
 
@@ -262,21 +259,85 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: mac-app-test-results-${{ matrix.arch }}
+          name: mac-app-test-results-x64
           path: desktop/test-results
           retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
-          name: installer-mac-${{ matrix.arch }}
+          name: installer-mac
           path: desktop/release/*.dmg
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
 
+  # the Apple silicon one tested on such a Mac: a failure stops the release; when GitHub has no machine
+  # free (the job is then cancelled after 15 minutes) the release goes out, tested on Intel only
+  mac-arm:
+    needs: [app, mac]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-app
+          path: dist
+      - run: npm ci
+        working-directory: desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-mac
+          path: installers
+      - run: npm run stage
+        working-directory: desktop
+
+      - name: Test the program
+        env:
+          CI: '1'
+        run: npx playwright test -c desktop/playwright.config.ts
+
+      # the disk image as a user uses it: opened, the program copied into Applications, started from
+      # there; scans and projects opened with "open", as Finder does
+      - name: Install from the disk image and start
+        run: |
+          dmg=$(ls installers/*-mac-arm64.dmg)
+          hdiutil attach "$dmg" -nobrowse -mountpoint /tmp/qdp-dmg
+          ls -la /tmp/qdp-dmg
+          test -L /tmp/qdp-dmg/Applications
+          cp -R "/tmp/qdp-dmg/Quick DICOM Planning.app" /Applications/
+          hdiutil detach /tmp/qdp-dmg
+          app="/Applications/Quick DICOM Planning.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | grep -i 'signature\|identifier'
+          lipo -archs "$app/Contents/MacOS/Quick DICOM Planning" | grep -qx "arm64"
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$app"
+          node desktop/tests/smoke.mjs "$app/Contents/MacOS/Quick DICOM Planning"
+
+      # (with pictures of the running program)
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-app-test-results-arm64
+          path: desktop/test-results
+          retention-days: 14
+
   # one release with all of them, once every one has passed its tests
   publish:
-    needs: [app, windows, mac]
-    if: needs.app.outputs.publish == 'true'
+    needs: [app, windows, mac, mac-arm]
+    if: >-
+      !cancelled() && needs.app.outputs.publish == 'true' && needs.windows.result == 'success' &&
+      needs.mac.result == 'success' && (needs.mac-arm.result == 'success' || needs.mac-arm.result == 'cancelled')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -295,6 +356,9 @@ jobs:
           v=${{ needs.app.outputs.version }}
           prev=${{ needs.app.outputs.prev }}
           ls -la installers
+          if [ "${{ needs.mac-arm.result }}" != success ]; then
+            echo "::warning::No Apple silicon Mac was free: that disk image was not started on one before publishing."
+          fi
           test "$(ls installers | wc -l)" = 3
           {
             echo "- **Windows** 10 or 11: \`Quick-DICOM-Planning-Setup-$v.exe\`"
