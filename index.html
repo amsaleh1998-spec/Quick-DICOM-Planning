@@ -824,7 +824,7 @@
               </div>
             </div>
             <p class="start-note"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>Scans are opened from your computer and stay there – nothing is uploaded.</p>
-            <p id="start-winapp" class="start-winapp hidden"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3.2l5-.7v5H2zM8 2.4l6-.9v6H8zM2 8.5h5v5l-5-.7zM8 8.5h6v6l-6-.9z" fill="currentColor"/></svg>On Windows? The Windows app works offline and uses your graphics card. <button id="btn-start-winapp">Get the Windows app</button></p>
+            <p id="start-winapp" class="start-winapp hidden"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M2 3.2l5-.7v5H2zM8 2.4l6-.9v6H8zM2 8.5h5v5l-5-.7zM8 8.5h6v6l-6-.9z" fill="currentColor"/></svg><span id="start-winapp-text">On Windows? The Windows app works offline and uses your graphics card. </span><button id="btn-start-winapp">Get the Windows app</button></p>
             <p class="start-disclaimer" role="note"><b>For demonstration and educational purposes only.</b> Not a medical device – not for diagnosis,
               treatment planning or any clinical use. It works with open-source or generic libraries only (implants, teeth, AI model).</p>
           </div>
@@ -912,7 +912,7 @@
         <div class="muted small">Tilt/twist = rotate, push sideways = pan, pull up / push down = zoom. Left button = fit, right button = next view.</div>
       </div>
       <div id="settings-winapp" class="hidden">
-        <div class="pop-hd">Windows app</div>
+        <div id="winapp-title" class="pop-hd">Windows app</div>
         <div id="winapp-status" class="small offline-status" role="status"></div>
         <div id="winapp-gpu" class="small offline-status"></div>
         <div id="winapp-dicom-row" class="hidden">

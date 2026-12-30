@@ -1,6 +1,9 @@
 // "?" – every mouse and keyboard shortcut in one place (they used to fill the side panel).
 
-import { IS_DESKTOP } from '../desktop';
+import { DESKTOP_MAC, IS_DESKTOP } from '../desktop';
+
+/** the program's tab shortcuts */
+const MOD = DESKTOP_MAC ? '⌘' : 'Ctrl+';
 
 const SECTIONS: { title: string; rows: [string, string][] }[] = [
   {
@@ -93,13 +96,13 @@ const SECTIONS: { title: string; rows: [string, string][] }[] = [
   ...(IS_DESKTOP
     ? [
         {
-          title: 'Tabs (Windows app)',
+          title: `Tabs (${DESKTOP_MAC ? 'Mac' : 'Windows'} app)`,
           rows: [
-            ['Ctrl+T', 'New tab (another scan or project, the open ones stay)'],
-            ['Ctrl+W', 'Close the tab (asks first when it has changes not saved)'],
-            ['Ctrl+Tab / Ctrl+Shift+Tab', 'Next / previous tab (also Ctrl+PgDn / PgUp)'],
-            ['Ctrl+1 … 8, Ctrl+9', 'That tab, the last tab'],
-            ['Double-click in Explorer', 'Opens in a new tab when a scan is open'],
+            [`${MOD}T`, 'New tab (another scan or project, the open ones stay)'],
+            [`${MOD}W`, 'Close the tab (asks first when it has changes not saved)'],
+            ['Ctrl+Tab / Ctrl+Shift+Tab', DESKTOP_MAC ? 'Next / previous tab' : 'Next / previous tab (also Ctrl+PgDn / PgUp)'],
+            [`${MOD}1 … 8, ${MOD}9`, 'That tab, the last tab'],
+            [`Double-click in ${DESKTOP_MAC ? 'Finder' : 'Explorer'}`, 'Opens in a new tab when a scan is open'],
           ] as [string, string][],
         },
       ]

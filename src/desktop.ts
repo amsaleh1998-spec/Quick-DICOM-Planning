@@ -1,4 +1,4 @@
-// The Windows program (desktop/): the web app in its own window, everything installed with it. Its
+// The Windows and Mac program (desktop/): the web app in its own window, everything installed with it. Its
 // preload script hands the page this bridge; in a browser there is none.
 
 export interface UpdateCheck {
@@ -44,7 +44,7 @@ export interface DesktopBridge {
   newTab(): Promise<void>;
   /** open again what the program listed under Recent (its path): the files, or null when it is gone */
   reopen(path: string): Promise<OpenedFiles | null>;
-  /** whether DICOM files open here with a double-click (Windows only) */
+  /** whether DICOM files open here with a double-click (Windows and Mac) */
   dicomStatus(): Promise<DicomStatus>;
   /** set it up (Windows may then ask which app to use) or remove it */
   setDicom(on: boolean): Promise<DicomStatus & { asked?: boolean }>;
@@ -66,23 +66,25 @@ export interface OpenedFiles {
 }
 
 export interface DicomStatus {
-  /** only on Windows */
+  /** on Windows, and on a Mac once it is in the Applications folder */
   supported: boolean;
   /** set up for this program */
   registered?: boolean;
-  /** Windows opens .dcm files with it */
+  /** Windows / macOS opens .dcm files with it */
   isDefault?: boolean;
-  /** the program Windows uses for .dcm files instead */
+  /** the program used for .dcm files instead */
   other?: string | null;
 }
 
 // (globalThis: also read in workers, which have no bridge)
 export const desktop: DesktopBridge | null = (globalThis as unknown as { qdpDesktop?: DesktopBridge }).qdpDesktop ?? null;
 export const IS_DESKTOP = !!desktop;
+/** the Mac program (else the Windows one) */
+export const DESKTOP_MAC = IS_DESKTOP && /Mac/i.test(globalThis.navigator?.platform ?? '');
 
 /** Write a file through the program, in parts (a project can be hundreds of MB). */
 export async function writeByPath(path: string, blob: Blob, progress?: (f: number) => void): Promise<void> {
-  if (!desktop) throw new Error('not in the Windows app');
+  if (!desktop) throw new Error('not in the desktop app');
   const id = await desktop.saveBegin(path);
   const CHUNK = 8 << 20;
   try {

@@ -1,4 +1,4 @@
-// The website offers the Windows app to Windows visitors: on the start screen, in Settings and in the
+// The website offers the Windows app to Windows visitors, and the Mac app to Mac visitors: on the start screen, in Settings and in the
 // install instructions. The download button points straight at the latest installer (looked up on
 // GitHub, here answered by the test), or at the release page when GitHub cannot be reached.
 import { dicomFiles, expect, test } from './fixtures';
@@ -7,6 +7,8 @@ import type { Page } from '@playwright/test';
 const WINDOWS_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const EXE = 'https://github.com/amsaleh1998-spec/Quick-DICOM-Planning/releases/download/v0.1.10/Quick-DICOM-Planning-Setup-0.1.10.exe';
+const DMG = (arch: string) => `https://github.com/amsaleh1998-spec/Quick-DICOM-Planning/releases/download/v0.1.10/Quick-DICOM-Planning-0.1.10-mac-${arch}.dmg`;
+const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 const PAGE = 'https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/latest';
 
 async function answerGitHub(page: Page, ok: boolean) {
@@ -20,7 +22,11 @@ async function answerGitHub(page: Page, ok: boolean) {
         ? JSON.stringify({
             tag_name: 'v0.1.10',
             published_at: '2026-12-20T11:03:44Z',
-            assets: [{ name: 'Quick-DICOM-Planning-Setup-0.1.10.exe', browser_download_url: EXE, size: 182_452_224 }],
+            assets: [
+              { name: 'Quick-DICOM-Planning-0.1.10-mac-arm64.dmg', browser_download_url: DMG('arm64'), size: 262_144_000 },
+              { name: 'Quick-DICOM-Planning-0.1.10-mac-x64.dmg', browser_download_url: DMG('x64'), size: 272_629_760 },
+              { name: 'Quick-DICOM-Planning-Setup-0.1.10.exe', browser_download_url: EXE, size: 182_452_224 },
+            ],
           })
         : '{}',
     });
@@ -145,6 +151,45 @@ test.describe('on Windows', () => {
     const modal = page.locator('.modal.install-help');
     await expect(modal.locator('a.winapp-dl')).toHaveAttribute('href', PAGE);
     await expect(modal.locator('.winapp-meta')).toHaveText('Windows 10 or 11, 64-bit');
+  });
+});
+
+test.describe('on a Mac', () => {
+  test.use({ userAgent: MAC_UA });
+
+  test('the Mac app is offered: once at the first start, on the start screen, in Settings and the install instructions', async ({ page }) => {
+    await answerGitHub(page, true);
+    await page.goto('./');
+    const note = page.locator('#winapp-intro');
+    await expect(note).toContainText('There is a Mac app');
+    await expect(note).not.toContainText('Windows');
+    await note.locator('.wi-get').click();
+    const modal = page.locator('.modal.install-help');
+    await expect(modal.locator('h2')).toHaveText('Quick DICOM Planning for Mac');
+    await expect(modal.locator('.macapp-arm')).toHaveAttribute('href', DMG('arm64'));
+    await expect(modal.locator('.macapp-intel')).toHaveAttribute('href', DMG('x64'));
+    await expect(modal.locator('.winapp-meta')).toHaveText('Version 0.1.10 · 250 MB (Apple silicon), 260 MB (Intel) · macOS 13 or later');
+    await expect(modal).toContainText('Open Anyway');
+    await expect(modal).not.toContainText('Windows');
+    await modal.locator('.modal-ok').click();
+    await expect(page.locator('#start-winapp')).toContainText('On a Mac?');
+    await page.click('#btn-start-winapp');
+    await expect(modal.locator('h2')).toHaveText('Quick DICOM Planning for Mac');
+    await page.keyboard.press('Escape');
+    await page.click('#btn-settings');
+    await expect(page.locator('#btn-winapp-get')).toHaveText('Mac app');
+    await page.click('#btn-install');
+    await expect(modal).toContainText('On a Mac, simplest: the Mac app');
+    await modal.locator('.winapp-open').click();
+    await expect(modal.locator('h2')).toHaveText('Quick DICOM Planning for Mac');
+  });
+
+  test('without GitHub both buttons open the release page', async ({ page }) => {
+    const asked = await answerGitHub(page, false);
+    await page.goto('./');
+    await page.click('#btn-start-winapp');
+    await expect.poll(asked).toBe(1);
+    for (const b of ['.macapp-arm', '.macapp-intel']) await expect(page.locator(b)).toHaveAttribute('href', PAGE);
   });
 });
 

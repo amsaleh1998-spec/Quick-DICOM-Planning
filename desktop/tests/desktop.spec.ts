@@ -1,4 +1,4 @@
-// The Windows program (Electron): the app served from inside it (cross-origin isolated, no service
+// The Windows and Mac program (Electron): the app served from inside it (cross-origin isolated, no service
 // worker, no offline download), its version in Settings, new versions looked for at start and only
 // announced (Download opens the installer in the browser; Later), the look-up switched off, and a
 // project handed over on the command line – at start and to the running program – and a DICOM file
@@ -39,8 +39,14 @@ const newRelease = (tag: string) => ({
   html_url: `https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/tag/v${tag}`,
   published_at: '2026-12-19T10:00:00Z',
   body: 'Safety margin follows the implant.\n<!-- qdp-build: test -->',
-  assets: [{ name: `Quick-DICOM-Planning-Setup-${tag}.exe`, size: 150_000_000, browser_download_url: `https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/download/v${tag}/Quick-DICOM-Planning-Setup-${tag}.exe` }],
+  assets: [`Quick-DICOM-Planning-${tag}-mac-arm64.dmg`, `Quick-DICOM-Planning-${tag}-mac-x64.dmg`, `Quick-DICOM-Planning-Setup-${tag}.exe`].map((name) => ({
+    name,
+    size: 150_000_000,
+    browser_download_url: `https://github.com/amsaleh1998-spec/quick-dicom-planning/releases/download/v${tag}/${name}`,
+  })),
 });
+/** this computer's download in it */
+const download = (r: ReturnType<typeof newRelease>) => r.assets[process.platform !== 'darwin' ? 2 : process.arch === 'arm64' ? 0 : 1].browser_download_url;
 
 const env = (data: string) => {
   const e: Record<string, string> = {};
@@ -180,7 +186,7 @@ test('the Windows program: served from inside, its version, new versions announc
     // Download: the installer opens in the browser – nothing is installed by the program
     await note().locator('.un-download').click();
     await expect(note()).toBeHidden();
-    await expect.poll(() => opened(data)).toEqual([newRelease('99.0.1').assets[0].browser_download_url]);
+    await expect.poll(() => opened(data)).toEqual([download(newRelease('99.0.1'))]);
     await expect(page.locator('#status')).toContainText('downloading in your browser');
     // What's new: its release page
     await page.evaluate(() => document.getElementById('update-note')!.classList.remove('hidden'));
@@ -284,7 +290,7 @@ test('the Windows program: a double-clicked DICOM file opens the whole scan of i
     const { page, close } = await start(data, [first[17]]);
     await page.waitForFunction(() => !!window.app.vol, null, { timeout: 60_000 });
     expect(await page.evaluate(() => window.app.vol.nz)).toBe(50);
-    // only on Windows: the Settings option for double-clicking
+    // only in the installed program: the Settings option for double-clicking
     await openSettings(page);
     await expect(page.locator('#winapp-dicom-row')).toBeHidden();
     await page.keyboard.press('Escape');

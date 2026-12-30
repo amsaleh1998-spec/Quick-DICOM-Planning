@@ -1,4 +1,4 @@
-// Quick DICOM Planning for Windows: the web app in its own program (Electron).
+// Quick DICOM Planning for Windows and Mac: the web app in its own program (Electron).
 //
 // - Everything is inside the program (the app, its on-demand parts and the AI model): it never needs
 //   the network to start or to work. It is served from app://quickdicom with the headers the web
@@ -13,6 +13,7 @@
 const { app, BaseWindow, Menu, WebContentsView, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const mac = require('./mac.cjs');
 
 const SCHEME = 'app';
 const HOST = 'quickdicom';
@@ -136,6 +137,8 @@ function checkForUpdate(by) {
   lastCheck = { at: Date.now(), answer, by: new Set([by]) };
   return answer;
 }
+/** this computer's download in a release: the Windows installer, or the disk image for this Mac's processor */
+const INSTALLER = !mac.IS_MAC ? /\.exe$/i : process.arch === 'arm64' || app.runningUnderARM64Translation ? /-mac-arm64\.dmg$/i : /-mac-x64\.dmg$/i;
 async function lookUpUpdate() {
   const current = app.getVersion();
   try {
@@ -143,7 +146,7 @@ async function lookUpUpdate() {
     if (!r.ok) return { ok: false, current, error: `the update server answered ${r.status}` };
     const rel = await r.json();
     const latest = String(rel.tag_name || '').replace(/^v/i, '');
-    const exe = (rel.assets || []).find((a) => /\.exe$/i.test(a.name));
+    const exe = (rel.assets || []).find((a) => INSTALLER.test(a.name));
     const notes = String(rel.body || '')
       .replace(/<!--[\s\S]*?-->/g, '')
       .trim()
@@ -224,6 +227,7 @@ $Exts = @(${DICOM_EXTS.map(psq).join(', ')})
 
 /** Whether DICOM files open here: set up at all, and whether Windows uses it for .dcm (or another program). */
 async function dicomStatus() {
+  if (mac.IS_MAC) return mac.dicomStatus(exampleDir());
   if (!CAN_REGISTER) return { supported: false };
   const raw = await ps(
     PS_HELPERS +
@@ -300,6 +304,7 @@ Notify
 
 /** Set up: registered, and Windows asked to use it for .dcm when it does not yet. */
 async function dicomOn() {
+  if (mac.IS_MAC) return mac.dicomOn(exampleDir());
   await register();
   const st = await dicomStatus();
   if (st.supported && !st.isDefault) askWindows();
@@ -307,6 +312,7 @@ async function dicomOn() {
 }
 
 async function dicomOff() {
+  if (mac.IS_MAC) return mac.dicomOff(exampleDir());
   await ps(
     PS_HELPERS +
       `
@@ -783,6 +789,23 @@ function createWindow() {
   pending = [];
 }
 
+// Finder hands files over one by one (Windows and Linux: on the command line)
+const filesReady = mac.macFiles((list) => {
+  // each scan's folder and each project once, in the order they came
+  const ex = exampleDir().toLowerCase() + path.sep;
+  const seen = new Set();
+  const each = list.filter((p) => {
+    if (!isFile(p) || path.resolve(p).toLowerCase().startsWith(ex)) return false;
+    const { paths, folder } = toOpen(p);
+    const key = folder || paths[0];
+    return !seen.has(key) && seen.add(key);
+  });
+  if (win?.isMinimized()) win.restore();
+  void (async () => {
+    for (const p of each.slice(0, 6)) await openFiles([p]);
+  })();
+});
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -794,7 +817,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.whenReady().then(() => {
-    Menu.setApplicationMenu(null);
+    if (mac.IS_MAC) mac.macMenu({ newTab: () => newTab(), closeTab: () => closeTab(active), releases: RELEASES_PAGE, openOutside });
+    else Menu.setApplicationMenu(null);
     protocol.handle(SCHEME, serve);
     // nothing fetched behind the user's back (Chromium would download spell-check dictionaries)
     session.defaultSession.setSpellCheckerEnabled(false);
@@ -844,7 +868,7 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('qdp:dicom-set', (_e, on) => (on ? dicomOn() : dicomOff()));
     ipcMain.handle('qdp:dicom-ask', async () => {
       const st = await dicomStatus();
-      if (st.supported && st.registered) askWindows();
+      if (st.supported && st.registered && !mac.IS_MAC) askWindows();
       return st;
     });
     void dicomRefresh();
@@ -854,6 +878,8 @@ if (!app.requestSingleInstanceLock()) {
       throw new Error('not allowed');
     });
     createWindow();
+    filesReady();
+    void mac.offerApplications();
   });
   app.on('window-all-closed', () => app.quit());
 }

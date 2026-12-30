@@ -1199,8 +1199,8 @@ the Windows app uses the laptop's NVIDIA / AMD card by itself. Or
   threads for the AI and the panoramic); each tab is a page of its own in the window, under the tab bar
   (`desktop/tabs.html`). `desktop/preload.cjs` gives the page its version, the update look-up, opening a
   download in the browser and the files Windows hands over; `src/desktop.ts` and `src/ui/desktopUi.ts` are the app's
-  side. `.github/workflows/windows-app.yml` builds the installer on Windows after every successful deploy of the site
-  (the same, tested app), tests the packaged program, installs it silently with the real installer, starts and checks the
+  side. `.github/workflows/windows-app.yml` builds the installer on Windows (and the Mac app below) after every successful
+  deploy of the site (the same, tested app), tests the packaged program, installs it silently with the real installer, starts and checks the
   installed program and uninstalls it again, and publishes it as a release `v0.1.<run>` with the changes
   since the last one; a deploy that changes neither the app nor the program publishes nothing. Locally:
 
@@ -1215,6 +1215,34 @@ the Windows app uses the laptop's NVIDIA / AMD card by itself. Or
   setting and the DICOM double-click: switched on in Settings, a made-up scan's file opened the way Explorer opens it
   must open the whole scan in the running program – the Windows build runs both before it publishes, and checks that
   the uninstaller removes the registration.
+
+## Mac app (Quick DICOM Planning for Mac)
+
+The same program for macOS 13 or later, published in the same release as the Windows one. On a Mac the website offers
+it – **Get the Mac app** on the start screen, **Settings → Desktop → Mac app**, first in the install instructions, and
+once in a note at the first start – with two downloads:
+
+- **Apple silicon** (M1 and later): `Quick-DICOM-Planning-<version>-mac-arm64.dmg`
+- **Intel**: `Quick-DICOM-Planning-<version>-mac-x64.dmg`
+
+Which one: Apple menu → *About This Mac* – *Chip: Apple M…* or *Processor: Intel*. Open the disk image and drag
+**Quick DICOM Planning** onto **Applications**.
+
+- **The first start of each version:** the app is not signed with a paid Apple certificate, so macOS says that it
+  *could not verify* it. Click **Done**, then Apple menu → *System Settings → Privacy & Security*, scroll down, **Open Anyway**.
+- **Works like the Windows app** (above): offline from the start with both AI models inside, tabs (⌘T, ⌘W, Ctrl+Tab,
+  ⌘1 … 9), Save writes to the same file, closing or quitting (⌘Q) asks when changes are not saved, implant libraries
+  stay imported. New versions are announced, never forced: *Download* fetches the disk image for this Mac's processor;
+  drag it onto Applications again (*Replace*).
+- **Double-click a DICOM file, the whole CBCT opens.** ⚙ Settings → *Mac app* → *Double-clicking a DICOM file opens the
+  whole scan here* makes it macOS' app for `.dcm`, `.dicom` and `.dic` files (and `.ima` where macOS does not take it for
+  audio). Switched off, the app that opened them before does again. macOS may ask once per place (Documents, Desktop …) to
+  allow the folder. `.qdp` projects open in it from the start.
+- **How it is made:** `desktop/mac.cjs` holds what only a Mac needs (menu bar, files from Finder, file types, the offer to
+  move into Applications). The workflow builds each disk image on a Mac with that processor, runs the program's tests
+  there, copies the program from the disk image into Applications, starts it, and opens a made-up scan and a project the
+  way Finder does. Windows and Mac are published together, once all have passed. Locally, on a Mac: `npm run dist:mac` in
+  `desktop/`.
 
 ## Open DICOM files by double-clicking (Windows)
 
@@ -1392,7 +1420,7 @@ static – scans are processed in the visitor's browser and never uploaded.
 | `src/main.ts` | Desktop entry: top bar, window / level, and the redraw that refreshes every panel when the state changes |
 | `src/ui/shell.ts` | The `App` instance, status bar, loading overlay and small HTML helpers shared by all panels |
 | `src/ui/layout.ts`, `src/ui/planLayout.ts` | The two layouts, mode tabs, panel rail and start screen visibility; ② Plan's resizable tiles |
-| `desktop/`, `src/desktop.ts`, `src/ui/desktopUi.ts`, `src/ui/windowsApp.ts` | The Windows app: the Electron program (serving the app, graphics card, files, update look-up), its installer settings and tests; the app's side (Settings section, new-version note) |
+| `desktop/`, `src/desktop.ts`, `src/ui/desktopUi.ts`, `src/ui/windowsApp.ts` | The Windows and Mac app: the Electron program (`desktop/mac.cjs`: what only a Mac needs) (serving the app, graphics card, files, update look-up), its installer settings and tests; the app's side (Settings section, new-version note) |
 | `src/offline.ts`, `src/ui/offlineUi.ts`, `src/ai/modelCache.ts` | Offline use: the build's file list, downloading it into the cache, the AI model's own cache; the Settings section |
 | `src/ui/lazy.ts`, `src/ui/waxLoad.ts`, `src/views/waxEditorClass.ts`, `src/viewerRegistry.ts` | Parts loaded when first used: loading note, offline message; the waxup editing and panel; the open mesh viewers (for the SpaceMouse) |
 | `src/ui/files.ts`, `src/ui/save.ts` | Opening scans and projects (Open menu, Recent, drag & drop, files double-clicked in Explorer / Finder), saving and file delivery |

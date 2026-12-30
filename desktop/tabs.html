@@ -27,6 +27,7 @@
 <script>
   const bar = document.getElementById('bar');
   const api = window.qdpTabs;
+  const KEY = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+';
   function render({ tabs, active }) {
     bar.textContent = '';
     for (const t of tabs) {
@@ -47,7 +48,7 @@
       }
       const x = document.createElement('button');
       x.className = 'x';
-      x.title = 'Close the tab (Ctrl+W)';
+      x.title = `Close the tab (${KEY}W)`;
       x.setAttribute('aria-label', 'Close ' + t.title);
       x.textContent = '×';
       x.onclick = (e) => (e.stopPropagation(), api.close(t.id));
@@ -61,7 +62,7 @@
     }
     const add = document.createElement('button');
     add.id = 'add';
-    add.title = 'New tab (Ctrl+T)';
+    add.title = `New tab (${KEY}T)`;
     add.setAttribute('aria-label', 'New tab');
     add.textContent = '+';
     add.onclick = () => api.add();

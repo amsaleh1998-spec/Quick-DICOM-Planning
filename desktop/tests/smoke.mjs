@@ -119,6 +119,62 @@ try {
       console.log('DICOM files switched off again');
     }
   }
+  if (process.platform === 'darwin') {
+    const { makeTestSeries } = await import(new URL('../../scripts/make-test-dicom.mjs', import.meta.url).href);
+    const tabs = () => ctx.pages().filter((p) => p.url().startsWith('app://') && !p.url().includes('__tabs'));
+    const shots = new URL('../test-results/', import.meta.url).pathname;
+    mkdirSync(shots, { recursive: true });
+    const status = () => page.evaluate(() => window.qdpDesktop.dicomStatus());
+    // DICOM files: switched on in Settings
+    console.log(`before: ${JSON.stringify(await status())}`);
+    await page.click('#btn-settings');
+    await page.waitForSelector('#winapp-dicom-row:not(.hidden)', { timeout: 20_000 });
+    await page.click('#winapp-dicom');
+    await page.waitForFunction(() => !document.getElementById('winapp-dicom').disabled, null, { timeout: 30_000 });
+    console.log(`DICOM files: ${await page.textContent('#winapp-dicom-status')}`);
+    console.log(`  status: ${JSON.stringify(await status())}`);
+    if (!(await status()).isDefault) fail('macOS does not open .dcm files with the program');
+    await page.screenshot({ path: join(shots, 'settings.png') });
+    await page.keyboard.press('Escape');
+
+    // a made-up scan's file opened as Finder opens it: the whole folder opens in the running program
+    const scan = join(data, 'Exported scan');
+    mkdirSync(scan, { recursive: true });
+    const files = makeTestSeries({ slices: 30 }).map((f) => (writeFileSync(join(scan, f.name), f.data), join(scan, f.name)));
+    writeFileSync(join(scan, 'Read me.txt'), 'exported by a scanner');
+    await page.evaluate(() => (window.app.vol.marked = true));
+    execFileSync('open', [files[12]], { stdio: 'inherit' });
+    await page.waitForFunction(() => window.app.vol && !window.app.vol.marked, null, { timeout: 90_000 });
+    const nz = await page.evaluate(() => window.app.vol.nz);
+    console.log(`double-clicked ${files[12]}: ${nz} slices open`);
+    if (nz !== 30) fail(`expected the whole scan (30 slices), got ${nz}`);
+    if (tabs().length !== 1) fail(`${tabs().length} tabs (the demo was open: the scan should have opened in its tab)`);
+
+    // a project opened the same way: in a tab of its own, saved to its file again
+    await page.evaluate(() => (window.showSaveFilePicker = undefined));
+    const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), page.click('#btn-save-project')]);
+    const project = join(data, 'plan.qdp');
+    await dl.saveAs(project);
+    execFileSync('open', [project], { stdio: 'inherit' });
+    for (let i = 0; i < 60 && tabs().length < 2; i++) await sleep(500);
+    const other = tabs().find((p) => p !== page);
+    if (!other) throw new Error('the project did not open in a tab of its own');
+    await other.waitForFunction(() => !!window.app?.vol && !!window.app.projectPath, null, { timeout: 60_000 });
+    console.log(`double-clicked ${project}: open in a new tab, saves to ${await other.evaluate(() => window.app.projectPath)}`);
+    await sleep(1500);
+    try {
+      execFileSync('screencapture', ['-x', join(shots, 'mac-window.png')], { timeout: 20_000 });
+    } catch (e) {
+      console.warn('no picture of the screen:', e.message);
+    }
+
+    // switched off: what opened them before does again
+    await page.click('#btn-settings');
+    await page.waitForFunction(() => document.getElementById('winapp-dicom').checked, null, { timeout: 20_000 });
+    await page.click('#winapp-dicom');
+    await page.waitForFunction(() => /^Off/.test(document.getElementById('winapp-dicom-status')?.textContent ?? ''), null, { timeout: 30_000 });
+    console.log(`DICOM files switched off again: ${JSON.stringify(await status())}`);
+  }
 } catch (e) {
   fail(e instanceof Error ? e.message : String(e));
 } finally {

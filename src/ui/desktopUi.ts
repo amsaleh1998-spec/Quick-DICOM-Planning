@@ -1,11 +1,11 @@
-// The Windows program: its version in ⚙ Settings, and new versions. It looks for one when it starts
+// The Windows and Mac program: its version in ⚙ Settings, and new versions. It looks for one when it starts
 // (and every 12 hours while it runs) unless that is switched off, and only tells the user: a note
 // with Download (the installer opens in their browser) and Later; a dot on the Settings button while
 // a newer version is there. Nothing is downloaded or installed by the app itself. Also: whether a
-// double-clicked DICOM file opens here with its whole folder (the user's choice; Windows only).
+// double-clicked DICOM file opens here with its whole folder (the user's choice).
 
 import { closePopovers } from './popover';
-import { DicomStatus, UpdateCheck, desktop } from '../desktop';
+import { DESKTOP_MAC, DicomStatus, UpdateCheck, desktop } from '../desktop';
 import { $, setStatus } from './shell';
 
 const AUTO_KEY = 'qdp.desktopAutoUpdate';
@@ -41,7 +41,11 @@ async function download(u: UpdateCheck) {
   if (!url || !desktop) return;
   try {
     await desktop.openExternal(url);
-    setStatus(`Version ${u.latest} is downloading in your browser. Close this app, then run the installer – your settings, libraries and projects are kept.`);
+    setStatus(
+      DESKTOP_MAC
+        ? `Version ${u.latest} is downloading in your browser. Quit this app (⌘Q), open the .dmg and drag it onto Applications (Replace) – your settings, libraries and projects are kept.`
+        : `Version ${u.latest} is downloading in your browser. Close this app, then run the installer – your settings, libraries and projects are kept.`,
+    );
   } catch {
     setStatus('Could not open your browser for the download.', true);
   }
@@ -100,9 +104,9 @@ function render() {
   gpu ??= graphicsCard();
   const card = $('winapp-gpu');
   card.textContent = gpu
-    ? `Graphics card: ${gpu}.${integrated(gpu) ? ' If this computer also has an NVIDIA or AMD card: Windows Settings → System → Display → Graphics → Quick DICOM Planning → High performance, then start the app again.' : ''}`
-    : 'Graphics card: none available to the app (3D drawing is off) – update the graphics driver.';
-  card.classList.toggle('warn', !gpu || integrated(gpu));
+    ? `Graphics card: ${gpu}.${integrated(gpu) && !DESKTOP_MAC ? ' If this computer also has an NVIDIA or AMD card: Windows Settings → System → Display → Graphics → Quick DICOM Planning → High performance, then start the app again.' : ''}`
+    : `Graphics card: none available to the app (3D drawing is off)${DESKTOP_MAC ? '' : ' – update the graphics driver'}.`;
+  card.classList.toggle('warn', !gpu || (integrated(gpu) && !DESKTOP_MAC));
   const status = $('winapp-status');
   const upd = $('winapp-update');
   status.textContent = `Version ${version} · everything is installed on this computer: it works without a network.`;
@@ -111,7 +115,7 @@ function render() {
   $('btn-winapp-download').classList.toggle('hidden', !last?.available);
   if (!last) upd.textContent = autoCheck() ? 'Looking for a new version…' : 'Not looking for new versions by itself.';
   else if (!last.ok) upd.textContent = `Could not look for a new version: ${last.error}.`;
-  else if (last.available) upd.textContent = `Version ${last.latest} is available${last.published ? ` (published ${day(last.published)})` : ''}. Download it and run the installer when it suits you.`;
+  else if (last.available) upd.textContent = `Version ${last.latest} is available${last.published ? ` (published ${day(last.published)})` : ''}. Download it and ${DESKTOP_MAC ? 'put it into Applications' : 'run the installer'} when it suits you.`;
   else upd.textContent = `This is the latest version (checked ${new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}).`;
 }
 
@@ -132,7 +136,7 @@ export async function checkNow(asked = false): Promise<UpdateCheck | null> {
   return last;
 }
 
-// ---- DICOM files: a double-click opens the whole scan (Windows) ----
+// ---- DICOM files: a double-click opens the whole scan ----
 
 let dicom: DicomStatus | null = null;
 let dicomAsked = false;
@@ -147,7 +151,11 @@ function renderDicom() {
   const waiting = !!dicom.registered && !dicom.isDefault;
   $('btn-winapp-dicom-ask').classList.toggle('hidden', !waiting);
   st.classList.toggle('warn', waiting && !dicomAsked);
-  if (!dicom.registered) st.textContent = 'Off. Switch it on to open a CBCT by double-clicking any of its files.';
+  if (DESKTOP_MAC) {
+    st.textContent = dicom.registered
+      ? 'On: double-click any .dcm file of a scan in Finder – the whole folder opens here. macOS may ask once to allow a folder (Documents, Desktop …): Allow.'
+      : `Off${dicom.other ? ` – macOS opens .dcm files with ${dicom.other}` : ''}. Switch it on to open a CBCT by double-clicking any of its files.`;
+  } else if (!dicom.registered) st.textContent = 'Off. Switch it on to open a CBCT by double-clicking any of its files.';
   else if (dicom.isDefault) st.textContent = 'On: double-click any .dcm file of a scan in Explorer – the whole folder opens here.';
   else if (dicomAsked)
     st.textContent = 'Windows now asks which app opens .dcm files: choose Quick DICOM Planning and tick “Always use this app”.';
@@ -174,13 +182,14 @@ async function setDicom(on: boolean) {
     const r = await desktop.setDicom(on);
     dicomAsked = !!r.asked;
     dicom = r;
+    if (on && DESKTOP_MAC && !r.isDefault) return void setStatus('macOS did not change it: in Finder select a .dcm file → File → Get Info → Open with → Quick DICOM Planning → Change All…', true);
     setStatus(on ? (r.isDefault ? 'DICOM files now open here with a double-click (the whole scan).' : 'Set up – choose Quick DICOM Planning in the window Windows shows.') : 'DICOM files no longer open here with a double-click.');
   } catch {
     setStatus('Could not change how DICOM files open.', true);
   } finally {
     box.disabled = false;
+    renderDicom();
   }
-  renderDicom();
 }
 
 export async function initDesktop() {
@@ -196,6 +205,11 @@ export async function initDesktop() {
   const info = await desktop.info();
   version = info.version;
   $('settings-winapp').classList.remove('hidden');
+  if (DESKTOP_MAC) {
+    $('winapp-title').textContent = 'Mac app';
+    newTab.querySelector('.kbd')!.textContent = '⌘T';
+    $('winapp-dicom').parentElement!.title = '.dcm, .dicom, .dic and .ima files';
+  }
   const box = $<HTMLInputElement>('winapp-auto');
   box.checked = autoCheck();
   box.onchange = () => {
