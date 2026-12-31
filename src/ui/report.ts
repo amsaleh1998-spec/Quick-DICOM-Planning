@@ -124,6 +124,7 @@ export function implantSections(imp: Implant): { title: string; rows: [string, s
                 ['Angulation', `${ab.angle}°`],
                 ['Gingival height', mm(ab.gingivalHeight, 1)],
                 ['Rotation (0° = buccal)', `${ab.rotation}°`],
+                ...(app.hexFollowsAbutment(imp) ? [['Implant hex', 'Place it turned to match the planned multi-unit direction: the plan depends on it']] : []),
               ] as [string, string][])
             : ([
                 ['Type', `Generic MUA, ${ab.angle ? `angled ${ab.angle}°` : 'straight 0°'}`],

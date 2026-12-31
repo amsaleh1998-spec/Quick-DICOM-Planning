@@ -1,7 +1,7 @@
 import { Timeline } from './timeline';
 import { ArchCurve } from './curve';
 import { Cylinder, GuideTube, Implant, LibAbutmentPlacement, MUA_ANGLES, PIN_DEFAULT, SLEEVE_TUBE_WALL, TUBE_DEFAULT, apexOf, createImplant, tubeEnds, implantParts, platformOf, setApicalDiameter, setImplantAxis, setImplantLength } from './implant';
-import { LibMesh, MeshFrame, abutmentsFor, anySleeve, findAbutment, findModel, findPin, findSleeve, libraryShape, meshInFrame, meshOf, meshRadius, pinSleeveId, sleevesFor } from './implantLibrary';
+import { LibMesh, MeshFrame, abutmentLeans, abutmentsFor, anySleeve, findAbutment, findModel, findPin, findSleeve, implantFrame, libraryShape, meshOf, meshRadius, meshWorld, pinSleeveId, sleevesFor } from './implantLibrary';
 import {
   Frame,
   Vec2,
@@ -1414,8 +1414,23 @@ export class App {
     const Tp = cross(up, T);
     const d = f.abutment.axis.d;
     const hl = Math.hypot(d[0], d[1]);
-    const [hx, hy] = hl > 0.02 ? [d[0] / hl, d[1] / hl] : [1, 0];
+    const [hx, hy] = abutmentLeans(f.abutment) ? [d[0] / hl, d[1] / hl] : [1, 0];
     return { id: ab.lib.id, o: platformOf(imp), e1: sub(scale(T, hx), scale(Tp, hy)), e2: add(scale(T, hy), scale(Tp, hx)), e3: up };
+  }
+
+  /** The implant's hex follows its abutment: a library abutment that leans (and is in the library here). */
+  hexFollowsAbutment(imp: Implant): boolean {
+    const f = imp.abutment?.lib ? findAbutment(imp.abutment.lib.id) : null;
+    return !!f && abutmentLeans(f.abutment);
+  }
+
+  /**
+   * The implant's mesh frame in the world, the same for every view and export. A library abutment is
+   * stored seated in its implants' connection, so with one that leans the implant is drawn in the
+   * abutment's frame: it turns with it, also while the abutment is hidden. Otherwise its own frame.
+   */
+  implantMeshFrame(imp: Implant): MeshFrame {
+    return (this.hexFollowsAbutment(imp) && this.abutmentFrame(imp)) || implantFrame(platformOf(imp), imp.axis);
   }
 
   /** Where a library abutment sits, for its outline and prosthetic axis (null: not a library one here). */
@@ -1433,7 +1448,7 @@ export class App {
     if (imp.hidden || imp.abutmentHidden) return null;
     const fr = this.abutmentFrame(imp);
     const m = fr ? meshOf(fr.id) : null;
-    return fr && m ? { pos: meshInFrame(imp.abutment!, m, fr), idx: m.idx, mesh: m } : null;
+    return fr && m ? { pos: meshWorld(imp.abutment!, m, fr), idx: m.idx, mesh: m } : null;
   }
 
   // ---- guide tubes (surgical guide) ---------------------------------------------

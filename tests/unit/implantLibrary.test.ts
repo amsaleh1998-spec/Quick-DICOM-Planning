@@ -3,7 +3,7 @@
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { makeTestImplantLibrary } from '../../scripts/make-test-implant-library.mjs';
-import { ImplantIndex, findModel, meshWorld, modelId, nearestSize, parseSystem, setImplantIndex } from '../../src/implantLibrary';
+import { ImplantIndex, findModel, implantFrame, meshWorld, modelId, nearestSize, parseSystem, setImplantIndex } from '../../src/implantLibrary';
 import { createImplant, implantParts, platformOf } from '../../src/implant';
 import { readZip } from '../../src/zip';
 
@@ -75,7 +75,7 @@ describe('implant library file', () => {
     const m = meshes(tx.file).get(id)!;
     const imp = createImplant([10, 20, 30], [0, 0, -1], z.dia, z.len);
     imp.lib = { id, top: z.top };
-    const w = meshWorld(imp, m, platformOf(imp), imp.axis);
+    const w = meshWorld(imp, m, implantFrame(platformOf(imp), imp.axis));
     let lowest = Infinity;
     for (let i = 2; i < w.length; i += 3) lowest = Math.min(lowest, w[i]);
     expect(lowest).toBeCloseTo(platformOf(imp)[2] - z.len, 1);

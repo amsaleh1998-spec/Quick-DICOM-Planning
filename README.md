@@ -525,7 +525,9 @@ and the size: the implant keeps its platform where it is and takes the model's s
   (from where its screw channel opens, along its direction, dragged in 3D like the generic one), angles between
   implants, STL export (its mesh, named after it), the PDF report, projects and undo. Changing the implant to a size the
   abutment does not fit turns it into a generic MUA of its angulation and height. A plan opened without the library
-  keeps the abutment by name and draws it as such a generic MUA, as implants are drawn as generic ones.
+  keeps the abutment by name and draws it as such a generic MUA, as implants are drawn as generic ones. With an angled
+  library abutment the implant's mesh turns with it (in every view and in the STL), so that the abutment stays seated in
+  the implant's hex; the PDF report then says that the implant has to be placed with its hex turned that way.
 - Nerve distances, hit testing and the see-through view use a cone that encloses the implant's part in bone.
 - STL export writes the implant's mesh (and a library abutment's). Projects remember the model.
 

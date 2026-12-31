@@ -16,7 +16,7 @@ import { BRICK, VolumeTexture, makeVolumeTexture } from '../volumeTexture';
 import { Pt, UI_FONT, View, drawLabel } from './View';
 import { Reorient3d } from './reorient3d';
 import { ImplantEditor } from './implantEdit';
-import { Implant, implantParts, platformOf } from '../implant';
+import { Implant, implantParts } from '../implant';
 import { vertexNormals } from '../meshio';
 import { zoneMesh } from '../safety';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
@@ -572,8 +572,8 @@ export class View3D extends View {
   private zoneDepthRb: WebGLRenderbuffer | null = null;
   private zoneFboSize = '';
   private uploaded = new WeakMap<object, string>();
-  /** the world vertices a library abutment's GPU mesh was made from (new ones: uploaded again) */
-  private uploadedAb = new WeakMap<object, Float32Array>();
+  /** the world vertices a library implant's, abutment's … GPU mesh was made from (new ones: uploaded again) */
+  private uploadedPos = new WeakMap<object, Float32Array>();
   /** tooth whose part highlight is in its vertex colours, and which part */
   private partColored = new WeakMap<WaxTooth, string>();
   private segTabTex: WebGLTexture | null = null;
@@ -1791,12 +1791,10 @@ export class View3D extends View {
     const mvp = viewProjection(camPos, this.right, this.up, this.fwd, FOV, W / Math.max(1, H), SCAN_NEAR, SCAN_FAR);
     for (const imp of libImps) {
       const m = meshOf(imp.lib!.id)!;
-      const p = platformOf(imp);
-      const key = `${imp.lib!.id}|${p.join(',')}|${imp.axis.join(',')}`;
-      if (this.uploaded.get(imp) !== key || !mg.has(imp)) {
-        const pos = meshWorld(imp, m, p, imp.axis);
+      const pos = meshWorld(imp, m, app.implantMeshFrame(imp));
+      if (this.uploadedPos.get(imp) !== pos || !mg.has(imp)) {
         mg.upload(imp, pos, vertexNormals(pos, m.idx), m.idx, null);
-        this.uploaded.set(imp, key);
+        this.uploadedPos.set(imp, pos);
       }
       const col = imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
       mg.draw(imp, mvp, camPos, { color: col, opacity: 1, vertexColors: false });
@@ -1805,9 +1803,9 @@ export class View3D extends View {
     for (const imp of libAbs) {
       const ab = app.abutmentMesh(imp)!;
       const owner = imp.abutment!;
-      if (this.uploadedAb.get(owner) !== ab.pos || !mg.has(owner)) {
+      if (this.uploadedPos.get(owner) !== ab.pos || !mg.has(owner)) {
         mg.upload(owner, ab.pos, vertexNormals(ab.pos, ab.idx), ab.idx, null);
-        this.uploadedAb.set(owner, ab.pos);
+        this.uploadedPos.set(owner, ab.pos);
       }
       mg.draw(owner, mvp, camPos, { color: imp.id === app.selectedId ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR, opacity: 1, vertexColors: false });
     }
@@ -1816,9 +1814,9 @@ export class View3D extends View {
       const sel = imp.id === app.selectedId;
       const draw = (t: { pos: Float32Array; idx: Uint32Array } | null, color: [number, number, number]) => {
         if (!t) return;
-        if (this.uploadedAb.get(t) !== t.pos || !mg.has(t)) {
+        if (this.uploadedPos.get(t) !== t.pos || !mg.has(t)) {
           mg.upload(t, t.pos, vertexNormals(t.pos, t.idx), t.idx, null);
-          this.uploadedAb.set(t, t.pos);
+          this.uploadedPos.set(t, t.pos);
         }
         mg.draw(t, mvp, camPos, { color, opacity: 1, vertexColors: false });
       };
@@ -1923,9 +1921,9 @@ export class View3D extends View {
       items.push({
         opacity: g.opacity,
         draw: () => {
-          if (this.uploadedAb.get(g.m) !== g.m.pos || !mg.has(g.m)) {
+          if (this.uploadedPos.get(g.m) !== g.m.pos || !mg.has(g.m)) {
             mg.upload(g.m, g.m.pos, vertexNormals(g.m.pos, g.m.idx), g.m.idx, null);
-            this.uploadedAb.set(g.m, g.m.pos);
+            this.uploadedPos.set(g.m, g.m.pos);
           }
           mg.draw(g.m, mvp, camPos, { color: g.color, opacity: g.opacity, vertexColors: false });
         },

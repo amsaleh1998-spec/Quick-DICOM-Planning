@@ -4,9 +4,9 @@
 import type { App } from './app';
 import { isToothClass, jawOfClass } from './ai/aiClasses';
 import { formatPatientName } from './dicomMeta';
-import { Implant, implantParts, platformOf, tubeEnds } from './implant';
+import { Implant, implantParts, tubeEnds } from './implant';
 import { hollowCylinder } from './guide/tubeMesh';
-import { meshInFrame, meshOf, meshWorld } from './implantLibrary';
+import { meshOf, meshWorld } from './implantLibrary';
 import { addScaled, fromFrame, Vec3 } from './math';
 import { nervePath } from './nerve';
 import type { CropSpec } from './render';
@@ -120,7 +120,7 @@ function implantSolid(app: App, imp: Implant, kind: 'implant' | 'abutment'): Tri
   // a library implant: its own mesh
   const m = kind === 'implant' && imp.lib ? meshOf(imp.lib.id) : null;
   if (m) {
-    const pos = meshWorld(imp, m, platformOf(imp), imp.axis);
+    const pos = meshWorld(imp, m, app.implantMeshFrame(imp));
     const out = new Float32Array(m.idx.length * 3);
     for (let i = 0; i < m.idx.length; i++) out.set(pos.subarray(m.idx[i] * 3, m.idx[i] * 3 + 3), i * 3);
     return out;
@@ -129,7 +129,7 @@ function implantSolid(app: App, imp: Implant, kind: 'implant' | 'abutment'): Tri
   const fr = kind === 'abutment' ? app.abutmentFrame(imp) : null;
   const am = fr ? meshOf(fr.id) : null;
   if (fr && am) {
-    const pos = meshInFrame(imp.abutment!, am, fr);
+    const pos = meshWorld(imp.abutment!, am, fr);
     const out = new Float32Array(am.idx.length * 3);
     for (let i = 0; i < am.idx.length; i++) out.set(pos.subarray(am.idx[i] * 3, am.idx[i] * 3 + 3), i * 3);
     return out;

@@ -7,7 +7,7 @@
 
 import type { App } from '../app';
 import type { ArchCurve } from '../curve';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Frame, Vec3, addScaled, cross, normalize, scale as scaleV } from '../math';
 import { segmentLoops } from './implantSections';
@@ -78,7 +78,7 @@ export function implantSolids(app: App, imp: Implant, parts: Cylinder[]): Solid[
     if (part.implant !== imp || part.kind === 'prosthetic') continue;
     if (part.kind === 'implant' && imp.lib) {
       const m = meshOf(imp.lib.id);
-      if (m) out.push({ pos: meshWorld(imp, m, platformOf(imp), imp.axis), idx: m.idx, color: partColor(app, part), kind: 'implant' });
+      if (m) out.push({ pos: meshWorld(imp, m, app.implantMeshFrame(imp)), idx: m.idx, color: partColor(app, part), kind: 'implant' });
       else if (libraryShape(imp.lib.id) !== 'pending') out.push({ ...frustum(part), color: partColor(app, part), kind: 'implant' });
       continue;
     }

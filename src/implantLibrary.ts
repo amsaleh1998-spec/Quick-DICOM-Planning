@@ -416,33 +416,6 @@ export function preloadSystems(systems: LibSystem[]) {
   })();
 }
 
-/** Library mesh -> world for an implant: platform at `platform`, apex along `axis`. */
-export function implantFrame(platform: Vec3, axis: Vec3): { o: Vec3; e1: Vec3; e2: Vec3; e3: Vec3 } {
-  const e3 = scale(axis, -1);
-  const e1 = normalize(perpendicular(e3));
-  const e2 = cross(e3, e1);
-  return { o: platform, e1, e2, e3 };
-}
-
-/** World vertices of a library mesh placed at an implant (cached per implant and pose). */
-const worldCache = new WeakMap<object, { key: string; m: LibMesh; pos: Float32Array }>();
-export function meshWorld(owner: object, m: LibMesh, platform: Vec3, axis: Vec3): Float32Array {
-  const key = `${platform.join(',')}|${axis.join(',')}`;
-  const c = worldCache.get(owner);
-  if (c && c.key === key && c.m === m) return c.pos;
-  const { o, e1, e2, e3 } = implantFrame(platform, axis);
-  const p = m.pos;
-  const out = new Float32Array(p.length);
-  for (let i = 0; i < p.length; i += 3) {
-    const x = p[i], y = p[i + 1], z = p[i + 2];
-    out[i] = o[0] + e1[0] * x + e2[0] * y + e3[0] * z;
-    out[i + 1] = o[1] + e1[1] * x + e2[1] * y + e3[1] * z;
-    out[i + 2] = o[2] + e1[2] * x + e2[2] * y + e3[2] * z;
-  }
-  worldCache.set(owner, { key, m, pos: out });
-  return out;
-}
-
 /** A mesh's frame in the world: origin and the images of its x, y and z axes. */
 export interface MeshFrame {
   o: Vec3;
@@ -450,9 +423,20 @@ export interface MeshFrame {
   e2: Vec3;
   e3: Vec3;
 }
-/** World vertices of a library mesh in a given frame (cached per owner and frame) – abutments. */
+/** An implant mesh's own frame: platform at `platform`, apex along `axis`, its turn around the axis arbitrary. */
+export function implantFrame(platform: Vec3, axis: Vec3): MeshFrame {
+  const e3 = scale(axis, -1);
+  const e1 = normalize(perpendicular(e3));
+  const e2 = cross(e3, e1);
+  return { o: platform, e1, e2, e3 };
+}
+
+/** The abutment's head leans: turning the abutment around the implant changes where it points. */
+export const abutmentLeans = (a: LibAbutment) => Math.hypot(a.axis.d[0], a.axis.d[1]) > 0.02;
+
+/** World vertices of a library mesh in a given frame (cached per owner and frame) – implants and abutments. */
 const frameCache = new WeakMap<object, { key: string; m: LibMesh; pos: Float32Array }>();
-export function meshInFrame(owner: object, m: LibMesh, f: MeshFrame): Float32Array {
+export function meshWorld(owner: object, m: LibMesh, f: MeshFrame): Float32Array {
   const key = [f.o, f.e1, f.e2, f.e3].map((v) => v.join(',')).join('|');
   const c = frameCache.get(owner);
   if (c && c.key === key && c.m === m) return c.pos;
