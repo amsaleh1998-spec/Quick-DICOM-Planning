@@ -299,6 +299,60 @@ export function readObj(buf: ArrayBuffer): MeshData {
 
 // ---- helpers -------------------------------------------------------------------------
 
+/**
+ * A mesh for display with its sharp edges kept: each corner's normal is that of the triangles round
+ * its vertex that lie within `angle`° of its own, and a vertex on a sharp edge is there once per side.
+ */
+export function creasedMesh(pos: Float32Array, idx: Uint32Array, angle = 40): { pos: Float32Array; nrm: Float32Array; idx: Uint32Array } {
+  const nt = idx.length / 3, nv = pos.length / 3;
+  // the triangles' normals: with their area (added up at a vertex), and their direction (compared)
+  const area = new Float32Array(nt * 3), dir = new Float32Array(nt * 3);
+  for (let t = 0; t < nt; t++) {
+    const a = idx[t * 3] * 3, b = idx[t * 3 + 1] * 3, c = idx[t * 3 + 2] * 3;
+    const ux = pos[b] - pos[a], uy = pos[b + 1] - pos[a + 1], uz = pos[b + 2] - pos[a + 2];
+    const vx = pos[c] - pos[a], vy = pos[c + 1] - pos[a + 1], vz = pos[c + 2] - pos[a + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    const l = Math.sqrt(x * x + y * y + z * z) || 1;
+    area.set([x, y, z], t * 3);
+    dir.set([x / l, y / l, z / l], t * 3);
+  }
+  // the corners at each vertex
+  const first = new Uint32Array(nv + 1);
+  for (let i = 0; i < idx.length; i++) first[idx[i] + 1]++;
+  for (let v = 0; v < nv; v++) first[v + 1] += first[v];
+  const at = first.slice(0, nv), corners = new Uint32Array(idx.length);
+  for (let i = 0; i < idx.length; i++) corners[at[idx[i]]++] = i;
+  const cos = Math.cos((angle * Math.PI) / 180);
+  const P: number[] = [], N: number[] = [];
+  const out = new Uint32Array(idx.length);
+  for (let v = 0; v < nv; v++) {
+    const own = P.length / 3; // this vertex's copies start here, one per different normal
+    for (let i = first[v]; i < first[v + 1]; i++) {
+      const t = ((corners[i] / 3) | 0) * 3;
+      let x = 0, y = 0, z = 0;
+      for (let j = first[v]; j < first[v + 1]; j++) {
+        const q = ((corners[j] / 3) | 0) * 3;
+        if (q !== t && dir[t] * dir[q] + dir[t + 1] * dir[q + 1] + dir[t + 2] * dir[q + 2] < cos) continue;
+        x += area[q];
+        y += area[q + 1];
+        z += area[q + 2];
+      }
+      const l = Math.sqrt(x * x + y * y + z * z) || 1;
+      x /= l;
+      y /= l;
+      z /= l;
+      let k = own;
+      while (k < P.length / 3 && Math.abs(N[k * 3] - x) + Math.abs(N[k * 3 + 1] - y) + Math.abs(N[k * 3 + 2] - z) > 1e-3) k++;
+      if (k === P.length / 3) {
+        P.push(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+        N.push(x, y, z);
+      }
+      out[corners[i]] = k;
+    }
+  }
+  return { pos: Float32Array.from(P), nrm: Float32Array.from(N), idx: out };
+}
+
 /** Area-weighted vertex normals. */
 export function vertexNormals(pos: Float32Array, idx: Uint32Array): Float32Array {
   const n = new Float32Array(pos.length);

@@ -13,7 +13,7 @@
 // system's implants.
 
 import { Vec3, cross, normalize, perpendicular, scale } from './math';
-import { AbutmentEntry, FORMAT_VERSION, LIBRARY_FORMAT, PinEntry, SleeveEntry, decodeSystem } from './libraryFormat';
+import { AbutmentEntry, FORMAT_VERSION, LIBRARY_FORMAT, PinEntry, PlainMesh, SleeveEntry, openSystem } from './libraryFormat';
 import { isZip, readZip } from './zip';
 
 export interface LibSize {
@@ -216,8 +216,7 @@ export async function removeInstalledLibrary() {
   local = null; // first: nothing reads from it any more
   index = null;
   indexLoading = null;
-  meshes.clear();
-  systemLoads.clear();
+  dropMeshes();
   if (hasCaches()) for (const n of await caches.keys()) if (n.startsWith(STORE_PREFIX)) await caches.delete(n);
   onMeshesLoaded();
 }
@@ -226,8 +225,7 @@ export async function removeInstalledLibrary() {
 function useIndex(ix: ImplantIndex) {
   index = ix;
   indexLoading = Promise.resolve(ix);
-  meshes.clear();
-  systemLoads.clear();
+  dropMeshes();
   failed.clear();
   onMeshesLoaded();
 }
@@ -258,14 +256,32 @@ export function setImplantIndex(ix: ImplantIndex) {
   index = ix;
 }
 
-/** Brand, system and abutment of an abutment id (catalogue loaded). */
-export function findAbutment(id: string): { brand: LibBrand; system: LibSystem; abutment: LibAbutment } | null {
-  if (!index) return null;
-  for (const brand of index.brands)
-    for (const system of brand.systems)
-      for (const abutment of system.abutments ?? []) if (abutmentId(brand.name, system.name, abutment.name) === id) return { brand, system, abutment };
-  return null;
+interface Lookup {
+  models: Map<string, { brand: LibBrand; system: LibSystem; size: LibSize }>;
+  abutments: Map<string, { brand: LibBrand; system: LibSystem; abutment: LibAbutment }>;
+  sleeves: Map<string, { brand: LibBrand; system: LibSystem; sleeve: LibSleeve }>;
 }
+/** A catalogue's entries by id (asked for many times a frame, and a library can hold thousands). */
+const lookups = new WeakMap<ImplantIndex, Lookup>();
+function lookup(): Lookup | null {
+  if (!index) return null;
+  let l = lookups.get(index);
+  if (!l) {
+    l = { models: new Map(), abutments: new Map(), sleeves: new Map() };
+    const add = <T>(m: Map<string, T>, id: string, v: T) => void (m.has(id) || m.set(id, v)); // (the first of a name)
+    for (const brand of index.brands)
+      for (const system of brand.systems) {
+        for (const size of system.sizes) add(l.models, modelId(brand.name, system.name, size.label), { brand, system, size });
+        for (const abutment of system.abutments ?? []) add(l.abutments, abutmentId(brand.name, system.name, abutment.name), { brand, system, abutment });
+        for (const sleeve of system.sleeves ?? []) add(l.sleeves, sleeveId(brand.name, system.name, sleeve.name), { brand, system, sleeve });
+      }
+    lookups.set(index, l);
+  }
+  return l;
+}
+
+/** Brand, system and abutment of an abutment id (catalogue loaded). */
+export const findAbutment = (id: string) => lookup()?.abutments.get(id) ?? null;
 
 /** The library abutments that fit an implant model (its system's, for all its sizes or its own). */
 export function abutmentsFor(modelIdOf: string): { id: string; abutment: LibAbutment }[] {
@@ -277,13 +293,7 @@ export function abutmentsFor(modelIdOf: string): { id: string; abutment: LibAbut
 }
 
 /** Brand, system and sleeve of a sleeve id (catalogue loaded). */
-export function findSleeve(id: string): { brand: LibBrand; system: LibSystem; sleeve: LibSleeve } | null {
-  if (!index) return null;
-  for (const brand of index.brands)
-    for (const system of brand.systems)
-      for (const sleeve of system.sleeves ?? []) if (sleeveId(brand.name, system.name, sleeve.name) === id) return { brand, system, sleeve };
-  return null;
-}
+export const findSleeve = (id: string) => lookup()?.sleeves.get(id) ?? null;
 
 /** A pin's id: "Range / pin: name"; its sleeve's: "Range / pin: name / sleeve". */
 export const pinId = (brand: string, name: string) => `${brand} / pin: ${name}`;
@@ -323,37 +333,76 @@ export function sleevesFor(modelIdOf: string): { id: string; sleeve: LibSleeve }
 }
 
 /** Brand, system and size of a model id (catalogue loaded). */
-export function findModel(id: string): { brand: LibBrand; system: LibSystem; size: LibSize } | null {
-  if (!index) return null;
-  for (const brand of index.brands)
-    for (const system of brand.systems)
-      for (const size of system.sizes) if (modelId(brand.name, system.name, size.label) === id) return { brand, system, size };
-  return null;
-}
+export const findModel = (id: string) => lookup()?.models.get(id) ?? null;
 
 // ---- meshes -----------------------------------------------------------------------------------
 
-const meshes = new Map<string, LibMesh>();
+/** Meshes in use or used lately, unpacked. */
+const meshes = new Map<string, { mesh: LibMesh; used: number }>();
+/** Loaded systems, by file: their meshes still packed (used last at the end). */
+const packed = new Map<string, { bytes: number; unpack: Map<string, () => LibMesh> }>();
+/** Memory kept for packed systems and for unpacked meshes: over it, those unused for longest go (and load again when needed). */
+const lowMemory = typeof navigator !== 'undefined' && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 8;
+const PACKED_BYTES = lowMemory ? 80e6 : 200e6;
+const MESH_BYTES = lowMemory ? 60e6 : 150e6;
+const packedBytes = () => [...packed.values()].reduce((s, p) => s + p.bytes, 0);
+const meshBytes = (m: LibMesh) => m.pos.byteLength + m.idx.byteLength;
+
+function dropMeshes() {
+  meshes.clear();
+  packed.clear();
+  systemLoads.clear();
+}
+
+/** Keep a loaded system; older ones go when it is too much. */
+function keepSystem(file: string, bytes: number, unpack: Map<string, () => LibMesh>) {
+  packed.delete(file);
+  packed.set(file, { bytes, unpack });
+  for (const f of [...packed.keys()]) {
+    if (f === file || packedBytes() <= PACKED_BYTES) break;
+    packed.delete(f);
+    systemLoads.delete(f);
+  }
+}
+
+/** A mesh of a loaded system, unpacked now (null: its system is not loaded). */
+function unpackMesh(file: string, id: string): LibMesh | null {
+  const s = packed.get(file);
+  const mesh = s?.unpack.get(id)?.();
+  if (!s || !mesh) return null;
+  packed.delete(file); // (used last)
+  packed.set(file, s);
+  meshes.set(id, { mesh, used: performance.now() });
+  let total = 0;
+  for (const m of meshes.values()) total += meshBytes(m.mesh);
+  for (const [k, m] of [...meshes].sort((a, b) => a[1].used - b[1].used)) {
+    if (total <= MESH_BYTES || k === id) break;
+    meshes.delete(k);
+    total -= meshBytes(m.mesh);
+  }
+  return mesh;
+}
 const systemLoads = new Map<string, Promise<void>>();
 /** Systems whose file could not be loaded, and when (retried after a while). */
 const failed = new Map<string, number>();
 const RETRY_MS = 15_000;
 
 /**
- * Parse a system file (the decompressed binary) into meshes by id, in the platform frame: its
- * implant sizes (model ids) and, format version 2, its abutments (abutment ids).
+ * The meshes of a system file (the decompressed binary) by id, each unpacked when asked for, in the
+ * platform frame: its implant sizes (model ids) and, from format version 2, its abutments (abutment ids).
  */
-export function parseSystem(buf: ArrayBuffer): Map<string, LibMesh> {
-  const d = decodeSystem(buf);
-  const out = new Map<string, LibMesh>();
-  for (const s of d.sizes) {
-    const pos = s.mesh.pos;
-    for (let i = 2; i < pos.length; i += 3) pos[i] -= s.entry.zp;
-    out.set(modelId(d.brand, d.system, s.entry.label), { pos, idx: Uint32Array.from(s.mesh.idx) });
-  }
-  for (const a of d.abutments) out.set(abutmentId(d.brand, d.system, a.entry.name), { pos: a.mesh.pos, idx: Uint32Array.from(a.mesh.idx) });
+export function parseSystem(buf: ArrayBuffer): Map<string, () => LibMesh> {
+  const d = openSystem(buf);
+  const out = new Map<string, () => LibMesh>();
+  const plain = (unpack: () => PlainMesh, zp = 0) => (): LibMesh => {
+    const { pos, idx } = unpack();
+    for (let i = 2; i < pos.length; i += 3) pos[i] -= zp;
+    return { pos: pos as Float32Array, idx: Uint32Array.from(idx) };
+  };
+  for (const s of d.sizes) out.set(modelId(d.brand, d.system, s.entry.label), plain(s.unpack, s.entry.zp));
+  for (const a of d.abutments) out.set(abutmentId(d.brand, d.system, a.entry.name), plain(a.unpack));
   // sleeves with a shape (in their own frame: axis z, bottom at z = 0)
-  for (const v of d.sleeves) if (v.mesh) out.set(sleeveId(d.brand, d.system, v.entry.name), { pos: v.mesh.pos, idx: Uint32Array.from(v.mesh.idx) });
+  for (const v of d.sleeves) if (v.unpack) out.set(sleeveId(d.brand, d.system, v.entry.name), plain(v.unpack));
   return out;
 }
 
@@ -373,7 +422,8 @@ export function loadSystem(system: LibSystem): Promise<void> {
       return inflate(await r.arrayBuffer());
     })()
       .then((buf) => {
-        for (const [id, m] of parseSystem(buf)) meshes.set(id, m);
+        if (systemLoads.get(system.file) !== p) return; // another library was imported meanwhile
+        keepSystem(system.file, buf.byteLength, parseSystem(buf));
         onMeshesLoaded();
       })
       .catch((e) => {
@@ -391,8 +441,13 @@ export function loadSystem(system: LibSystem): Promise<void> {
 /** The mesh of a model or abutment if loaded; otherwise starts loading it (and returns null for now). */
 export function meshOf(id: string): LibMesh | null {
   const m = meshes.get(id);
-  if (m) return m;
+  if (m) {
+    m.used = performance.now();
+    return m.mesh;
+  }
   const f = findModel(id) ?? findAbutment(id) ?? findSleeve(id);
+  const now = f && unpackMesh(f.system.file, id);
+  if (now) return now;
   if (f && performance.now() - (failed.get(f.system.file) ?? -Infinity) > RETRY_MS) void loadSystem(f.system).catch(() => {});
   return null;
 }
@@ -409,38 +464,14 @@ export function libraryShape(id: string): 'mesh' | 'pending' | 'none' {
   return performance.now() - (failed.get(f.system.file) ?? -Infinity) > RETRY_MS ? 'pending' : 'none';
 }
 
-/** Start loading these systems' meshes in the background (switching between them is then instant). */
+/** Load these systems in the background, as far as they fit in memory (switching between them is then instant). */
 export function preloadSystems(systems: LibSystem[]) {
   void (async () => {
-    for (const s of systems) await loadSystem(s).catch(() => {});
+    for (const s of systems) {
+      if (packedBytes() > PACKED_BYTES * 0.6) return;
+      await loadSystem(s).catch(() => {});
+    }
   })();
-}
-
-/** Library mesh -> world for an implant: platform at `platform`, apex along `axis`. */
-export function implantFrame(platform: Vec3, axis: Vec3): { o: Vec3; e1: Vec3; e2: Vec3; e3: Vec3 } {
-  const e3 = scale(axis, -1);
-  const e1 = normalize(perpendicular(e3));
-  const e2 = cross(e3, e1);
-  return { o: platform, e1, e2, e3 };
-}
-
-/** World vertices of a library mesh placed at an implant (cached per implant and pose). */
-const worldCache = new WeakMap<object, { key: string; m: LibMesh; pos: Float32Array }>();
-export function meshWorld(owner: object, m: LibMesh, platform: Vec3, axis: Vec3): Float32Array {
-  const key = `${platform.join(',')}|${axis.join(',')}`;
-  const c = worldCache.get(owner);
-  if (c && c.key === key && c.m === m) return c.pos;
-  const { o, e1, e2, e3 } = implantFrame(platform, axis);
-  const p = m.pos;
-  const out = new Float32Array(p.length);
-  for (let i = 0; i < p.length; i += 3) {
-    const x = p[i], y = p[i + 1], z = p[i + 2];
-    out[i] = o[0] + e1[0] * x + e2[0] * y + e3[0] * z;
-    out[i + 1] = o[1] + e1[1] * x + e2[1] * y + e3[1] * z;
-    out[i + 2] = o[2] + e1[2] * x + e2[2] * y + e3[2] * z;
-  }
-  worldCache.set(owner, { key, m, pos: out });
-  return out;
 }
 
 /** A mesh's frame in the world: origin and the images of its x, y and z axes. */
@@ -450,9 +481,20 @@ export interface MeshFrame {
   e2: Vec3;
   e3: Vec3;
 }
-/** World vertices of a library mesh in a given frame (cached per owner and frame) – abutments. */
+/** An implant mesh's own frame: platform at `platform`, apex along `axis`, its turn around the axis arbitrary. */
+export function implantFrame(platform: Vec3, axis: Vec3): MeshFrame {
+  const e3 = scale(axis, -1);
+  const e1 = normalize(perpendicular(e3));
+  const e2 = cross(e3, e1);
+  return { o: platform, e1, e2, e3 };
+}
+
+/** The abutment's head leans: turning the abutment around the implant changes where it points. */
+export const abutmentLeans = (a: LibAbutment) => Math.hypot(a.axis.d[0], a.axis.d[1]) > 0.02;
+
+/** World vertices of a library mesh in a given frame (cached per owner and frame) – implants and abutments. */
 const frameCache = new WeakMap<object, { key: string; m: LibMesh; pos: Float32Array }>();
-export function meshInFrame(owner: object, m: LibMesh, f: MeshFrame): Float32Array {
+export function meshWorld(owner: object, m: LibMesh, f: MeshFrame): Float32Array {
   const key = [f.o, f.e1, f.e2, f.e3].map((v) => v.join(',')).join('|');
   const c = frameCache.get(owner);
   if (c && c.key === key && c.m === m) return c.pos;
@@ -467,9 +509,14 @@ export function meshInFrame(owner: object, m: LibMesh, f: MeshFrame): Float32Arr
 }
 
 /** Largest distance of a mesh's vertices from its z axis (mm). */
+const radii = new WeakMap<LibMesh, number>();
 export function meshRadius(m: LibMesh): number {
-  let r = 0;
-  for (let i = 0; i < m.pos.length; i += 3) r = Math.max(r, Math.hypot(m.pos[i], m.pos[i + 1]));
+  let r = radii.get(m);
+  if (r === undefined) {
+    r = 0;
+    for (let i = 0; i < m.pos.length; i += 3) r = Math.max(r, m.pos[i] * m.pos[i] + m.pos[i + 1] * m.pos[i + 1]);
+    radii.set(m, (r = Math.sqrt(r)));
+  }
   return r;
 }
 

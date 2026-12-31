@@ -75,7 +75,7 @@ const css = (c: [number, number, number], a: number) => `rgba(${c[0]},${c[1]},${
 /** Library implants and abutments, and guide tubes, cut by a planar slice: filled section with its outline. */
 export function drawPlaneImplants(app: App, o: CanvasRenderingContext2D, center: Vec3, u: Vec3, v: Vec3, scale: number, w: number, h: number) {
   type Item = { imp: Implant; pos: Float32Array; idx: Uint32Array; kind: 'implant' | 'abutment' | 'tube' | 'sleeve' };
-  const items: Item[] = meshedImplants(app).map(({ imp, m }) => ({ imp, pos: meshWorld(imp, m, platformOf(imp), imp.axis), idx: m.idx, kind: 'implant' }));
+  const items: Item[] = meshedImplants(app).map(({ imp, m }) => ({ imp, pos: meshWorld(imp, m, app.implantMeshFrame(imp)), idx: m.idx, kind: 'implant' }));
   for (const imp of app.implants) {
     const ab = app.abutmentMesh(imp);
     if (ab) items.push({ imp, pos: ab.pos, idx: ab.idx, kind: 'abutment' });
@@ -135,8 +135,8 @@ export function drawPlaneGuide(app: App, o: CanvasRenderingContext2D, center: Ve
  * Outline of a library implant seen across the panoramic: for every 0.15 mm along its axis, its
  * extent to either side (`side`: the direction across the axis in the panoramic). World points.
  */
-export function silhouette(imp: Implant, m: LibMesh, side: Vec3): Vec3[] {
-  return silhouetteOf(meshWorld(imp, m, platformOf(imp), imp.axis), imp, side);
+export function silhouette(app: App, imp: Implant, m: LibMesh, side: Vec3): Vec3[] {
+  return silhouetteOf(meshWorld(imp, m, app.implantMeshFrame(imp)), imp, side);
 }
 
 /** The same outline for any mesh at an implant (world vertices) – its library abutment. */

@@ -220,6 +220,17 @@ export function viewProjection(pos: Vec3, right: Vec3, up: Vec3, fwd: Vec3, fovY
   return out;
 }
 
+/** The camera for a mesh in its own coordinates, placed in the world by a frame (origin and axes, no scaling): matrix and eye. */
+export function placed(mvp: Float32Array, eye: Vec3, f: { o: Vec3; e1: Vec3; e2: Vec3; e3: Vec3 }): { mvp: Float32Array; eye: Vec3 } {
+  const out = new Float32Array(16);
+  [f.e1, f.e2, f.e3, f.o].forEach((v, c) => {
+    for (let r = 0; r < 4; r++) out[c * 4 + r] = mvp[r] * v[0] + mvp[4 + r] * v[1] + mvp[8 + r] * v[2] + (c === 3 ? mvp[12 + r] : 0);
+  });
+  const d = [eye[0] - f.o[0], eye[1] - f.o[1], eye[2] - f.o[2]];
+  const along = (e: Vec3) => d[0] * e[0] + d[1] * e[1] + d[2] * e[2];
+  return { mvp: out, eye: [along(f.e1), along(f.e2), along(f.e3)] };
+}
+
 /** Orthographic-free picking: ray through a pixel of a perspective camera. */
 export function pixelRay(px: number, py: number, w: number, h: number, pos: Vec3, right: Vec3, up: Vec3, fwd: Vec3, fovY: number): { o: Vec3; d: Vec3 } {
   const t = Math.tan(fovY / 2);

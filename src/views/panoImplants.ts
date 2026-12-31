@@ -7,7 +7,7 @@
 
 import type { App } from '../app';
 import type { ArchCurve } from '../curve';
-import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR, platformOf } from '../implant';
+import { ABUTMENT_COLOR, ABUTMENT_SELECTED_COLOR, Cylinder, IMPLANT_COLOR, IMPLANT_SELECTED_COLOR, Implant, PIN_COLOR, PIN_SELECTED_COLOR, PROSTHETIC_COLOR, SLEEVE_COLOR, SLEEVE_SELECTED_COLOR, TUBE_COLOR, TUBE_SELECTED_COLOR } from '../implant';
 import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
 import { Frame, Vec3, addScaled, cross, normalize, scale as scaleV } from '../math';
 import { segmentLoops } from './implantSections';
@@ -78,7 +78,7 @@ export function implantSolids(app: App, imp: Implant, parts: Cylinder[]): Solid[
     if (part.implant !== imp || part.kind === 'prosthetic') continue;
     if (part.kind === 'implant' && imp.lib) {
       const m = meshOf(imp.lib.id);
-      if (m) out.push({ pos: meshWorld(imp, m, platformOf(imp), imp.axis), idx: m.idx, color: partColor(app, part), kind: 'implant' });
+      if (m) out.push({ pos: meshWorld(imp, m, app.implantMeshFrame(imp)), idx: m.idx, color: partColor(app, part), kind: 'implant' });
       else if (libraryShape(imp.lib.id) !== 'pending') out.push({ ...frustum(part), color: partColor(app, part), kind: 'implant' });
       continue;
     }
@@ -339,6 +339,12 @@ class SpriteRenderer {
   }
 }
 
+/** The picture of each implant as drawn last: drawn again only when the implant, its colours or the size changed. */
+const sprites = new WeakMap<Implant, { solids: Solid[]; view: string; img: HTMLCanvasElement }>();
+/** Pictures larger than this (px across) are not kept. */
+const MAX_KEPT_SPRITE = 1200;
+const sameSolids = (a: Solid[], b: Solid[]) => a.length === b.length && a.every((s, i) => s.pos === b[i].pos && s.idx === b[i].idx && s.color.every((c, k) => c === b[i].color[k]));
+
 let renderer: SpriteRenderer | null | undefined;
 function getRenderer(): SpriteRenderer | null {
   if (renderer === undefined) {
@@ -393,7 +399,18 @@ export function drawPanoSolids(
     const up: Vec3 = F[2];
     const sizeCss = (2 * half) / mmPx;
     const px = Math.max(8, Math.min(2048, Math.round(sizeCss * dpr)));
-    const img = r.render(solids, center, right, up, toViewer, (2 * half) / px, px, px, half * 2);
+    const view = [...right, ...up, ...toViewer, px].join(',');
+    const kept = sprites.get(imp);
+    let img = kept && kept.view === view && sameSolids(kept.solids, solids) ? kept.img : null;
+    if (!img) {
+      img = r.render(solids, center, right, up, toViewer, (2 * half) / px, px, px, half * 2);
+      if (px <= MAX_KEPT_SPRITE) {
+        const c = document.createElement('canvas');
+        c.width = c.height = px;
+        c.getContext('2d')!.drawImage(img, 0, 0);
+        sprites.set(imp, { solids, view, img: (img = c) });
+      } else sprites.delete(imp);
+    }
     o.drawImage(img, pc.x - sizeCss / 2, pc.y - sizeCss / 2, sizeCss, sizeCss);
   }
   r.prune(keep);

@@ -1270,7 +1270,7 @@ export class PanoView extends View {
         const cp = app.curve!.at(this.project(imp.center).s);
         const F = app.frame;
         const into: Vec3 = [F[0][0] * cp.n[0] + F[1][0] * cp.n[1], F[0][1] * cp.n[0] + F[1][1] * cp.n[1], F[0][2] * cp.n[0] + F[1][2] * cp.n[1]];
-        silhouette(imp, mesh, sideOf(imp.axis, into)).forEach((w, i) => {
+        silhouette(app, imp, mesh, sideOf(imp.axis, into)).forEach((w, i) => {
           const q = this.project(w);
           if (i) o.lineTo(q.x, q.y);
           else o.moveTo(q.x, q.y);

@@ -356,13 +356,16 @@ export function encodeSystem(
   return out;
 }
 
-/** A system file, decoded: header and meshes (implants still in their file frame, with zp). */
-export function decodeSystem(buf: ArrayBuffer): {
+/**
+ * A system file, opened: its header, and its meshes unpacked when asked for (implants still in their
+ * file frame, with zp). A detailed system holds tens of megabytes of them, and a plan needs a few.
+ */
+export function openSystem(buf: ArrayBuffer): {
   brand: string;
   system: string;
-  sizes: { entry: SizeEntry; mesh: PlainMesh }[];
-  abutments: { entry: AbutmentEntry; mesh: PlainMesh }[];
-  sleeves: { entry: SleeveEntry; mesh: PlainMesh | null }[];
+  sizes: { entry: SizeEntry; unpack: () => PlainMesh }[];
+  abutments: { entry: AbutmentEntry; unpack: () => PlainMesh }[];
+  sleeves: { entry: SleeveEntry; unpack: (() => PlainMesh) | null }[];
 } {
   const dv = new DataView(buf);
   const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
@@ -379,7 +382,12 @@ export function decodeSystem(buf: ArrayBuffer): {
   };
   const base = 12 + hlen;
   const quant = h.quant || QUANT;
-  const unpack = (p: Packed): PlainMesh => {
+  const unpack = (p: Packed) => {
+    // (checked now, not when the mesh is needed)
+    if (base + p.offset + p.nv * 6 + p.nt * 6 > buf.byteLength) throw new Error('An implant library file is incomplete');
+    return () => mesh(p);
+  };
+  const mesh = (p: Packed): PlainMesh => {
     const q = new Int16Array(buf.slice(base + p.offset, base + p.offset + p.nv * 6));
     const pos = new Float32Array(p.nv * 3);
     for (let i = 0; i < pos.length; i++) pos[i] = q[i] / quant;
@@ -393,13 +401,31 @@ export function decodeSystem(buf: ArrayBuffer): {
   return {
     brand: h.brand,
     system: h.system,
-    sizes: h.sizes.map((s) => ({ entry: strip(s) as SizeEntry, mesh: unpack(s) })),
-    abutments: (h.abutments ?? []).map((a) => ({ entry: { ...strip(a), sizes: a.sizes ?? null, angle: a.angle ?? null, gingiva: a.gingiva ?? null } as AbutmentEntry, mesh: unpack(a) })),
+    sizes: h.sizes.map((s) => ({ entry: strip(s) as SizeEntry, unpack: unpack(s) })),
+    abutments: (h.abutments ?? []).map((a) => ({ entry: { ...strip(a), sizes: a.sizes ?? null, angle: a.angle ?? null, gingiva: a.gingiva ?? null } as AbutmentEntry, unpack: unpack(a) })),
     sleeves: (h.sleeves ?? []).map((v) => {
       const { nv, nt, offset, ...rest } = v;
       const entry = { ...rest, sizes: v.sizes ?? null, offsets: v.offsets ?? [], shape: !!v.shape } as SleeveEntry;
-      return { entry, mesh: v.shape && nv !== undefined ? unpack({ nv, nt: nt!, offset: offset! }) : null };
+      return { entry, unpack: v.shape && nv !== undefined ? unpack({ nv, nt: nt!, offset: offset! }) : null };
     }),
+  };
+}
+
+/** A system file, decoded: header and every mesh. */
+export function decodeSystem(buf: ArrayBuffer): {
+  brand: string;
+  system: string;
+  sizes: { entry: SizeEntry; mesh: PlainMesh }[];
+  abutments: { entry: AbutmentEntry; mesh: PlainMesh }[];
+  sleeves: { entry: SleeveEntry; mesh: PlainMesh | null }[];
+} {
+  const s = openSystem(buf);
+  return {
+    brand: s.brand,
+    system: s.system,
+    sizes: s.sizes.map(({ entry, unpack }) => ({ entry, mesh: unpack() })),
+    abutments: s.abutments.map(({ entry, unpack }) => ({ entry, mesh: unpack() })),
+    sleeves: s.sleeves.map(({ entry, unpack }) => ({ entry, mesh: unpack ? unpack() : null })),
   };
 }
 
