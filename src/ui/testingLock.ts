@@ -1,5 +1,5 @@
-// The Testing module: tools that are still under development (the surgical guide designer, the
-// alignment of a jaw without teeth). It stays behind a password until they are ready.
+// The Testing module: tools that are still under development (the surgical guide
+// designer). It stays behind a password until they are ready.
 // This is a gate for unfinished tools, not security – the password is in the page's code.
 // Unlocked, it stays unlocked until the tab is closed (sessionStorage; in memory where that is
 // blocked). While locked nothing in it is reachable: its panel shows the lock screen, the guide
@@ -31,7 +31,7 @@ export function unlockTesting(password: string): boolean {
   return true;
 }
 
-export type TestingTool = 'guide' | 'gingiva';
+export type TestingTool = 'guide';
 
 /** The tool shown in the Testing panel (null: the list of tools). */
 export const testing: { tool: TestingTool | null; onChange: () => void } = { tool: null, onChange: () => {} };

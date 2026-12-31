@@ -612,36 +612,6 @@ once unlocked it stays unlocked until the browser tab is closed. This is a simpl
 security. Inside:
 
 - **Surgical guide** – see [Surgical guide](#surgical-guide).
-- **Align without teeth** – for planning on an upper jaw without teeth, below.
-
-### Align without teeth: gingiva and denture
-
-In a CBCT taken with the mouth open or with cotton rolls, the palate is easy to see but can hardly be segmented. What it
-does have is a sharp edge where the gum meets air, and that is what the scan of the gingiva is laid on:
-
-1. *Add scan files…* (or drop them on the viewer): the scan of the gingiva, the denture (scanned all round, its inside too),
-   the lower jaw and the bite scans. Each gets its place in the list from its file name (`UpperJawScan`,
-   `UpperJawDentureScan`, `LowerJawScan`, `BiteScan` …); change it when the guess is wrong.
-2. *Align*:
-   - the **gingiva** is searched on the gum–air edge beneath the maxilla, from any starting position, then fine-tuned on the
-     grey values. Where the lip or the cheek touches the gum there is no edge, and those parts take no part;
-   - the **denture** is laid on the gingiva by its fitting surface (the intaglio);
-   - the scans ticked under **Follow it** (the lower jaw, the bites) take the denture's position. They must come from the
-     same scanner session as the denture.
-3. The result says how much of each scan lies within 0.5 mm, and *Check in the slices* shows the outlines through the
-   palate. A place that fits only loosely is said so; where nothing fits, nothing is moved.
-
-*Adjust by hand* moves everything together in steps of 0.25 mm and 0.5°, and *Fine-tune on the CBCT* fits the gingiva again
-from where it is – also after placing it roughly with matching points (Scans → *Align…*). *Keep the gingiva where it is*
-places only the denture and what follows it. The alignment is one undo step and is saved in the project.
-
-**No scan of the gingiva?** The denture is enough: with *Gingiva* on *Not scanned* its fitting surface (the intaglio) is laid
-straight on the gum–air edge in the CBCT, and the lower jaw and bites follow it as before. Which side of the denture is the
-fitting surface is found automatically; its inside has to be scanned. This is as exact as the denture fits today – with a
-loose denture, or gums that have changed since it was made, a scan of the gingiva is the better guide.
-
-It is an estimate for planning, **not for a surgical guide**: gums give way, a denture settles in the bite, and the edge of
-the gum in a CBCT is only as sharp as its voxels. It needs air against the palate and the ridge.
 
 ## Surgical guide
 
@@ -962,7 +932,10 @@ the future teeth.
 
 ## Intraoral scans
 
-**Intraoral scans** (Scans panel → *Import…*, or drop the file on the viewer) imports upper/lower jaw scans,
+The Scans panel offers three ways: **Scan with teeth** (below), the [**Dual scan**](#dual-scan-protocol) and
+[**Align without teeth**](#align-without-teeth-gingiva-and-denture).
+
+**Intraoral scans** (Scans panel → *Scan with teeth* → *Import…*, or drop the file on the viewer) imports upper/lower jaw scans,
 antagonists and wax-ups as STL (binary/ASCII), PLY (binary/ASCII, with vertex colours, e.g. TRIOS exports) or OBJ.
 The type is guessed from the file name (upper / lower / wax-up …) and can be changed. Each scan is then placed:
 
@@ -1024,9 +997,43 @@ open case stays as it is):
   there); the threshold is set automatically and the 3D denture **follows the slider live** (a quick preview while
   it moves, full detail when it is let go). Only the largest object is kept (no scanning supports or loose bits),
   inner hollows are filled. Edits made so far are applied again to the new segmentation.
-- *Place in the patient's CBCT* adds it as a scan of type *Denture (dual scan)*, placed by the markers – shown in 3D
+- *Place in the patient's CBCT* adds it as a scan of type *Denture*, placed by the markers – shown in 3D
   and as outlines in every slice, saved with the project and exported with *Export STL* like any scan (and it can be
   refined with *Align…* if needed).
+
+### Align without teeth: gingiva and denture
+
+> An **alternative to the dual scan protocol for quick planning**. The **accuracy is not guaranteed**: check the result in
+> the slices, and do not make a surgical guide from it. **For now only for a fully edentulous upper jaw.**
+
+Scans panel → *Align without teeth* → *Open…* opens the tool in the panel; *‹ Scans* goes back.
+
+In a CBCT taken with the mouth open or with cotton rolls, the palate is easy to see but can hardly be segmented. What it
+does have is a sharp edge where the gum meets air, and that is what the scan of the gingiva is laid on:
+
+1. *Add scan files…* (or drop them on the viewer): the scan of the gingiva, the denture (scanned all round, its inside too),
+   the lower jaw and the bite scans. Each gets its place in the list from its file name (`UpperJawScan`,
+   `UpperJawDentureScan`, `LowerJawScan`, `BiteScan` …); change it when the guess is wrong.
+2. *Align*:
+   - the **gingiva** is searched on the gum–air edge beneath the maxilla, from any starting position, then fine-tuned on the
+     grey values. Where the lip or the cheek touches the gum there is no edge, and those parts take no part;
+   - the **denture** is laid on the gingiva by its fitting surface (the intaglio);
+   - the scans ticked under **Follow it** (the lower jaw, the bites) take the denture's position. They must come from the
+     same scanner session as the denture.
+3. The result says how much of each scan lies within 0.5 mm, and *Check in the slices* shows the outlines through the
+   palate. A place that fits only loosely is said so; where nothing fits, nothing is moved.
+
+*Adjust by hand* moves everything together in steps of 0.25 mm and 0.5°, and *Fine-tune on the CBCT* fits the gingiva again
+from where it is – also after placing it roughly with matching points (Scans → *Align…*). *Keep the gingiva where it is*
+places only the denture and what follows it. The alignment is one undo step and is saved in the project.
+
+**No scan of the gingiva?** The denture is enough: with *Gingiva* on *Not scanned* its fitting surface (the intaglio) is laid
+straight on the gum–air edge in the CBCT, and the lower jaw and bites follow it as before. Which side of the denture is the
+fitting surface is found automatically; its inside has to be scanned. This is as exact as the denture fits today – with a
+loose denture, or gums that have changed since it was made, a scan of the gingiva is the better guide.
+
+It is an estimate for planning, **not for a surgical guide**: gums give way, a denture settles in the bite, and the edge of
+the gum in a CBCT is only as sharp as its voxels. It needs air against the palate and the ridge.
 
 ### Mesh editor
 

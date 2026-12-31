@@ -4902,6 +4902,19 @@ details.sub[open] > summary::before {
   padding: 5px 0;
   font-size: var(--fs-xs);
 }
+.gingiva-about {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.gingiva-about p {
+  margin: 0;
+}
+.gingiva-about p + p {
+  margin-top: 6px;
+}
 .gingiva-note {
   margin: 10px 0 0;
   color: var(--muted);

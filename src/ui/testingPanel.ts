@@ -3,7 +3,6 @@
 import { $, app } from './shell';
 import { rail, setMode } from './layout';
 import { openTestingTool, testing, testingUnlocked, unlockTesting } from './testingLock';
-import { gingivaToolShown, refreshGingiva } from './gingivaPanel';
 
 $('testing-lock-form').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -25,15 +24,6 @@ $('btn-testing-guide').onclick = () => {
   openTestingTool('guide');
   app.changed();
 };
-$('btn-testing-gingiva').onclick = () => {
-  // (aligned and checked on the axial, coronal and sagittal slices)
-  if (app.mode !== 'mpr') {
-    setMode('mpr');
-    rail.select('testing');
-  }
-  openTestingTool('gingiva');
-  app.changed();
-};
 $('btn-testing-back').onclick = () => {
   openTestingTool(null);
   app.changed();
@@ -47,9 +37,5 @@ export function refreshTesting() {
   if (rail.current !== 'testing' || !rail.open) $('testing-lock-error').classList.add('hidden');
   $('testing-home').classList.toggle('hidden', !!tool);
   $('testing-head').classList.toggle('hidden', !tool);
-  const title = tool === 'guide' ? 'Surgical guide' : 'Align without teeth';
-  if ($('testing-title').textContent !== title) $('testing-title').textContent = title;
   $('guide-main').classList.toggle('hidden', tool !== 'guide');
-  $('gingiva-main').classList.toggle('hidden', tool !== 'gingiva');
-  if (gingivaToolShown()) refreshGingiva();
 }

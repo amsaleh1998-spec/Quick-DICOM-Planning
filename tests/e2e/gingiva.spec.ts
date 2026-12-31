@@ -1,4 +1,4 @@
-// Testing → Align without teeth, on a made-up case: the gingiva on the CBCT, the denture on the
+// Scans → Align without teeth, on a made-up case: the gingiva on the CBCT, the denture on the
 // gingiva, the lower jaw with the denture; undo, adjusting by hand, fine-tuning, saved and reopened.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { Affine, applyV, axisAngle, fromRot } from '../../src/affine';
 import type { Vec3 } from '../../src/math';
 import { stlBytes } from '../../src/stl';
 import { SIZE, Tri, ctAt, dentureScan, gingivaScan, gumZ, lowerScan, offRidge } from '../unit/edentulous';
-import { expect, openTesting, test } from './fixtures';
+import { expect, openDemo, test } from './fixtures';
 
 /** the gingiva is one scanner session, the denture and the lower jaw another */
 const A = fromRot(axisAngle([0.48, 0.6, 0.64], 2.3), [-80, 35, 140]);
@@ -58,10 +58,41 @@ async function open(page: Page) {
   await page.goto('./');
   await page.setInputFiles('#file-input', ct);
   await page.waitForFunction(() => !!window.app.vol);
-  await openTesting(page);
-  await page.click('#btn-testing-gingiva');
+  await page.click('button[data-panel="scans"]');
+  await page.click('#btn-no-teeth');
   await expect(page.locator('#btn-gingiva-align')).toBeDisabled();
 }
+
+test('the Scans panel offers three ways: with teeth, dual scan, without teeth – the last says what it is for', async ({ page }) => {
+  await openDemo(page);
+  await page.keyboard.press('2');
+  await page.click('button[data-panel="scans"]');
+  const ways = page.locator('#scans-home .dual-box:not(#demo-scan-box)');
+  await expect(ways.locator('.dual-head b')).toHaveText(['Scan with teeth', 'Dual scan', 'Align without teeth']);
+  await expect(ways.nth(2)).toContainText('An alternative to the dual scan, for quick planning');
+  await expect(ways.nth(2)).toContainText('The accuracy is not guaranteed');
+  await expect(ways.nth(2)).toContainText('only for a fully edentulous upper jaw');
+
+  // no password; the same said again where it is used
+  await page.click('#btn-no-teeth');
+  await expect(page.locator('#gingiva-main')).toBeVisible();
+  await expect(page.locator('#scans-home')).toBeHidden();
+  const about = page.locator('#gingiva-about');
+  await expect(about).toContainText('For quick planning only: the accuracy is not guaranteed');
+  await expect(about).toContainText('alternative to the dual scan protocol');
+  await expect(about).toContainText('For now only for a fully edentulous upper jaw');
+  expect(await page.evaluate(() => window.app.mode)).toBe('mpr');
+
+  // back to the scans, in ② Plan where it was opened
+  await page.click('#btn-gingiva-back');
+  await expect(page.locator('#scans-home')).toBeVisible();
+  await expect(page.locator('#gingiva-main')).toBeHidden();
+  expect(await page.evaluate(() => window.app.mode)).toBe('plan');
+
+  // while it is closed, a scan is asked about as ever
+  await page.setInputFiles('#scan-input', scans[0]);
+  await expect(page.locator('.scan-place')).toBeVisible({ timeout: 30_000 });
+});
 
 test('a jaw without teeth: gingiva on the CBCT, denture on the gingiva, lower jaw with the denture', async ({ page }) => {
   test.setTimeout(240_000);
@@ -93,7 +124,7 @@ test('a jaw without teeth: gingiva on the CBCT, denture on the gingiva, lower ja
 
   // checked in the slices: the three of them through the palate
   await page.click('#btn-gingiva-check');
-  await expect(page.locator('#panel-testing')).toBeVisible();
+  await expect(page.locator('#gingiva-main')).toBeVisible();
   const X = await page.evaluate(() => window.app.X);
   expect(Math.hypot(X[0] - 37, X[1] - 35)).toBeLessThan(6);
   expect(await page.evaluate(() => window.app.mode)).toBe('mpr');
@@ -138,6 +169,7 @@ test('a jaw without teeth: gingiva on the CBCT, denture on the gingiva, lower ja
   await page.waitForFunction(() => window.app.scans?.length === 3, null, { timeout: 60_000 });
   // (on a panel that earlier versions of the app know too: the scans)
   await expect(page.locator('#panel-scans')).toBeVisible();
+  await expect(page.locator('#scan-list li')).toHaveCount(3);
   const again = await transforms(page);
   again.flat().forEach((v: number, i: number) => expect(v).toBeCloseTo(now.flat()[i], 6));
 });

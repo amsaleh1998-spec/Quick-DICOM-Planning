@@ -1,4 +1,4 @@
-// The Testing module (the surgical guide, aligning without teeth) is locked while it is under
+// The Testing module (the surgical guide) is locked while it is under
 // development: its panel shows a lock screen,
 // a wrong password keeps it locked, 2255 opens it for the rest of the tab's life. While locked, the
 // guide export and the calibration pieces are hidden and the designer is not loaded; a project with
@@ -39,8 +39,6 @@ test('testing lock: lock screen, wrong and right password, nothing reachable whi
   await expect(page.locator('#guide-main')).toBeHidden();
   await expect(page.locator('#testing-main')).toBeHidden();
   await expect(page.locator('#btn-testing-guide')).toBeHidden();
-  await expect(page.locator('#btn-testing-gingiva')).toBeHidden();
-  await expect(page.locator('#gingiva-main')).toBeHidden();
   await expect(page.locator('#btn-guide-start-frame')).toBeHidden();
   await expect(page.locator('#btn-export-guide')).toBeHidden();
   await expect(page.locator('#btn-lib-calibration')).toBeHidden();
@@ -88,7 +86,6 @@ test('testing lock: lock screen, wrong and right password, nothing reachable whi
   await tab.fill('#testing-lock-pw', '2255');
   await tab.press('#testing-lock-pw', 'Enter');
   await expect(tab.locator('#testing-lock')).toBeHidden();
-  await expect(tab.locator('#btn-testing-gingiva')).toBeVisible();
   await tab.click('#btn-testing-guide');
   await expect(tab.locator('#guide-main')).toBeVisible();
   await expect(tab.locator('#guide-body')).toBeVisible();

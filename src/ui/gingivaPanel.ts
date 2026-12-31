@@ -1,4 +1,4 @@
-// Testing → Align without teeth: the scan of the upper gingiva on the CBCT (where gum meets air), the
+// Scans → Align without teeth (an upper jaw; for quick planning): the scan of the upper gingiva on the CBCT (where gum meets air), the
 // upper denture on the gingiva by its fitting surface, and the scans of the denture's session (the lower
 // jaw, the bites) with it. Without a scan of the gingiva the denture's fitting surface is laid on the
 // CBCT itself. The search runs in gingivaWorker.ts; one undo step.
@@ -9,7 +9,6 @@ import { SCAN_KINDS, Scan, ScanKind, guessJaw, scanNormals } from '../scans';
 import type { GingivaInput, GingivaOutput } from '../gingivaWorker';
 import { $, app, escapeHtml, setStatus } from './shell';
 import { rail, setMode } from './layout';
-import { testing, testingUnlocked } from './testingLock';
 import { scanTaker } from './scansPanel';
 
 type Role = 'gingiva' | 'denture' | 'follow' | null;
@@ -25,7 +24,24 @@ let denPick: number | null | undefined;
 const follow = new Map<number, boolean>();
 let running: AbortController | null = null;
 
-export const gingivaToolShown = () => testingUnlocked() && testing.tool === 'gingiva' && rail.current === 'testing' && rail.open;
+/** the tool is open in the Scans panel, in place of the list of scans */
+let open = false;
+/** it is worked on in ① Reorient; back to ② Plan from there when it was opened from Plan */
+let fromPlan = false;
+let openFor: unknown = null;
+const gingivaToolShown = () => open && rail.current === 'scans' && rail.open;
+
+function show(on: boolean) {
+  const mode = on ? 'mpr' : fromPlan ? 'plan' : app.mode;
+  fromPlan = on && app.mode === 'plan';
+  open = on;
+  // (aligned and checked on the axial, coronal and sagittal slices)
+  if (app.mode !== mode) setMode(mode);
+  rail.select('scans');
+  app.changed();
+}
+$('btn-no-teeth').onclick = () => show(true);
+$('btn-gingiva-back').onclick = () => show(false);
 
 /** What a scan is, from its file name: UpperJawScan, UpperJawDentureScan, LowerJawScan, BiteScan … */
 export function guessRole(name: string): Role {
@@ -164,7 +180,7 @@ async function run(tune = false) {
     if (lost) say('The gingiva is placed, but the denture’s fitting surface was not found on it. Is it the upper denture, with its inside scanned?', true);
     else if (out.gum && !out.gum.sure) say('This place fits the CBCT only loosely: check it in the slices, and adjust it by hand if needed.', true);
     else if (out.denture && !out.denture.sure) say('The denture fits the gingiva only loosely: check it in the slices.', true);
-    setStatus(`${lead.name} aligned – check the outlines in the slices. Ctrl+Z undoes it.`);
+    setStatus(`${lead.name} aligned, for quick planning – check the outlines in the slices. Ctrl+Z undoes it.`);
   } catch (e) {
     if ((e as Error).message !== 'cancelled') {
       console.error(e);
@@ -228,7 +244,7 @@ $('btn-gingiva-check').onclick = () => {
   const { lead } = chosen();
   if (!lead?.transform) return;
   if (app.mode !== 'mpr') setMode('mpr');
-  rail.select('testing');
+  rail.select('scans');
   app.X = gumMiddle(lead);
   app.showScanContours = true;
   app.changed();
@@ -244,6 +260,17 @@ function setHtml(el: HTMLElement, html: string) {
 }
 
 export function refreshGingiva() {
+  // (another CBCT: the list of scans, and nothing chosen)
+  if (app.vol !== openFor) {
+    openFor = app.vol;
+    open = fromPlan = false;
+    gumPick = denPick = undefined;
+    follow.clear();
+  }
+  $('btn-no-teeth').toggleAttribute('disabled', !app.vol);
+  $('scans-home').classList.toggle('hidden', open);
+  $('gingiva-main').classList.toggle('hidden', !open);
+  if (!open) return;
   const { gum, denture, lead, others, followers } = chosen();
   const n = app.scans.length;
   setHtml(gumSel, options(app.scans, gum, n ? 'Not scanned' : 'No scans yet'));
@@ -258,6 +285,7 @@ export function refreshGingiva() {
   $('gingiva-direct').classList.toggle('hidden', !!gum || !denture);
   $('gingiva-keep-row').classList.toggle('hidden', !gum?.transform || !denture);
   $('btn-gingiva-add').toggleAttribute('disabled', !app.vol || !!running);
+  $('btn-gingiva-back').toggleAttribute('disabled', !!running);
   for (const el of [gumSel, denSel, keep]) el.disabled = !!running;
   const go = $('btn-gingiva-align');
   go.classList.toggle('hidden', !!running);

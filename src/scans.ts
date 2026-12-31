@@ -11,7 +11,7 @@ export const SCAN_KINDS: { kind: ScanKind; label: string; color: [number, number
   { kind: 'lower', label: 'Lower jaw', color: [178, 210, 242] },
   { kind: 'antagonist', label: 'Antagonist', color: [205, 205, 212] },
   { kind: 'waxup', label: 'Wax-up', color: [250, 226, 140] },
-  { kind: 'denture', label: 'Denture (dual scan)', color: [244, 168, 196] },
+  { kind: 'denture', label: 'Denture', color: [244, 168, 196] },
   { kind: 'other', label: 'Other', color: [186, 236, 190] },
 ];
 

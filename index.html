@@ -97,7 +97,7 @@
             <svg viewBox="0 0 20 20" aria-hidden="true"><g transform="translate(1.4 0.6) scale(0.86)"><path d="M4.6 18.6V10.4a5.4 5.4 0 0 1 10.8 0V18.6" fill="none" stroke="#0b1220" stroke-width="3.9" stroke-linecap="round"/><path d="M4.6 18.6V10.4a5.4 5.4 0 0 1 10.8 0V18.6" fill="none" stroke="#f08aa0" stroke-width="2.7" stroke-linecap="round"/><circle cx="2.85" cy="13.30" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="2.85" cy="16.20" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="2.85" cy="10.40" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="3.81" cy="6.82" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="6.43" cy="4.21" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="10.00" cy="3.25" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="13.57" cy="4.21" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="16.19" cy="6.82" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="17.15" cy="10.40" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="17.15" cy="13.30" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><circle cx="17.15" cy="16.20" r="1.55" fill="#f7f8fc" stroke="#0b1220" stroke-width=".55"/><path d="M11.6 12.6 5.9 9.2 6.1 15.4z" fill="#5fd0ff" fill-opacity=".75"/><circle cx="3.81" cy="6.82" r=".85" fill="#1f8fff" stroke="#e8f6ff" stroke-width=".35"/><circle cx="2.85" cy="13.30" r=".85" fill="#1f8fff" stroke="#e8f6ff" stroke-width=".35"/><path d="M11.6 12.4 17.6 18.2" stroke="#0b1220" stroke-width="4" stroke-linecap="round"/><path d="M11.6 12.4 17.6 18.2" stroke="#eef1f8" stroke-width="2.9" stroke-linecap="round"/><path d="M14.1 16.6 15.8 14.9" stroke="#1f8fff" stroke-width=".8"/></g></svg><span class="rail-label">Scans</span><span class="rail-badge"></span></button>
           <button data-panel="timeline" title="Timeline: further CBCTs of the same patient, aligned">
             <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="6.6" y="2.4" width="10.6" height="10.6" rx="2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-opacity=".45"/><rect x="4.4" y="4.6" width="10.6" height="10.6" rx="2" fill="#19191b" stroke="currentColor" stroke-width="1.2" stroke-opacity=".7"/><rect x="2.2" y="6.8" width="10.6" height="10.6" rx="2" fill="#19191b" stroke="currentColor" stroke-width="1.3"/><path d="M7.5 9.4v3l2 1.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="rail-label">Timeline</span><span class="rail-badge"></span></button>
-          <button data-panel="testing" title="Testing: tools still under development (surgical guide, aligning a jaw without teeth)">
+          <button data-panel="testing" title="Testing: tools still under development (surgical guide)">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.6 2.8v5L3.5 14.9a1.6 1.6 0 0 0 1.4 2.4h10.2a1.6 1.6 0 0 0 1.4-2.4L12.4 7.8v-5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.2 2.8h7.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M6.1 12.6h7.8l1.5 2.6a.5.5 0 0 1-.4.8H5a.5.5 0 0 1-.4-.8z" fill="currentColor" fill-opacity=".45"/></svg><span class="rail-label">Testing</span><span class="rail-badge"></span></button>
           <button id="rail-collapse" class="rail-bottom" title="Hide the panel (more room for the views)">
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 5l-5 5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -505,46 +505,9 @@
               <p class="muted small">Tools still under development. Check every result yourself.</p>
               <div class="guide-types">
                 <button id="btn-testing-guide" class="guide-type-btn"><b>Surgical guide</b><span>A frame or shell guide round the implants' guide tubes</span></button>
-                <button id="btn-testing-gingiva" class="guide-type-btn"><b>Align without teeth</b><span>Upper jaw: the gingiva or the denture's inside on the CBCT, the lower jaw with the denture</span></button>
               </div>
             </div>
-            <div id="testing-head" class="testing-head hidden"><button id="btn-testing-back" title="Back to the list of tools">‹ Tools</button><b id="testing-title"></b></div>
-            <div id="gingiva-main" class="hidden">
-              <p class="muted small">For an upper jaw without teeth, in a CBCT taken with air against the palate (mouth open, cotton rolls).</p>
-              <button id="btn-gingiva-add" class="wide" title="Gingiva, denture, lower jaw and bite scans (STL, PLY, OBJ) – several at once, or drop them on the viewer">Add scan files…</button>
-              <label class="gingiva-row"><span>Gingiva</span><select id="gingiva-gum"></select></label>
-              <label class="gingiva-row"><span>Denture</span><select id="gingiva-denture"></select></label>
-              <div id="gingiva-follow-box" class="gingiva-row"><span title="Scans of the same session as the denture: they keep their place to it">Follow it</span><div id="gingiva-follow"></div></div>
-              <p id="gingiva-direct" class="muted small hidden">Without a gingiva scan, the inside of the denture is laid straight on the gums in the CBCT. It is as exact as the denture fits today.</p>
-              <label id="gingiva-keep-row" class="check small hidden" title="Only the denture and the scans that follow it are placed"><input id="gingiva-keep" type="checkbox" /> Keep the gingiva where it is</label>
-              <button id="btn-gingiva-align" class="primary wide">Align</button>
-              <div id="gingiva-busy" class="hidden"><div id="gingiva-busy-text" class="small muted"></div><div class="lib-progress" id="gingiva-progress"><div></div></div><button id="btn-gingiva-cancel">Cancel</button></div>
-              <p id="gingiva-msg" class="small hidden" role="status"></p>
-              <div id="gingiva-result" class="hidden">
-                <ul id="gingiva-fits" class="gingiva-fits small"></ul>
-                <button id="btn-gingiva-check" class="wide" title="The axial, coronal and sagittal slices through the palate, with the outlines of the scans">Check in the slices</button>
-                <details id="gingiva-hand">
-                  <summary>Adjust by hand</summary>
-                  <p class="muted small">Moves all of these scans together.</p>
-                  <div id="gingiva-pad" class="gingiva-pad" role="group" aria-label="Move the scans">
-                    <button data-move="0,1" title="0.25 mm towards the patient's left">Left</button>
-                    <button data-move="1,-1" title="0.25 mm towards the front">Front</button>
-                    <button data-move="2,1" title="0.25 mm upwards">Up</button>
-                    <button data-move="0,-1" title="0.25 mm towards the patient's right">Right</button>
-                    <button data-move="1,1" title="0.25 mm towards the back">Back</button>
-                    <button data-move="2,-1" title="0.25 mm downwards">Down</button>
-                    <button data-turn="0,1" title="0.5° seen in the sagittal slice">Sagittal ⟲</button>
-                    <button data-turn="1,1" title="0.5° seen in the coronal slice">Coronal ⟲</button>
-                    <button data-turn="2,1" title="0.5° seen in the axial slice">Axial ⟲</button>
-                    <button data-turn="0,-1" title="0.5° seen in the sagittal slice">Sagittal ⟳</button>
-                    <button data-turn="1,-1" title="0.5° seen in the coronal slice">Coronal ⟳</button>
-                    <button data-turn="2,-1" title="0.5° seen in the axial slice">Axial ⟳</button>
-                  </div>
-                  <button id="btn-gingiva-tune" class="wide" title="Fits it to the gum–air edge from where it is now (a few mm off at most)">Fine-tune on the CBCT</button>
-                </details>
-              </div>
-              <p class="gingiva-note small">An estimate for planning – not for a surgical guide. Gums give way, and a denture settles in the bite.</p>
-            </div>
+            <div id="testing-head" class="testing-head hidden"><button id="btn-testing-back" title="Back to the list of tools">‹ Tools</button><b>Surgical guide</b></div>
             <div id="guide-main" class="hidden">
             <div id="guide-start">
               <p class="muted small">Design a surgical guide round the implants' guide tubes and the anchor pins, step by step: the model and its path of insertion, the tubes, what holds the guide on the teeth, building it, finishing, export.</p>
@@ -758,18 +721,11 @@
           </section>
 
           <section id="panel-scans" class="panel" data-panel="scans">
-            <div class="ph"><h2>Intraoral scans</h2><button id="btn-scan-import" class="primary" title="Import an intraoral scan, antagonist or wax-up (STL, PLY, OBJ) – or drop the file on the viewer">Import…</button></div>
+            <div class="ph"><h2>Intraoral scans</h2></div>
             <input id="scan-input" type="file" accept=".stl,.ply,.obj" multiple hidden />
             <input id="dual-files" type="file" multiple hidden />
             <input id="dual-folder" type="file" webkitdirectory multiple hidden />
-            <div class="dual-box">
-              <div class="dual-head"><b>Dual scan</b><button id="btn-dual-scan" title="Dual scan protocol: open the CBCT of the denture alone (with its radiopaque markers) – the denture is segmented from it and placed in this CBCT by its markers">Denture CBCT…</button></div>
-              <div class="muted small">The denture scanned alone, with radiopaque markers: matched on its markers and placed in this patient's CBCT.</div>
-            </div>
-            <div id="demo-scan-box" class="dual-box hidden">
-              <div class="dual-head"><b>Demo scan</b><button id="btn-demo-scan" title="Add a made-up intraoral scan of the demo's lower jaw, already aligned">Lower jaw</button></div>
-              <div class="muted small">A made-up intraoral scan of the demo's lower jaw, aligned: crowns, gum and the gap of the missing lower left first molar.</div>
-            </div>
+            <div id="scans-home">
             <ul id="scan-list" class="obj-list"></ul>
             <div id="scan-edit" class="hidden edit-box">
               <div class="row">
@@ -794,8 +750,64 @@
                 <button id="btn-scan-export" title="Export this scan with the implants and abutments as STL, in the coordinates of the scan file (for lab / guide-design software)">Export with implants…</button>
               </div>
             </div>
+            <div class="dual-box">
+              <div class="dual-head"><b>Scan with teeth</b><button id="btn-scan-import" class="primary" title="Import an intraoral scan, antagonist or wax-up (STL, PLY, OBJ) – or drop the file on the viewer">Import…</button></div>
+              <div class="muted small">Upper or lower jaw, antagonist or wax-up (STL, PLY with colours, OBJ): aligned on the teeth automatically or by hand, with another scan’s alignment, or in its original position.</div>
+            </div>
+            <div class="dual-box">
+              <div class="dual-head"><b>Dual scan</b><button id="btn-dual-scan" title="Dual scan protocol: open the CBCT of the denture alone (with its radiopaque markers) – the denture is segmented from it and placed in this CBCT by its markers">Denture CBCT…</button></div>
+              <div class="muted small">The denture scanned alone, with radiopaque markers: matched on its markers and placed in this patient's CBCT.</div>
+            </div>
+            <div class="dual-box">
+              <div class="dual-head"><b>Align without teeth</b><button id="btn-no-teeth" title="Fits a scan of the gums, or the inside of the denture, to the gums in this CBCT">Open…</button></div>
+              <div class="muted small">An alternative to the dual scan, for quick planning: the scan of the gums or of the denture is fitted to the gums in the CBCT. <b>The accuracy is not guaranteed.</b> For now only for a fully edentulous upper jaw.</div>
+            </div>
+            <div id="demo-scan-box" class="dual-box hidden">
+              <div class="dual-head"><b>Demo scan</b><button id="btn-demo-scan" title="Add a made-up intraoral scan of the demo's lower jaw, already aligned">Lower jaw</button></div>
+              <div class="muted small">A made-up intraoral scan of the demo's lower jaw, aligned: crowns, gum and the gap of the missing lower left first molar.</div>
+            </div>
             <label class="check small"><input id="scan-show-2d" type="checkbox" checked /> Show scan outlines in the slices</label>
-            <div class="muted small">Upper / lower jaw scans, antagonists and wax-ups (STL, PLY with colours, OBJ): aligned to the CBCT automatically or by hand, with another scan’s alignment, or in their original position.</div>
+            </div>
+            <div id="gingiva-main" class="hidden">
+              <div class="testing-head"><button id="btn-gingiva-back" title="Back to the scans">‹ Scans</button><b>Align without teeth</b></div>
+              <div id="gingiva-about" class="gingiva-about small">
+                <p><b>For quick planning only: the accuracy is not guaranteed.</b> An alternative to the dual scan protocol when that was not done. Check the result in the slices, and do not make a surgical guide from it.</p>
+                <p><b>For now only for a fully edentulous upper jaw</b>, in a CBCT taken with air against the palate (mouth open, cotton rolls).</p>
+              </div>
+              <button id="btn-gingiva-add" class="wide" title="Gingiva, denture, lower jaw and bite scans (STL, PLY, OBJ) – several at once, or drop them on the viewer">Add scan files…</button>
+              <label class="gingiva-row"><span>Gingiva</span><select id="gingiva-gum"></select></label>
+              <label class="gingiva-row"><span>Denture</span><select id="gingiva-denture"></select></label>
+              <div id="gingiva-follow-box" class="gingiva-row"><span title="Scans of the same session as the denture: they keep their place to it">Follow it</span><div id="gingiva-follow"></div></div>
+              <p id="gingiva-direct" class="muted small hidden">Without a gingiva scan, the inside of the denture is laid straight on the gums in the CBCT. It is as exact as the denture fits today.</p>
+              <label id="gingiva-keep-row" class="check small hidden" title="Only the denture and the scans that follow it are placed"><input id="gingiva-keep" type="checkbox" /> Keep the gingiva where it is</label>
+              <button id="btn-gingiva-align" class="primary wide">Align</button>
+              <div id="gingiva-busy" class="hidden"><div id="gingiva-busy-text" class="small muted"></div><div class="lib-progress" id="gingiva-progress"><div></div></div><button id="btn-gingiva-cancel">Cancel</button></div>
+              <p id="gingiva-msg" class="small hidden" role="status"></p>
+              <div id="gingiva-result" class="hidden">
+                <ul id="gingiva-fits" class="gingiva-fits small"></ul>
+                <button id="btn-gingiva-check" class="wide" title="The axial, coronal and sagittal slices through the palate, with the outlines of the scans">Check in the slices</button>
+                <details id="gingiva-hand">
+                  <summary>Adjust by hand</summary>
+                  <p class="muted small">Moves all of these scans together.</p>
+                  <div id="gingiva-pad" class="gingiva-pad" role="group" aria-label="Move the scans">
+                    <button data-move="0,1" title="0.25 mm towards the patient's left">Left</button>
+                    <button data-move="1,-1" title="0.25 mm towards the front">Front</button>
+                    <button data-move="2,1" title="0.25 mm upwards">Up</button>
+                    <button data-move="0,-1" title="0.25 mm towards the patient's right">Right</button>
+                    <button data-move="1,1" title="0.25 mm towards the back">Back</button>
+                    <button data-move="2,-1" title="0.25 mm downwards">Down</button>
+                    <button data-turn="0,1" title="0.5° seen in the sagittal slice">Sagittal ⟲</button>
+                    <button data-turn="1,1" title="0.5° seen in the coronal slice">Coronal ⟲</button>
+                    <button data-turn="2,1" title="0.5° seen in the axial slice">Axial ⟲</button>
+                    <button data-turn="0,-1" title="0.5° seen in the sagittal slice">Sagittal ⟳</button>
+                    <button data-turn="1,-1" title="0.5° seen in the coronal slice">Coronal ⟳</button>
+                    <button data-turn="2,-1" title="0.5° seen in the axial slice">Axial ⟳</button>
+                  </div>
+                  <button id="btn-gingiva-tune" class="wide" title="Fits it to the gum–air edge from where it is now (a few mm off at most)">Fine-tune on the CBCT</button>
+                </details>
+                <p class="gingiva-note small">Accuracy not guaranteed: gums give way, and a denture settles in the bite.</p>
+              </div>
+            </div>
           </section>
         </aside>
 

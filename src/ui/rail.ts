@@ -15,7 +15,7 @@ const PANELS: Record<PanelId, { modes: Mode[]; hint: string }> = {
   nerves: { modes: ['plan'], hint: '<b>Nerve</b>: click the canal centre on cross-sections or the panoramic, in any order' },
   scans: { modes: ['mpr', 'plan'], hint: '<b>Scans</b>: drop STL / PLY / OBJ files on the viewer to import them' },
   timeline: { modes: ['mpr', 'plan'], hint: '<b>Timeline</b>: add further CBCTs of the patient – then <b>[</b> and <b>]</b> switch between them while you scroll' },
-  testing: { modes: ['mpr', 'plan'], hint: '<b>Testing</b>: tools still under development – the surgical guide, aligning a jaw without teeth' },
+  testing: { modes: ['mpr', 'plan'], hint: '<b>Testing</b>: tools still under development – the surgical guide' },
 };
 
 /** (the surgical guide had a panel of its own before it moved into Testing) */

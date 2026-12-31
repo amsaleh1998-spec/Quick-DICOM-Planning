@@ -18,6 +18,7 @@ import { refreshCurvePanel } from './ui/curvePanel';
 import { refreshImplantsPanel } from './ui/implantsPanel';
 import { refreshWaxup } from './ui/waxLoad';
 import { refreshGuide } from './ui/guideLoad';
+import { refreshGingiva } from './ui/gingivaPanel';
 import { refreshTesting } from './ui/testingPanel';
 import { refreshSegmentsPanel } from './ui/segmentsPanel';
 import { refreshNervesPanel } from './ui/nervesPanel';
@@ -100,6 +101,7 @@ function refreshUi() {
   refreshReorientPanel();
   refreshCurvePanel();
   refreshWaxup();
+  refreshGingiva();
   refreshTesting();
   refreshGuide(guidePanelOpen());
   refreshImplantsPanel();
