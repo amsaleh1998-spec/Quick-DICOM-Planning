@@ -71,7 +71,7 @@ describe('implant library format', () => {
     expect(taper.abutments![1].sizes).toContain('4.5 × 10 mm');
     expect(taper.abutments![1].sizes).not.toContain('4 × 10 mm');
     const meshes = parseSystem((await inflateSystem(lib.files.get(taper.file)!)).buffer as ArrayBuffer);
-    const m = meshes.get(abutmentId('Testco', 'Taper TX', 'Angled 17° GH3'))!;
+    const m = meshes.get(abutmentId('Testco', 'Taper TX', 'Angled 17° GH3'))!();
     expect(m.idx.length).toBeGreaterThan(0);
     // seated on the platform: nothing below it
     let zmin = Infinity;
@@ -256,7 +256,7 @@ describe.runIf(hasNumpy)('scripts/make-implant-library.py', () => {
     const meshes = parseSystem((await inflateSystem(py.systems[0] ? (await readLibraryFile(asFile(new Uint8Array(readFileSync(out))))).files.get(pySys.file)! : new Uint8Array())).buffer as ArrayBuffer);
     expect(meshes.get(abutmentId('Testco', 'Taper TX', 'Straight GH2'))).toBeTruthy();
     // a sleeve's shape, in its own frame (bottom at z = 0)
-    const sm = meshes.get(sleeveId('Testco', 'Taper TX', 'Guided 5.0'))!;
+    const sm = meshes.get(sleeveId('Testco', 'Taper TX', 'Guided 5.0'))!();
     let zmin = Infinity, zmax = -Infinity;
     for (let i = 2; i < sm.pos.length; i += 3) (zmin = Math.min(zmin, sm.pos[i])), (zmax = Math.max(zmax, sm.pos[i]));
     expect(zmin).toBeCloseTo(0, 2);

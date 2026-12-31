@@ -1,6 +1,6 @@
 import { applyV, rotV } from '../affine';
 import type { ShownImage } from '../timeline';
-import { MeshGL, rayMesh, viewProjection } from '../meshgl';
+import { MeshGL, rayMesh, placed, viewProjection } from '../meshgl';
 import type { WaxViewAdapter } from './waxupEdit';
 import { geometryKey, scanWorld } from '../scans';
 import { WaxTooth, toothKey, toothWorld } from '../waxup/waxup';
@@ -17,9 +17,9 @@ import { Pt, UI_FONT, View, drawLabel } from './View';
 import { Reorient3d } from './reorient3d';
 import { ImplantEditor } from './implantEdit';
 import { Implant, implantParts } from '../implant';
-import { vertexNormals } from '../meshio';
+import { creasedMesh, vertexNormals } from '../meshio';
 import { zoneMesh } from '../safety';
-import { libraryShape, meshOf, meshWorld } from '../implantLibrary';
+import { LibMesh, MeshFrame, libraryShape, meshOf } from '../implantLibrary';
 import { reducedMotion } from '../ui/motion';
 
 const MAX_CYL = 48;
@@ -70,6 +70,7 @@ uniform int uScanOn;
 uniform sampler2D uImpCol;
 uniform sampler2D uImpDepth;
 uniform int uImpOn;
+uniform int uImpSs;
 uniform sampler2D uZoneCol;
 uniform int uZoneOn;
 uniform float uNear, uFar;
@@ -477,14 +478,22 @@ void main() {
   }
   // library implants: their mesh, and like every implant shown through whatever covers it
   if (uImpOn == 1) {
-    vec2 uv = gl_FragCoord.xy / uRes;
-    vec4 ic = texture(uImpCol, uv);
+    // (drawn uImpSs times as fine: this pixel's average colour and cover, and its nearest depth)
+    vec4 ic = vec4(0.0);
+    float zn = 1.0;
+    ivec2 px = ivec2(gl_FragCoord.xy) * uImpSs;
+    for (int i = 0; i < uImpSs * uImpSs; i++) {
+      ivec2 q = px + ivec2(i % uImpSs, i / uImpSs);
+      ic += texelFetch(uImpCol, q, 0);
+      zn = min(zn, texelFetch(uImpDepth, q, 0).r);
+    }
+    ic /= float(uImpSs * uImpSs);
     if (ic.a > 0.0) {
-      float zn = texture(uImpDepth, uv).r * 2.0 - 1.0;
+      zn = zn * 2.0 - 1.0;
       float tM = 2.0 * uNear * uFar / (uFar + uNear - zn * (uFar - uNear)) / dot(rd, uFwd);
       if (tM < tImp) {
         bool covered = tM > tSurf + 0.05 || tS < tM - 0.05 || (uMode != 0 && acc.a > 0.3);
-        col = covered ? mix(col, ic.rgb, 0.8) : ic.rgb;
+        col = mix(col, ic.rgb / ic.a, covered ? 0.8 * ic.a : ic.a);
       }
     }
   }
@@ -510,6 +519,8 @@ type Preset = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 const FULL_FRAME_MS = 200;
 /** the fewest pixels a full-quality frame gets, however slow the computer */
 const MIN_BUDGET = 150_000;
+/** implants are rasterised in up to this many pixels */
+const MAX_IMPLANT_PIXELS = 16_000_000;
 
 /** A CBCT on the graphics card. */
 interface VolTex {
@@ -526,7 +537,7 @@ export class View3D extends View {
   /** max voxels of the 3D texture (lower on phones) */
   static textureBudget = 48_000_000;
   /** the most pixels a frame may have (lower on phones; the browser tests lower it too) */
-  static pixelBudget = 2_500_000;
+  static pixelBudget = 4_500_000;
   /**
    * Pixels of a full-quality frame on this computer: adapted to how long frames take, so a full
    * frame takes about FULL_FRAME_MS and a draft one (a quarter of the pixels, half the samples)
@@ -572,7 +583,10 @@ export class View3D extends View {
   private zoneDepthRb: WebGLRenderbuffer | null = null;
   private zoneFboSize = '';
   private uploaded = new WeakMap<object, string>();
-  /** the world vertices a library implant's, abutment's … GPU mesh was made from (new ones: uploaded again) */
+  /** where the library implants and abutments were drawn last (by implant and abutment) */
+  private drawnFrames = new WeakMap<object, MeshFrame>();
+  private maxTexture = 4096;
+  /** the world vertices a tube's, sleeve's … GPU mesh was made from (new ones: uploaded again) */
   private uploadedPos = new WeakMap<object, Float32Array>();
   /** tooth whose part highlight is in its vertex colours, and which part */
   private partColored = new WeakMap<WaxTooth, string>();
@@ -636,7 +650,7 @@ export class View3D extends View {
         'uVol', 'uTexScale', 'uTexOffset', 'uTexel', 'uBoxMax', 'uCam', 'uRight', 'uUp', 'uFwd', 'uTanHalf', 'uRes',
         'uFrame', 'uOrigin', 'uCropMin', 'uCropMax', 'uLo', 'uHi', 'uStep', 'uOpac', 'uWC', 'uWW', 'uMode', 'uNumCyl', 'uCyl',
         'uLab', 'uSegTab', 'uLabInv', 'uLabMax', 'uSegOn', 'uShowUnseg', 'uMarg', 'uNerve', 'uNumNerve', 'uNerveMin', 'uNerveMax', 'uNerveCol',
-        'uScanCol', 'uScanDepth', 'uScanOn', 'uNear', 'uFar', 'uImpCol', 'uImpDepth', 'uImpOn', 'uZoneCol', 'uZoneOn',
+        'uScanCol', 'uScanDepth', 'uScanOn', 'uNear', 'uFar', 'uImpCol', 'uImpDepth', 'uImpOn', 'uImpSs', 'uZoneCol', 'uZoneOn',
         'uBrick', 'uBrickSize', 'uBrickMax', 'uSkip', 'uSkipThr',
       ];
       for (const n of names) this.uni[n] = gl.getUniformLocation(p, n);
@@ -655,6 +669,7 @@ export class View3D extends View {
         this.scanFbo = gl.createFramebuffer();
         this.scanColTex = this.makeTex(gl.TEXTURE_2D);
         this.scanDepthTex = this.makeTex(gl.TEXTURE_2D);
+        this.maxTexture = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
         this.impFbo = gl.createFramebuffer();
         this.impColTex = this.makeTex(gl.TEXTURE_2D);
         this.impDepthTex = this.makeTex(gl.TEXTURE_2D);
@@ -1667,7 +1682,9 @@ export class View3D extends View {
     gl.uniform4fv(u.uCyl, cyl);
     const segOn = this.bindSegmentation(P, !!M);
     const scansOn = this.drawScans(cam.pos, W, H);
-    const impOn = this.drawImplantMeshes(cam.pos, W, H);
+    // implants finer than the image (their edges and threads come out smooth), but for a draft
+    const ss = this.draft || 4 * W * H > MAX_IMPLANT_PIXELS || 2 * Math.max(W, H) > this.maxTexture ? 1 : 2;
+    const impOn = this.drawImplantMeshes(cam.pos, W * ss, H * ss);
     const zoneOn = this.drawZones(cam.pos, W, H);
     gl.useProgram(this.prog);
     gl.viewport(0, 0, W, H);
@@ -1679,6 +1696,7 @@ export class View3D extends View {
     gl.bindTexture(gl.TEXTURE_2D, this.scanDepthTex);
     gl.uniform1i(u.uScanDepth, 7);
     gl.uniform1i(u.uImpOn, impOn ? 1 : 0);
+    gl.uniform1i(u.uImpSs, ss);
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_2D, this.impColTex);
     gl.uniform1i(u.uImpCol, 8);
@@ -1789,25 +1807,24 @@ export class View3D extends View {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     const mvp = viewProjection(camPos, this.right, this.up, this.fwd, FOV, W / Math.max(1, H), SCAN_NEAR, SCAN_FAR);
+    // a library mesh is on the graphics card once, in its own coordinates, and is drawn where each implant is
+    const drawPlaced = (owner: object, m: LibMesh, frame: MeshFrame, color: [number, number, number]) => {
+      if (!mg.has(m)) {
+        const c = creasedMesh(m.pos, m.idx);
+        mg.upload(m, c.pos, c.nrm, c.idx, null);
+      }
+      const at = placed(mvp, camPos, frame);
+      mg.draw(m, at.mvp, at.eye, { color, opacity: 1, vertexColors: false });
+      this.drawnFrames.set(owner, frame);
+    };
     for (const imp of libImps) {
       const m = meshOf(imp.lib!.id)!;
-      const pos = meshWorld(imp, m, app.implantMeshFrame(imp));
-      if (this.uploadedPos.get(imp) !== pos || !mg.has(imp)) {
-        mg.upload(imp, pos, vertexNormals(pos, m.idx), m.idx, null);
-        this.uploadedPos.set(imp, pos);
-      }
-      const col = imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR;
-      mg.draw(imp, mvp, camPos, { color: col, opacity: 1, vertexColors: false });
+      drawPlaced(imp, m, app.implantMeshFrame(imp), imp.id === app.selectedId ? IMPLANT_SELECTED_COLOR : IMPLANT_COLOR);
     }
-    // library abutments, in the abutments' colour (keyed by their abutment: a new one is uploaded)
+    // library abutments, in the abutments' colour
     for (const imp of libAbs) {
       const ab = app.abutmentMesh(imp)!;
-      const owner = imp.abutment!;
-      if (this.uploadedPos.get(owner) !== ab.pos || !mg.has(owner)) {
-        mg.upload(owner, ab.pos, vertexNormals(ab.pos, ab.idx), ab.idx, null);
-        this.uploadedPos.set(owner, ab.pos);
-      }
-      mg.draw(owner, mvp, camPos, { color: imp.id === app.selectedId ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR, opacity: 1, vertexColors: false });
+      drawPlaced(imp.abutment!, ab.mesh, ab.frame, imp.id === app.selectedId ? ABUTMENT_SELECTED_COLOR : ABUTMENT_COLOR);
     }
     // guide tubes (keyed by their mesh: a changed tube is uploaded again)
     for (const imp of tubes) {
@@ -1838,8 +1855,8 @@ export class View3D extends View {
     const wax = app.wax;
     const teeth = app.shownIn3d('waxup') ? wax.shown() : [];
     if (!mg || !this.scanFbo) return false;
-    const libImps = app.implants.filter((imp) => !imp.hidden && imp.lib && meshOf(imp.lib.id));
-    const libAbs = app.implants.filter((imp) => app.abutmentMesh(imp)).map((imp) => imp.abutment!);
+    const libImps = app.implants.map((imp) => (!imp.hidden && imp.lib ? meshOf(imp.lib.id) : null));
+    const libAbs = app.implants.map((imp) => app.abutmentMesh(imp)?.mesh);
     const tubes = app.implants.flatMap((imp) => [app.tubeMesh(imp), app.sleeveMesh(imp)]).filter((t) => t);
     // the surgical guide designer's meshes: passive model (translucent), undercuts, the guide
     const gv = app.guideView;

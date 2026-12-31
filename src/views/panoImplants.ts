@@ -339,6 +339,12 @@ class SpriteRenderer {
   }
 }
 
+/** The picture of each implant as drawn last: drawn again only when the implant, its colours or the size changed. */
+const sprites = new WeakMap<Implant, { solids: Solid[]; view: string; img: HTMLCanvasElement }>();
+/** Pictures larger than this (px across) are not kept. */
+const MAX_KEPT_SPRITE = 1200;
+const sameSolids = (a: Solid[], b: Solid[]) => a.length === b.length && a.every((s, i) => s.pos === b[i].pos && s.idx === b[i].idx && s.color.every((c, k) => c === b[i].color[k]));
+
 let renderer: SpriteRenderer | null | undefined;
 function getRenderer(): SpriteRenderer | null {
   if (renderer === undefined) {
@@ -393,7 +399,18 @@ export function drawPanoSolids(
     const up: Vec3 = F[2];
     const sizeCss = (2 * half) / mmPx;
     const px = Math.max(8, Math.min(2048, Math.round(sizeCss * dpr)));
-    const img = r.render(solids, center, right, up, toViewer, (2 * half) / px, px, px, half * 2);
+    const view = [...right, ...up, ...toViewer, px].join(',');
+    const kept = sprites.get(imp);
+    let img = kept && kept.view === view && sameSolids(kept.solids, solids) ? kept.img : null;
+    if (!img) {
+      img = r.render(solids, center, right, up, toViewer, (2 * half) / px, px, px, half * 2);
+      if (px <= MAX_KEPT_SPRITE) {
+        const c = document.createElement('canvas');
+        c.width = c.height = px;
+        c.getContext('2d')!.drawImage(img, 0, 0);
+        sprites.set(imp, { solids, view, img: (img = c) });
+      } else sprites.delete(imp);
+    }
     o.drawImage(img, pc.x - sizeCss / 2, pc.y - sizeCss / 2, sizeCss, sizeCss);
   }
   r.prune(keep);

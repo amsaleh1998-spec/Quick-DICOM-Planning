@@ -2826,6 +2826,12 @@ a.btn-link {
   flex: 1;
   min-width: 0;
 }
+#ab-type {
+  /* (a library's abutment names can be long) */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
 .imp-lib-row {
   display: flex;
   gap: 4px;

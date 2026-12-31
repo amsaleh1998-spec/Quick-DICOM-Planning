@@ -45,7 +45,7 @@ describe('implant library file', () => {
     // its sizes and (format 2) its abutments
     expect(ms.size).toBe(tx.sizes.length + (tx.abutments?.length ?? 0) + (tx.sleeves?.filter((v) => v.shape).length ?? 0));
     for (const z of tx.sizes) {
-      const m = ms.get(modelId('Testco', 'Taper TX', z.label))!;
+      const m = ms.get(modelId('Testco', 'Taper TX', z.label))!();
       let zmin = Infinity, zmax = -Infinity, r = 0;
       for (let i = 0; i < m.pos.length; i += 3) {
         zmin = Math.min(zmin, m.pos[i + 2]);
@@ -72,7 +72,7 @@ describe('implant library file', () => {
     expect(nearestSize(tx, 5.4, 12, 'd').L).toBe(12);
     const id = modelId('Testco', 'Taper TX', z.label);
     expect(findModel(id)!.size).toBe(z);
-    const m = meshes(tx.file).get(id)!;
+    const m = meshes(tx.file).get(id)!();
     const imp = createImplant([10, 20, 30], [0, 0, -1], z.dia, z.len);
     imp.lib = { id, top: z.top };
     const w = meshWorld(imp, m, implantFrame(platformOf(imp), imp.axis));

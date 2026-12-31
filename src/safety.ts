@@ -279,6 +279,27 @@ export function implantGap(a: Implant, b: Implant, pa: Profile = genericProfile(
   return Math.max(0, best);
 }
 
+const sameProfile = (a: Profile, b: Profile) => a === b || (a.h0 === b.h0 && a.step === b.step && a.r.length === b.r.length && a.r.every((v, i) => v === b.r[i]));
+interface Gap {
+  pose: string;
+  pa: Profile;
+  pb: Profile;
+  d: number;
+}
+/** The gaps worked out last, by the two implants: only a pair in which one moved or changed is measured again. */
+const gaps = new WeakMap<Implant, WeakMap<Implant, Gap>>();
+function gapBetween(a: Implant, b: Implant, pa: Profile, pb: Profile, limit: number): number {
+  if (a.id > b.id) [a, b, pa, pb] = [b, a, pb, pa];
+  const pose = [...a.center, ...a.axis, a.length, ...b.center, ...b.axis, b.length, limit].join(',');
+  let of = gaps.get(a);
+  if (!of) gaps.set(a, (of = new WeakMap()));
+  const c = of.get(b);
+  if (c && c.pose === pose && sameProfile(c.pa, pa) && sameProfile(c.pb, pb)) return c.d;
+  const d = implantGap(a, b, pa, pb, limit);
+  of.set(b, { pose, pa, pb, d });
+  return d;
+}
+
 /** What the plan's labels say lies at a point (a segment id; 0 = none). */
 export interface LabelSource {
   segments: { id: number; name: string; voxels?: number; ai?: { cls: number } }[];
@@ -339,7 +360,7 @@ export function safetyConflicts(
   for (const n of nerves) if (n.d < m) out.push({ kind: 'nerve', with: `the nerve ${n.name}`, d: Math.max(0, n.d) });
   for (const o of implants) {
     if (o === imp || o.pin) continue;
-    const d = implantGap(imp, o, profileOf(imp), profileOf(o), 2 * m);
+    const d = gapBetween(imp, o, profileOf(imp), profileOf(o), 2 * m);
     if (d < 2 * m) out.push({ kind: 'implant', with: `implant ${o.name}`, d });
   }
   const root = rootInZone(seg, zoneOf(imp, m, profileOf(imp)));

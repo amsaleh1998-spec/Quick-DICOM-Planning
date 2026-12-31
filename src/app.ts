@@ -1444,11 +1444,11 @@ export class App {
   }
 
   /** A library abutment's mesh in the world, when it is shown and loaded. */
-  abutmentMesh(imp: Implant): { pos: Float32Array; idx: Uint32Array; mesh: LibMesh } | null {
+  abutmentMesh(imp: Implant): { pos: Float32Array; idx: Uint32Array; mesh: LibMesh; frame: MeshFrame } | null {
     if (imp.hidden || imp.abutmentHidden) return null;
     const fr = this.abutmentFrame(imp);
     const m = fr ? meshOf(fr.id) : null;
-    return fr && m ? { pos: meshWorld(imp.abutment!, m, fr), idx: m.idx, mesh: m } : null;
+    return fr && m ? { pos: meshWorld(imp.abutment!, m, fr), idx: m.idx, mesh: m, frame: fr } : null;
   }
 
   // ---- guide tubes (surgical guide) ---------------------------------------------

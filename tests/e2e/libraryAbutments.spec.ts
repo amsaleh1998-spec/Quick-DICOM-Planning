@@ -154,27 +154,19 @@ test('the implant turns with a leaning library abutment, so its hex stays seated
   test.setTimeout(180_000);
   await libraryImplant(page, '4.5 × 10 mm');
   await page.selectOption('#ab-type', { label: 'Angled 17° GH3' });
-  /**
-   * Where the drawn meshes point around the implant axis (° from a fixed direction), from the vertices
-   * 3D has on the graphics card: vertex 0 of both test meshes lies on their own x axis.
-   */
+  /** Where the drawn meshes' own x axes point around the implant axis (° from a fixed direction): as 3D drew them last. */
   const drawn = () =>
     page.evaluate(() => {
       const a = window.app;
       a.view3d.render();
       const imp = a.implants[0];
-      const on = (a.view3d as unknown as { uploadedPos: WeakMap<object, Float32Array> }).uploadedPos;
+      const on = (a.view3d as unknown as { drawnFrames: WeakMap<object, { e1: number[] }> }).drawnFrames;
       const x = imp.axis as number[];
-      const P = imp.center.map((c: number, k: number) => c - (x[k] * imp.length) / 2);
       const dot = (p: number[], q: number[]) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
       const cross = (p: number[], q: number[]) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
       const ref = cross(x, [0, 1, 0]);
       const side = cross(x, ref);
-      const angle = (pos: Float32Array | undefined) => {
-        if (!pos) return null;
-        const d = [0, 1, 2].map((k) => pos[k] - P[k]);
-        return (Math.atan2(dot(d, side), dot(d, ref)) * 180) / Math.PI;
-      };
+      const angle = (f: { e1: number[] } | undefined) => (f ? (Math.atan2(dot(f.e1, side), dot(f.e1, ref)) * 180) / Math.PI : null);
       return { implant: angle(on.get(imp)), abutment: angle(on.get(imp.abutment ?? {})) };
     });
   /** the difference of two directions (°, 0–180) */
