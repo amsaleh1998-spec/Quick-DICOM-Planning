@@ -149,7 +149,8 @@ test('one CBCT over another, as transparent as wanted, in every view', async ({ 
   });
   await page.keyboard.press('2');
   await page.waitForFunction(() => window.app.views.every((v: { ready: boolean }) => v.ready), null, { timeout: 60_000 });
-  const layers = () => page.evaluate(() => [window.app.pano, window.app.planAxial, window.app.tang].map((v) => v.values.length / (v.imgW * v.imgH)));
+  // (0: a view just opened, not drawn yet)
+  const layers = () => page.evaluate(() => [window.app.pano, window.app.planAxial, window.app.tang].map((v) => (v.values?.length ?? 0) / (v.imgW * v.imgH)));
   await expect.poll(layers).toEqual([2, 2, 2]);
   await page.evaluate(() => window.app.setSegTool('grow'));
   await expect(page.locator('.timeline-over')).toBeHidden();
